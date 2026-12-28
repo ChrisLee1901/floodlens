@@ -1,0 +1,7 @@
+# For the next tuning run; a released model carries its own copy in models/production.json.
+flood_threshold = 0.5
+max_slope_deg = 5
+min_area_ha = 0.5
+# water on often-flooded cropland inside this window (MM-DD, over New Year) is "seasonal"
+seasonal_from = "12-20"
+seasonal_to = "08-31"

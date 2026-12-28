@@ -1,0 +1,50 @@
+"""Turn (3, H, W) class probabilities into the class map (floodlens.types.CLASSES)."""
+
+import tomllib
+from datetime import date
+from pathlib import Path
+
+import numpy as np
+from rasterio.features import sieve
+
+from floodlens.context import Context
+from floodlens.types import CLASSES
+
+
+def load_config(path: Path = Path("configs/postprocess.toml")) -> dict:
+    return tomllib.loads(path.read_text("utf-8"))
+
+
+def postprocess(
+    prob: np.ndarray,
+    ctx: Context,
+    day: date,
+    valid: np.ndarray,
+    cfg: dict | None = None,
+    seasonal_rule: bool = True,
+) -> np.ndarray:
+    """`day` is the pass date, `valid` the pixels with imagery; the rest stays 255.
+
+    `seasonal_rule=False` gives the map that `dry_fp_raw` is measured on.
+    """
+    cfg = cfg or load_config()
+    valid = valid & np.isfinite(prob).all(axis=0)
+    flat = ctx.slope <= cfg["max_slope_deg"]
+    flood = valid & flat & (prob[2] >= cfg["flood_threshold"])
+    permanent = valid & flat & ~flood & (prob[1] > prob[0])
+
+    # cluster size counts all water, so a flood fringe along a river survives
+    water = (flood | permanent | (ctx.permanent & valid)).astype("uint8")
+    min_pixels = round(cfg["min_area_ha"] * 100)  # one 10 m pixel is 0.01 ha
+    flood &= sieve(water, size=min_pixels, connectivity=8) == 1
+
+    out = np.full(valid.shape, CLASSES["background"], dtype="uint8")
+    out[permanent] = CLASSES["permanent"]
+    out[flood] = CLASSES["flood"]
+    month_day = f"{day:%m-%d}"
+    # the window wraps over New Year
+    if seasonal_rule and (month_day >= cfg["seasonal_from"] or month_day <= cfg["seasonal_to"]):
+        out[flood & ctx.cropland & ctx.seasonal] = CLASSES["seasonal"]
+    out[ctx.permanent] = CLASSES["permanent"]
+    out[~valid] = CLASSES["nodata"]
+    return out

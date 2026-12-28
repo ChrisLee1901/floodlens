@@ -61,10 +61,10 @@ def load_areas(path: Path = Path("configs/areas.toml")) -> dict[str, Area]:
     return {k: Area(id=k, **{**v, "bbox": tuple(v["bbox"])}) for k, v in raw.items()}
 
 
-def _search(**query) -> list[dict]:
+def _search(collection: str = COLLECTION, **query) -> list[dict]:
     def run():
         client = Client.open(STAC, timeout=60)
-        return client.search(collections=[COLLECTION], **query).item_collection_as_dict()
+        return client.search(collections=[collection], **query).item_collection_as_dict()
 
     return _retry(run)["features"]
 
@@ -179,8 +179,17 @@ def _hrefs(ids: tuple[str, ...]) -> list[dict[str, str]]:
     return [found[i] for i in ids]
 
 
-def _read_band(href: str, epsg: int, transform: Affine, shape: tuple[int, int]) -> np.ndarray:
-    if href.startswith("https://"):
+def _read_band(
+    href: str,
+    epsg: int,
+    transform: Affine,
+    shape: tuple[int, int],
+    resampling: Resampling = Resampling.bilinear,
+    src_nodata: float | None = None,
+) -> np.ndarray:
+    """One raster warped onto the grid; NaN where it has nothing."""
+    # our token only goes to the Sentinel-1 blobs; other callers pass signed or public URLs
+    if href.startswith("https://") and "sentinel1" in href and "?" not in href:
         href = f"{href}?{_token()}"
     with (
         rasterio.Env(**GDAL),
@@ -191,7 +200,8 @@ def _read_band(href: str, epsg: int, transform: Affine, shape: tuple[int, int]) 
             transform=transform,
             height=shape[0],
             width=shape[1],
-            resampling=Resampling.bilinear,
+            resampling=resampling,
+            src_nodata=src.nodata if src_nodata is None else src_nodata,
             dtype="float32",
             nodata=math.nan,
         ) as vrt,
@@ -199,8 +209,8 @@ def _read_band(href: str, epsg: int, transform: Affine, shape: tuple[int, int]) 
         return vrt.read(1)
 
 
-def _read(href: str, epsg: int, transform: Affine, shape: tuple[int, int]) -> np.ndarray:
-    return _retry(lambda: _read_band(href, epsg, transform, shape))
+def _read(href: str, *grid_and_resampling) -> np.ndarray:
+    return _retry(lambda: _read_band(href, *grid_and_resampling))
 
 
 def _mosaic(slices: list[np.ndarray]) -> np.ndarray:
@@ -223,6 +233,12 @@ def _write_cache(path: Path, write: Callable[[BinaryIO], object]) -> None:
     with tmp.open("wb") as f:
         write(f)
     tmp.replace(path)  # a killed run must not leave a truncated cache entry
+
+
+def coverage(scene: Scene, area: Area) -> float:
+    """Share of the area's grid the pass has data on."""
+    everywhere = np.ones(grid(area)[1], dtype=bool)
+    return _reference_stats(scene, scene, area, everywhere)["coverage"]
 
 
 def read_scene(scene: Scene, area: Area) -> np.ndarray:
