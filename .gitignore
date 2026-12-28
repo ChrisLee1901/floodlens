@@ -1,0 +1,10 @@
+runs/
+.env
+*.onnx
+*.pt
+*.tif
+.superpowers/
+.claude/
+graphify-out/
+__pycache__/
+.venv/
