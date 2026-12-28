@@ -38,7 +38,7 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 - [x] Tải `tile_catalog.parquet` và `data_tiles_s256_st128.csv` (357 MB, không commit) từ GEOID-Flood, ghim revision `v1.1`, ghi SHA-256 vào `data/README.md`.
 - [x] Viết test trước: `vn_test` 33 dòng thành 25 ô riêng, `vn_dev` 51, `vn_agree` 280 trước khi bỏ ô chồng; không `event_id` nào của Việt Nam nằm trong `train`/`val`; `train` và `val` không chung `event_id`, không có tile giao nhau; chạy lại ra file giống từng byte.
 - [x] Viết `make_splits.py` theo bảng ở `00-shared.md`. Catalog thật khác số trong bảng thì dừng, tìm nguyên nhân, không sửa test cho khớp.
-- [ ] Commit và push để có dấu thời gian công khai **trước** khi train: tạo repo GitHub `floodlens` ở bước này, gồm `LICENSE` (MIT) và README hai dòng.
+- [x] Commit và push để có dấu thời gian công khai **trước** khi train: tạo repo GitHub `floodlens` ở bước này, gồm `LICENSE` (MIT) và README hai dòng.
 
 ### Task 0.2: Phần lõi tối thiểu 🤖
 
