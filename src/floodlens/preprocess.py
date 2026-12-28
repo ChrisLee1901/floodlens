@@ -1,0 +1,28 @@
+"""The one preprocessing used by training, live runs and web samples. Input: linear backscatter."""
+
+import numpy as np
+
+# GEOID-Flood s1rtc statistics, order (VV, VH)
+MEAN = np.array([-10.586, -17.680], dtype="float32").reshape(2, 1, 1)
+STD = np.array([4.651, 5.936], dtype="float32").reshape(2, 1, 1)
+DB_RANGE = (-35.0, 5.0)
+
+
+def to_db(linear: np.ndarray) -> np.ndarray:
+    """dB; NaN where the value is missing or not positive (never -inf)."""
+    with np.errstate(invalid="ignore"):
+        valid = np.where(linear > 0, linear, np.nan).astype("float32")
+    return 10 * np.log10(valid)
+
+
+def normalize(db: np.ndarray) -> np.ndarray:
+    """(2, H, W) dB -> clipped, standardised float32 with NaN as 0."""
+    return np.nan_to_num((np.clip(db, *DB_RANGE) - MEAN) / STD, nan=0.0).astype("float32")
+
+
+def make_input(pre: np.ndarray, post: np.ndarray, aux: np.ndarray | None = None) -> np.ndarray:
+    """(4+K, H, W): pre_vv, pre_vh, post_vv, post_vh, then the already scaled aux channels."""
+    parts = [normalize(to_db(pre)), normalize(to_db(post))]
+    if aux is not None:
+        parts.append(np.nan_to_num(aux, nan=0.0).astype("float32"))
+    return np.concatenate(parts)

@@ -51,10 +51,10 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 
 **Files:** Create `src/floodlens/{preprocess,baselines,metrics}.py`; Test `tests/test_{preprocess,baselines,metrics}.py`
 
-- [ ] `to_db`: `1.0 → 0`, `0.01 → -20`; giá trị ≤ 0 và NaN thành NaN, không thành -inf. `normalize`: cắt [-35, 5] rồi trừ trung bình, chia độ lệch chuẩn của `s1rtc` (VV -10,586 / 4,651; VH -17,680 / 5,936); NaN thành 0 sau chuẩn hóa.
-- [ ] `make_input` trả đúng thứ tự `pre_vv, pre_vh, post_vv, post_vh`; đổi chỗ trước/sau phải làm test đỏ.
-- [ ] `change_rule`: làm mượt 5x5 trên thang tuyến tính, ngưỡng đọc từ `configs/baseline.toml` (kết quả dò ở Phase 0).
-- [ ] `flood_iou`: nhãn 255 bị bỏ; không có điểm lũ ở cả hai thì trả `None`, không trả 1. `bootstrap_ci` lấy mẫu theo tile, cùng seed ra cùng kết quả.
+- [x] `to_db`: `1.0 → 0`, `0.01 → -20`; giá trị ≤ 0 và NaN thành NaN, không thành -inf. `normalize`: cắt [-35, 5] rồi trừ trung bình, chia độ lệch chuẩn của `s1rtc` (VV -10,586 / 4,651; VH -17,680 / 5,936); NaN thành 0 sau chuẩn hóa.
+- [x] `make_input` trả đúng thứ tự `pre_vv, pre_vh, post_vv, post_vh`; đổi chỗ trước/sau phải làm test đỏ.
+- [x] `change_rule`: làm mượt 5x5 trên thang tuyến tính, ngưỡng đọc từ `configs/baseline.toml` (kết quả dò ở Phase 0).
+- [x] `flood_iou`: nhãn 255 bị bỏ; không có điểm lũ ở cả hai thì trả `None`, không trả 1. `bootstrap_ci` lấy mẫu theo tile, cùng seed ra cùng kết quả.
 
 ### Task 1.4: Hậu xử lý và lệnh chạy 🤖
 
