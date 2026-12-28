@@ -4,6 +4,8 @@
 **Phụ thuộc:** 5.1 cần Phase 1; 5.2 cần 4.2; 5.3 cần 2.4 (làm bằng v1), đổi sang v2 sau 2B.7; 5.4-5.5 cần Phase 3, 4. **Song song:** 5.1 ∥ Phase 2; 5.2 ∥ 5.3.
 **Xong khi:** trang Pages chạy, kiểm tra tiếp cận qua, tag `v0.1.0` đã phát hành.
 
+> **Giới hạn thời gian (ADR 0004):** quá mốc thì không đánh fail và không loại chỉ vì chậm. Nâng mức, ghi số đo thật, rồi tối ưu. Xem mục "Giới hạn thời gian" trong `00-shared.md`.
+
 ## Cách chạy phase này bằng Sonnet
 
 **Trước khi chạy:** Phase 3 và 4 đã merge (riêng Task 5.1 chỉ cần Phase 1). 👤 nên có 10 phút để chọn thiết kế bằng `/design`, hoặc trả lời "bỏ qua".

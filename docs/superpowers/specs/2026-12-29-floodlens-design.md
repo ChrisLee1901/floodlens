@@ -1,5 +1,7 @@
 # floodlens: thiết kế
 
+> **Giới hạn thời gian (ADR 0004):** quá mốc thì không đánh fail và không loại chỉ vì chậm. Nâng mức, ghi số đo thật, rồi tối ưu. Xem mục "Giới hạn thời gian" trong `00-shared.md`.
+
 ## Mục đích
 
 Repo công khai cho CV ứng tuyển thực tập AI/ML Engineer. Người xem hiểu trong 30 giây: một model thị giác tự huấn luyện, chạy trên dữ liệu vệ tinh mới, có số liệu trung thực. Người dùng đã chọn: đề tài này, 3-4 tuần với 2 mốc (thêm Phase 2B ngày 29/12/2026 kéo dài khoảng 1-2 tuần), Claude tự làm hết trên GitHub/Kaggle, không kiểm tay ảnh.

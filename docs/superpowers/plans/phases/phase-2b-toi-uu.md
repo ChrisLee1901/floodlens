@@ -4,6 +4,8 @@
 **Phụ thuộc:** Phase 2. **Thứ tự:** 2B.1 → 2B.2 → 2B.3 → 2B.4 → 2B.5 → 2B.6 → 2B.7. **Song song:** cả phase ∥ Phase 4, Task 5.1, 5.2. Trong 2B.2, dựng dữ liệu (CPU) ∥ huấn luyện (GPU). 2B.6 cần Task 4.1 đã merge (`infer.py`).
 **Xong khi:** `docs/experiments.md` có đủ mọi thí nghiệm kể cả cái thua; có Release `model-floodlens-v2`, hoặc kết luận bằng số rằng không bản nào hơn v1.
 
+> **Giới hạn thời gian (ADR 0004):** quá mốc thì không đánh fail và không loại chỉ vì chậm. Nâng mức, ghi số đo thật, rồi tối ưu. Xem mục "Giới hạn thời gian" trong `00-shared.md`.
+
 ## Cách chạy phase này bằng Sonnet
 
 **Trước khi chạy:** Phase 2 đã merge, Release `model-unet-r18-v1` đã có; `uvx kaggle quota` còn ít nhất 8 giờ.
@@ -82,14 +84,14 @@ Gọi U là số giờ phiên của một lượt v1, đọc từ `metrics.csv`.
 | **I4** | Ảnh quang học trước lũ (Sentinel-2: B3, B8, B11) | Cùng bộ GEOID (2026): 0,521 so với 0,494 khi chỉ có radar. Đắt nhất về dữ liệu |
 
 - [ ] Test: `reference_stats` không nhận lượt nào sau `before` hoặc cách dưới 12 ngày; dưới 4 lượt thì trả `None`; độ lệch chuẩn có sàn 0,5 dB để z-score không nổ; thứ tự kênh đọc từ `inputs.toml`.
-- [ ] Đo trước trên 50 tile: thời gian và dung lượng đọc 6-10 lượt mỗi tile từ Planetary Computer bằng notebook CPU. Dự kiến vượt 10 giờ cho 1.000 tile thì giảm còn 4 lượt trải đều; vẫn vượt thì bỏ I1 và ghi lý do.
+- [ ] Đo trước trên 50 tile: thời gian và dung lượng đọc 6-10 lượt mỗi tile từ Planetary Computer bằng notebook CPU. Dự kiến vượt 10 giờ cho 1.000 tile thì giảm còn 4 lượt trải đều; vẫn vượt thì chạy nhiều phiên và tối ưu cách đọc, không bỏ I1 chỉ vì chậm (ADR 0004).
 - [ ] Dựng dữ liệu phụ cho 1.000 tile sàng lọc, `val`, `dry_train`, `dry_eval`, `vn_dev`. Sau sàng lọc mới dựng phần `train` còn lại, chỉ cho ý đi tiếp. Tile `val` thiếu lớp phụ thì loại khỏi **cả hai** phía khi chấm (chấm lại từ xác suất đã lưu, không train lại). Tile `train` thiếu thì chỉ bỏ ở phía ý mới, vẫn dùng lại lượt train của `M0`. Ghi số lượng; thiếu quá 2% ở `train` hoặc 10% ở `val` thì bỏ ý đó. Output mỗi notebook dưới 20 GB, vượt thì tách.
 - [ ] Khi dựng I1, lưu thêm đúng 2 lượt lẻ mỗi tile (một lượt 12-60 ngày, một lượt 61-365 ngày) cho E3.
 - [ ] z-score cắt về [-5, 5]. Kênh không phải dB lưu uint8 theo khoảng `min`, `max` ghi riêng từng kênh trong `inputs.toml`; test đổi đi đổi lại sai không quá một bậc.
 - [ ] WorldCover là bản đồ 2020-2021 nên lũ trong hai năm đó có thể đã lẫn vào lớp này: báo mức tăng của I2 riêng cho sự kiện sau 2021.
 - [ ] I4 chỉ lấy ảnh ghép chụp **trước** sự kiện. Chạy thật có 4 vùng cố định nên ghép sẵn một lần mỗi mùa, có che mây; `vn_dev` cũng phải dùng đúng cách ghép này, không dùng ảnh S2 của GEOID.
 - [ ] Sàng lọc I1, I2, I3, I4 → tối đa 2 ý → xác nhận riêng từng ý, rồi thử gộp nếu cả hai được giữ. Gộp không hơn ý tốt nhất thì lấy ý đơn.
-- [ ] Chi phí chạy thật: thống kê nhiều ngày và lớp phụ lưu sẵn theo vùng, quỹ đạo, tháng trong Release `aux-<vùng>`, gồm cả tháng 10 và 11/2025 cho phần phát lại. Tổng thời gian 4 vùng trên runner vẫn ≤ 20 phút, không đạt thì bỏ ý đó.
+- [ ] Chi phí chạy thật: thống kê nhiều ngày và lớp phụ lưu sẵn theo vùng, quỹ đạo, tháng trong Release `aux-<vùng>`, gồm cả tháng 10 và 11/2025 cho phần phát lại. Tổng thời gian 4 vùng trên runner có mục tiêu ≤ 20 phút; chậm hơn thì tối ưu hoặc chia job, không bỏ ý chỉ vì chậm (ADR 0004).
 - [ ] Thiếu lớp phụ khi chạy thật: dùng `change_rule`, trạng thái `low_confidence`, lý do `aux_missing`. Không điền 0 rồi chạy tiếp. Test trường hợp này.
 - [ ] Mở `vn_dev` lần 1.
 
@@ -154,7 +156,7 @@ Chạy trên xác suất đã lưu, gần như chỉ cần CPU. Làm bước INT
 
 - [ ] Hiệu chỉnh xác suất bằng một nhiệt độ duy nhất, rồi chọn ngưỡng lớp lũ trong 0,30-0,70, bước 0,05. Mọi tham số được bật ở task này phải qua luật 4, tính `dry_fp_raw` với ngưỡng mới. Bản INT8 cuối ở 2B.7 khác bản đã dò thì dò lại một lần, cùng lưới tham số.
 - [ ] Dò: chồng cửa sổ 64 / 128 / 256; ngưỡng kép (hạt cao, lan thấp) so với ngưỡng đơn; cụm nhỏ nhất 0,2 / 0,5 / 1,0 ha; lọc dốc bật/tắt.
-- [ ] Lật/xoay khi suy luận (4 hướng): chỉ giữ nếu tăng ≥ 0,005 và runner vẫn ≤ 20 phút. Bằng chứng chưa rõ, nên mặc định là tắt. Trình duyệt luôn chạy một lượt; Task 5.3 so với Python cũng một lượt.
+- [ ] Lật/xoay khi suy luận (4 hướng): chỉ giữ nếu tăng ≥ 0,005 (runner có mục tiêu ≤ 20 phút; chậm hơn thì tối ưu, ADR 0004). Bằng chứng chưa rõ, nên mặc định là tắt. Trình duyệt luôn chạy một lượt; Task 5.3 so với Python cũng một lượt.
 - [ ] Mỗi luật hậu xử lý có dòng "bật/tắt" trong `docs/experiments.md`. Luật không giúp thì xóa, trừ các luật an toàn: nước thường xuyên và "nước theo mùa".
 - [ ] Test: ngưỡng kép không làm mất vùng đã qua ngưỡng cao; kết quả không đổi khi ảnh bị cắt lệch theo cửa sổ (chênh ≤ 0,5% điểm ảnh).
 

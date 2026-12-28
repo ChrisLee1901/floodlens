@@ -10,6 +10,15 @@
 - Trang Pages dưới 300 MB (trần của GitHub là 1 GB).
 - Ghi nguồn ở README và web: "Contains modified Copernicus Sentinel data", "Copernicus EMS © European Union", "GEOID-Flood CC BY 4.0", "EC JRC/Google", "ESA WorldCover CC BY 4.0", nguồn bản đồ nền.
 
+## Giới hạn thời gian (ADR 0004, người dùng chốt 2026-12-29)
+
+Áp dụng cho mọi mốc thời gian trong plan (runner, trình duyệt, giờ GPU, timeout job và mạng):
+
+- Quá mốc thì **không** đánh fail, không NO-GO, không loại ý hay model chỉ vì chậm. Nâng timeout hoặc mức cho chạy xong, rồi tìm cách tối ưu (cache, chia job, chạy song song, đọc ít dữ liệu hơn).
+- Mốc cũ giữ làm **mục tiêu**. Luôn công bố số đo thật và ghi rõ đạt hay chưa đạt mục tiêu.
+- Không nâng được giới hạn cứng của nền tảng: Kaggle 30 giờ GPU mỗi tuần và 12 giờ mỗi phiên (hết thì chạy tiếp phiên sau hoặc tuần sau), GitHub Actions 6 giờ mỗi job (chia job).
+- Luật 0 USD và ngưỡng chất lượng (IoU, `dry_fp`, độ mất điểm INT8) không đổi theo mục này.
+
 ## Tự làm và khi nào hỏi
 
 Người dùng cho phép (2026-12-29), chỉ cho repo này: tạo repo GitHub public `floodlens`, commit, push, PR, merge `main`, bật Pages và bảo vệ nhánh, gắn tag, phát hành, đăng ảnh GHCR, chạy Kaggle. Không hỏi lại.
