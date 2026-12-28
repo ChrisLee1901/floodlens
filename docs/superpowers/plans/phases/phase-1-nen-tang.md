@@ -32,10 +32,10 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 
 **Files:** Create `pyproject.toml`, `uv.lock`, `src/floodlens/{__init__,types,cli}.py`, `.github/workflows/ci.yml`, `.github/dependabot.yml`, `.gitignore`, `.gitattributes`
 
-- [ ] Gói `floodlens`, lệnh `floodlens`; extra `train` chỉ chứa gói huấn luyện.
-- [ ] `ci.yml` chạy trên `pull_request` và `push` vào `main`: ruff, pyright, pytest `-m "not network"`, kiểm notebook khớp `kaggle/src`. Job tổng `ci-ok` là check bắt buộc duy nhất.
-- [ ] Bật bảo vệ `main` (cần `ci-ok`), CodeQL cho Python, quét secret. Quyền mặc định của workflow là chỉ đọc.
-- [ ] Viết `types.py` đúng như `00-shared.md`.
+- [x] Gói `floodlens`, lệnh `floodlens`; extra `train` chỉ chứa gói huấn luyện.
+- [x] `ci.yml` chạy trên `pull_request` và `push` vào `main`: ruff, pyright, pytest `-m "not network"`, kiểm notebook khớp `kaggle/src`. Job tổng `ci-ok` là check bắt buộc duy nhất.
+- [x] Bật bảo vệ `main` (cần `ci-ok`), CodeQL cho Python, quét secret. Quyền mặc định của workflow là chỉ đọc.
+- [x] Viết `types.py` đúng như `00-shared.md`.
 
 ### Task 1.2: Tìm và đọc ảnh 🤖
 
