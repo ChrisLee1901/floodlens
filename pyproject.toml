@@ -49,5 +49,6 @@ venv = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "kaggle/tests"]
+pythonpath = ["scripts"]
 addopts = "--import-mode=importlib"
 markers = ["network: needs the internet, skipped in CI"]

@@ -43,3 +43,28 @@ Each activation contributes at most 60 tiles, picked alternately from the wettes
 | `dropped` | `near_vietnam` | 0 (no other activation near Vietnam) |
 
 Two tiles "overlap" when their footprints share area; touching edges do not count.
+
+## GFM (Copernicus Global Flood Monitoring)
+
+Used to drop flooded passes from the dry-season sets and, later, as a baseline. Read by `scripts/fetch_gfm.py`: asset `ensemble_flood_extent` (0 not flooded, 1 flood, 255 no data; 20 m Equi7, warped to the area's 10 m grid with nearest neighbour) from the anonymous STAC `https://stac.eodc.eu/api/v1`, collection `GFM`. No account or token.
+
+Terms, read 2026-12-29:
+
+- [EODC wiki, Terms and Conditions](https://extwiki.eodc.eu/GFM/Terms_and_conditions): GFM data are subject to the Copernicus Emergency Management Service [terms of service](https://global-flood.emergency.copernicus.eu/terms-of-service/); "data are mentioned to be freely and fully open access, therefore GFM data can be used for commercial purposes as long as the source of the data (CEMS) is acknowledged."
+- The terms-of-service page itself needs JavaScript and was not read directly.
+- Credit line when we publish GFM-derived figures or maps: "Contains modified Copernicus Emergency Management Service information [year]".
+
+## `dry_passes.csv`
+
+Written by `scripts/make_dry_passes.py` and committed before any prediction was run. One pass per month (January and June; February too where an area needs three), the one nearest the 15th that passes all of:
+
+- Sentinel-1 covers at least 90% of the area;
+- it has an earlier pass of the same orbit 12-60 days before;
+- GFM has items for it and judged at least 50% of the grid (GFM leaves out the sea);
+- GFM flood pixels are at most 0.5% of the pixels it judged. Above that the pass counts as "GFM reports flood".
+
+A pass GFM cannot judge is not used.
+
+## Auxiliary layers
+
+`floodlens.context.load` reads JRC Global Surface Water occurrence (`jrc-gsw`, permanent water above 50), ESA WorldCover 2021 (`esa-worldcover`, cropland 40) and Copernicus DEM GLO-30 (`cop-dem-glo-30`, slope) from Planetary Computer, and builds the seasonal mask from Sentinel-1 RTC. Cached in `runs/cache/`. Credit: EC JRC/Google; ESA WorldCover CC BY 4.0; Copernicus DEM © DLR/Airbus, provided under COPERNICUS by the European Union and ESA.

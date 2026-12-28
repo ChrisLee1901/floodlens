@@ -42,8 +42,8 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 
 ### Task 0.2: Phần lõi tối thiểu 🤖
 
-- [ ] Làm trọn Task 1.1, 1.2, 1.3 trong `phase-1-nen-tang.md`, và phần `context.py`, `postprocess.py` của Task 1.4. Đánh dấu `[x]` ngay ở file đó. Ngưỡng `change_rule` tạm để -19/3 tới khi dò xong ở 0.3.
-- [ ] Create `scripts/fetch_gfm.py`: lấy lớp lũ GFM cùng lượt bay, đưa về lưới 10 m; đọc và ghi điều khoản sử dụng vào `data/README.md`. Create `src/floodlens/dry.py`: chọn lượt mùa khô, bỏ lượt GFM báo lũ, ghi `data/dry_passes.csv`.
+- [x] Làm trọn Task 1.1, 1.2, 1.3 trong `phase-1-nen-tang.md`, và phần `context.py`, `postprocess.py` của Task 1.4. Đánh dấu `[x]` ngay ở file đó. Ngưỡng `change_rule` tạm để -19/3 tới khi dò xong ở 0.3.
+- [x] Create `scripts/fetch_gfm.py`: lấy lớp lũ GFM cùng lượt bay, đưa về lưới 10 m; đọc và ghi điều khoản sử dụng vào `data/README.md`. Create `src/floodlens/dry.py`: chọn lượt mùa khô, bỏ lượt GFM báo lũ, ghi `data/dry_passes.csv`.
 - [ ] Merge phần này vào `main` qua PR: `workflow_dispatch` chỉ chạy được khi file workflow đã ở nhánh mặc định.
 
 ### Task 0.3: Model thử 🤖
