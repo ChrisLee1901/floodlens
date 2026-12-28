@@ -36,7 +36,7 @@ Nguồn: `tile_catalog.parquet` của GEOID-Flood v1.1. Mã tile: `<event_id>-<t
 
 Test phải báo lỗi khi: `train` và `val` chung `event_id` hoặc có tile giao nhau; tile Việt Nam lọt vào `train`/`val`.
 
-**Cặp ảnh khi chấm (`vn_dev`, `vn_test`):** đọc từ Planetary Computer đúng như chạy thật: ảnh sau là lượt ghi trong `s1_post_products`, ảnh trước do `pick_reference` chọn; nhãn vẫn của GEOID. Lý do: 0/33 dòng `vn_test` có ảnh trước của GEOID cách 12-60 ngày cùng quỹ đạo (thực tế 114-366 ngày). Model và mọi baseline dùng cùng cặp ảnh. Cặp ảnh gốc của GEOID chỉ báo ở cột phụ. Ô không có ảnh trước hợp lệ thì loại và ghi số lượng.
+**Cặp ảnh khi chấm (`vn_dev`, `vn_test`):** đọc từ Planetary Computer đúng như chạy thật: ảnh sau là lượt ghi trong `s1_post_products`, ảnh trước do `pick_reference` chọn; nhãn vẫn của GEOID. Lý do: 0/33 dòng `vn_test` có ảnh trước của GEOID cách 12-60 ngày cùng quỹ đạo (thực tế 114-366 ngày). Model và mọi baseline dùng cùng cặp ảnh. Cặp ảnh gốc của GEOID chỉ báo ở cột phụ. Ô không có ảnh trước hợp lệ thì loại và ghi số lượng. Độ phủ và tỉ lệ tối tính trên điểm hợp lệ của ảnh sau; lượt phủ dưới 0,9 lần lượt phủ tốt nhất bị bỏ (ADR 0003).
 
 **Tile là 1024 x 1024:** train cắt ngẫu nhiên 512, đánh giá đủ bốn phần tư.
 
@@ -92,7 +92,7 @@ Mã lý do: `no_reference`, `low_coverage`, `read_failed`, `drift_vv`, `drift_vh
 | Hàm | File |
 |---|---|
 | `to_db(linear) -> ndarray`, `normalize(db) -> ndarray`, `make_input(pre, post, aux=None) -> ndarray (4+K,H,W)` | `preprocess.py` |
-| `find_scenes(area, start, end) -> list[Scene]`, `pick_reference(scene, candidates) -> Scene \| None`, `read_scene(scene, area) -> ndarray (2,H,W)` tuyến tính, NaN ngoài vùng ảnh | `sentinel.py` |
+| `find_scenes(area, start, end) -> list[Scene]`, `pick_reference(scene, candidates, area=None) -> Scene \| None` (`area` cho tile không có trong `areas.toml`), `read_scene(scene, area) -> ndarray (2,H,W)` tuyến tính, NaN ngoài vùng ảnh | `sentinel.py` |
 | `otsu(post) -> mask`, `change_rule(pre, post, vh_max, drop_min) -> mask` | `baselines.py` |
 | `predict(session, x) -> ndarray (3,H,W)` xác suất, cửa sổ 512 chồng 64, trộn mép | `infer.py` |
 | `postprocess(prob, ctx) -> ndarray uint8` | `postprocess.py` |

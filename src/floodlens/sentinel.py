@@ -11,6 +11,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+from typing import BinaryIO
 
 import numpy as np
 import rasterio
@@ -31,6 +32,9 @@ DARK_VH = 10 ** (-19 / 10)  # -19 dB on the linear scale
 GDAL = {
     "GDAL_HTTP_CONNECTTIMEOUT": 15,
     "GDAL_HTTP_TIMEOUT": 120,
+    # GDAL remembers a failed open, so a transient 5xx must be retried inside GDAL itself
+    "GDAL_HTTP_MAX_RETRY": 3,
+    "GDAL_HTTP_RETRY_DELAY": 2,
     "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
 }
 
@@ -101,7 +105,10 @@ def find_scenes(area: Area, start: date, end: date) -> list[Scene]:
 
 
 def pick_reference(scene: Scene, candidates: list[Scene], area: Area | None = None) -> Scene | None:
-    """The "before" pass: same orbit, 12-60 days earlier, least water-dark VH."""
+    """The "before" pass: same orbit, 12-60 days earlier, least water-dark VH (ADR 0003).
+
+    Coverage and dark share are measured on the pixels the target pass has.
+    """
     eligible = [
         c
         for c in candidates
@@ -112,17 +119,36 @@ def pick_reference(scene: Scene, candidates: list[Scene], area: Area | None = No
     if not eligible:
         return None
     area = area or load_areas()[scene.area]
-    scored = []  # (coverage, dark share, scene)
-    for c in eligible:
-        vh = read_scene(c, area)[1]
-        valid = vh[np.isfinite(vh)]
-        if valid.size:
-            scored.append((valid.size / vh.size, float((valid < DARK_VH).mean()), c))
+    seen = np.isfinite(read_scene(scene, area)[1])
+    if not seen.any():
+        return None
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        stats = list(pool.map(lambda c: _reference_stats(c, scene, area, seen), eligible))
+    scored = [(s, c) for s, c in zip(stats, eligible, strict=True) if s["coverage"] > 0]
     if not scored:
         return None
     # a sliver of a pass can look perfectly dry: only compare passes covering about as much
-    enough = 0.9 * max(cov for cov, _, _ in scored)
-    return min((s for s in scored if s[0] >= enough), key=lambda s: s[1])[2]
+    enough = 0.9 * max(s["coverage"] for s, _ in scored)
+    return min((x for x in scored if x[0]["coverage"] >= enough), key=lambda x: x[0]["dark_share"])[
+        1
+    ]
+
+
+def _reference_stats(candidate: Scene, target: Scene, area: Area, seen: np.ndarray) -> dict:
+    """{coverage, dark_share} of a candidate on the target's valid pixels. Cached as JSON."""
+    path = _cache_path(candidate, area, "json", target.items)
+    if path.exists():
+        return json.loads(path.read_text())
+    transform, shape = grid(area)
+    hrefs = _hrefs(candidate.items)
+    vh = _mosaic([_read(h["vh"], area.epsg, transform, shape) for h in hrefs])[seen]
+    valid = vh[np.isfinite(vh)]
+    stats = {
+        "coverage": valid.size / vh.size,
+        "dark_share": float((valid < DARK_VH).mean()) if valid.size else None,
+    }
+    _write_cache(path, lambda f: f.write(json.dumps(stats).encode()))
+    return stats
 
 
 def grid(area: Area) -> tuple[Affine, tuple[int, int]]:
@@ -173,31 +199,44 @@ def _read_band(href: str, epsg: int, transform: Affine, shape: tuple[int, int]) 
         return vrt.read(1)
 
 
+def _read(href: str, epsg: int, transform: Affine, shape: tuple[int, int]) -> np.ndarray:
+    return _retry(lambda: _read_band(href, epsg, transform, shape))
+
+
+def _mosaic(slices: list[np.ndarray]) -> np.ndarray:
+    """Fill each pixel from the first slice that has it."""
+    out = np.full(slices[0].shape, np.nan, dtype="float32")
+    for part in slices:
+        part[~(part > 0)] = np.nan  # backscatter is positive; anything else is no data
+        np.copyto(out, part, where=np.isnan(out))
+    return out
+
+
+def _cache_path(scene: Scene, area: Area, suffix: str, *extra: object) -> Path:
+    key = json.dumps([scene.items, area.bbox, area.epsg, *extra])
+    return CACHE / f"{scene.id}-{hashlib.sha256(key.encode()).hexdigest()[:12]}.{suffix}"
+
+
+def _write_cache(path: Path, write: Callable[[BinaryIO], object]) -> None:
+    CACHE.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    with tmp.open("wb") as f:
+        write(f)
+    tmp.replace(path)  # a killed run must not leave a truncated cache entry
+
+
 def read_scene(scene: Scene, area: Area) -> np.ndarray:
     """(2, H, W) linear VV, VH on the area's grid; NaN where there is no image. Cached."""
-    key = json.dumps([scene.items, area.bbox, area.epsg])
-    path = CACHE / f"{scene.id}-{hashlib.sha256(key.encode()).hexdigest()[:12]}.npy"
+    path = _cache_path(scene, area, "npy")
     if path.exists():
         return np.load(path)
 
     transform, shape = grid(area)
     hrefs = _hrefs(scene.items)
-
-    def read(href: str) -> np.ndarray:
-        return _retry(lambda: _read_band(href, area.epsg, transform, shape))
-
-    out = np.full((2, *shape), np.nan, dtype="float32")
     jobs = [h[band] for band in BANDS for h in hrefs]
     with ThreadPoolExecutor(max_workers=4) as pool:
-        parts = list(pool.map(read, jobs))
-    for i, part in enumerate(parts):
-        band = out[i // len(hrefs)]
-        part[~(part > 0)] = np.nan  # backscatter is positive; anything else is no data
-        np.copyto(band, part, where=np.isnan(band))
-
-    CACHE.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(f".{os.getpid()}.tmp")
-    with tmp.open("wb") as f:
-        np.save(f, out)
-    tmp.replace(path)  # a killed run must not leave a truncated cache entry
+        parts = list(pool.map(lambda href: _read(href, area.epsg, transform, shape), jobs))
+    n = len(hrefs)
+    out = np.stack([_mosaic(parts[i * n : (i + 1) * n]) for i in range(len(BANDS))])
+    _write_cache(path, lambda f: np.save(f, out))
     return out

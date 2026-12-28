@@ -1,5 +1,7 @@
 import json
+import threading
 from datetime import UTC, date, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
@@ -47,14 +49,27 @@ def scene(days_before, orbit=18, area="hue"):
 
 
 def fake_reads(monkeypatch, images):
-    monkeypatch.setattr(sentinel, "read_scene", lambda s, area: images[s.id])
+    """images: {item id: (2, H, W)}. Returns the list of (item id, band) actually read."""
+    read = []
+
+    def read_band(href, *_):
+        item, band = href.split(":")
+        read.append((item, int(band)))
+        return images[item][int(band)].copy()
+
+    monkeypatch.setattr(
+        sentinel, "_hrefs", lambda ids: [{"vv": f"{i}:0", "vh": f"{i}:1"} for i in ids]
+    )
+    monkeypatch.setattr(sentinel, "_read_band", read_band)
+    return read
 
 
-def vh(dark, valid=1.0):
-    """10x10 image: the first `dark` share is water-dark, the last 1-`valid` share is missing."""
-    x = np.full((2, 10, 10), 0.1, dtype="float32")
-    x[1].flat[: int(dark * 100)] = 0.001
-    x.reshape(2, -1)[:, int(valid * 100) :] = np.nan
+def vh(dark, rows=slice(0, 10)):
+    """10x10 image seen only on `rows`; the first `dark` share of those pixels is water-dark."""
+    seen = np.full((10, 10), 0.1, dtype="float32")[rows]
+    seen.flat[: round(dark * seen.size)] = 0.001
+    x = np.full((2, 10, 10), np.nan, dtype="float32")
+    x[:, rows] = seen
     return x
 
 
@@ -62,30 +77,124 @@ def test_pick_reference_takes_least_dark_in_window(monkeypatch):
     target = scene(0)
     cands = [scene(11), scene(12), scene(24), scene(60), scene(61), scene(36, orbit=55)]
     # the ineligible ones are perfectly dry, so picking them would show
+    dark = {"i0": 0.5, "i11": 0, "i12": 0.3, "i24": 0.1, "i60": 0.2, "i61": 0, "i36": 0}
+    read = fake_reads(monkeypatch, {k: vh(v) for k, v in dark.items()})
+    assert sentinel.pick_reference(target, cands, HUE) == scene(24)
+    # the target is read in full, candidates only need VH
+    assert sorted(read) == [("i0", 0), ("i0", 1), ("i12", 1), ("i24", 1), ("i60", 1)]
+
+
+def test_pick_reference_caches_small_stats_per_target(monkeypatch):
+    read = fake_reads(monkeypatch, {k: vh(0.1) for k in ("i0", "i3", "i12")})
+    assert sentinel.pick_reference(scene(0), [scene(12)], HUE) == scene(12)
+    stats = list(sentinel.CACHE.glob("s12_18-*.json"))
+    assert [json.loads(p.read_text()) for p in stats] == [{"coverage": 1.0, "dark_share": 0.1}]
+    assert not list(sentinel.CACHE.glob("s12_18-*.npy"))
+    read.clear()
+    assert sentinel.pick_reference(scene(0), [scene(12)], HUE) == scene(12)
+    assert read == []
+    # another target has another footprint: its stats must not be reused
+    other = scene(-12)
+    other = Scene("later", "hue", other.acquired, "sentinel-1a", 18, ("i3",))
+    sentinel.pick_reference(other, [scene(12)], HUE)
+    assert ("i12", 1) in read
+
+
+def test_pick_reference_reads_candidates_in_parallel(monkeypatch):
+    cands = [scene(12), scene(24), scene(36)]
+    fake_reads(monkeypatch, {k: vh(0.1) for k in ("i0", "i12", "i24", "i36")})
+    fake = sentinel._read_band
+    together = threading.Barrier(3, timeout=5)
+
+    def read_band(href, *args):
+        if not href.startswith("i0:"):
+            together.wait()
+        return fake(href, *args)
+
+    monkeypatch.setattr(sentinel, "_read_band", read_band)
+    monkeypatch.setattr(sentinel.time, "sleep", lambda s: None)
+    assert sentinel.pick_reference(scene(0), cands, HUE) is not None
+
+
+def test_pick_reference_measures_over_the_target_footprint(monkeypatch):
+    top, bottom = slice(0, 5), slice(5, 10)
+    partly_dark = vh(0)
+    partly_dark[1, top, :2] = 0.001  # 20% of the target's pixels
+    elsewhere_dark = vh(0, rows=slice(0, 6))  # covers the target, extra row outside it
+    elsewhere_dark[1, 5] = 0.001
     fake_reads(
         monkeypatch,
-        {
-            "s11_18": vh(0),
-            "s12_18": vh(0.3),
-            "s24_18": vh(0.1),
-            "s60_18": vh(0.2),
-            "s61_18": vh(0),
-            "s36_55": vh(0),
-        },
+        {"i0": vh(0, top), "i12": partly_dark, "i24": elsewhere_dark, "i36": vh(0, bottom)},
     )
-    assert sentinel.pick_reference(target, cands, HUE) == scene(24)
+    assert sentinel.pick_reference(scene(0), [scene(12), scene(24), scene(36)], HUE) == scene(24)
 
 
-def test_pick_reference_ignores_barely_covered_pass(monkeypatch):
-    fake_reads(monkeypatch, {"s12_18": vh(0, valid=0.05), "s24_18": vh(0.2)})
+def test_pick_reference_ignores_barely_covering_pass(monkeypatch):
+    images = {"i0": vh(0), "i12": vh(0, slice(0, 8)), "i24": vh(0.2)}
+    fake_reads(monkeypatch, images)
     assert sentinel.pick_reference(scene(0), [scene(12), scene(24)], HUE) == scene(24)
 
 
 def test_pick_reference_none(monkeypatch):
-    fake_reads(monkeypatch, {"s12_18": vh(0, valid=0)})
+    nothing = vh(0, slice(0, 0))
+    fake_reads(monkeypatch, {"i0": vh(0), "i12": nothing})
     assert sentinel.pick_reference(scene(0), [], HUE) is None
     assert sentinel.pick_reference(scene(0), [scene(5), scene(24, orbit=55)], HUE) is None
     assert sentinel.pick_reference(scene(0), [scene(12)], HUE) is None
+
+
+def test_pick_reference_none_when_target_has_no_image(monkeypatch):
+    fake_reads(monkeypatch, {"i0": vh(0, slice(0, 0)), "i12": vh(0)})
+    assert sentinel.pick_reference(scene(0), [scene(12)], HUE) is None
+
+
+class Flaky(BaseHTTPRequestHandler):
+    """Serves one file with range support; the first `failures` requests get a 503."""
+
+    body = b""
+    failures = 0
+
+    def do_HEAD(self):
+        self.reply(head=True)
+
+    def do_GET(self):
+        self.reply()
+
+    def reply(self, head=False):
+        cls = type(self)
+        if cls.failures:
+            cls.failures -= 1
+            self.send_error(503)
+            return
+        data, status, start, end = cls.body, 200, "0", ""
+        if rng := self.headers.get("Range"):
+            start, end = rng.removeprefix("bytes=").split("-")
+            data, status = data[int(start) : int(end) + 1 if end else None], 206
+        self.send_response(status)
+        self.send_header("Content-Length", str(len(data)))
+        if status == 206:
+            self.send_header("Content-Range", f"bytes {start}-{end}/{len(cls.body)}")
+        self.end_headers()
+        if not head:
+            self.wfile.write(data)
+
+    def log_message(self, format, *args):
+        pass
+
+
+def test_open_survives_a_transient_503(tmp_path):
+    transform, shape = sentinel.grid(SMALL)
+    tif = write_tif(tmp_path / "a.tif", np.full(shape, 0.2), transform.c, transform.f)
+    Flaky.body, Flaky.failures = Path(tif).read_bytes(), 1
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Flaky)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/a.tif"
+        out = sentinel._read_band(url, SMALL.epsg, transform, shape)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert Flaky.failures == 0 and np.allclose(out, 0.2)
 
 
 SMALL = Area("t", "t", "t", (107.580, 16.470, 107.584, 16.473), 32648)
