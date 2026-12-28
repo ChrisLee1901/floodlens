@@ -29,13 +29,19 @@ def _smooth_vh_db(image: np.ndarray) -> np.ndarray:
 
 
 def change_rule(pre: np.ndarray, post: np.ndarray, vh_max: float, drop_min: float) -> np.ndarray:
-    """Newly dark: VH below vh_max after, and at least drop_min dB lower than before."""
+    """Newly dark: VH below vh_max after, and at least drop_min dB lower than before.
+
+    False also means "no image": the caller must apply the valid mask.
+    """
     before, after = _smooth_vh_db(pre), _smooth_vh_db(post)
     return (after < vh_max) & (before - after >= drop_min)
 
 
 def otsu(post: np.ndarray) -> np.ndarray:
-    """Water as the darker side of Otsu's threshold on smoothed VH."""
+    """Water as the darker side of Otsu's threshold on smoothed VH.
+
+    False also means "no image": the caller must apply the valid mask.
+    """
     db = _smooth_vh_db(post)
     values = np.clip(db[np.isfinite(db)], *DB_RANGE)
     if values.size == 0 or np.ptp(values) < 1e-3:

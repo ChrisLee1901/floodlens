@@ -11,9 +11,11 @@ FLOOD = CLASSES["flood"]
 
 
 def confusion(pred: np.ndarray, label: np.ndarray, ignore: int = CLASSES["nodata"]) -> np.ndarray:
-    """4x4 pixel counts, rows = label, columns = prediction."""
-    # a pixel without a label or without an image cannot be judged
-    keep = (label != ignore) & (pred != ignore)
+    """4x4 pixel counts, rows = label, columns = prediction.
+
+    Only the label decides which pixels are ignored; a prediction of 255 there raises.
+    """
+    keep = label != ignore
     p, t = pred[keep].astype("int64"), label[keep].astype("int64")
     if ((p < 0) | (p >= N) | (t < 0) | (t >= N)).any():
         raise ValueError("unknown class value in prediction or label")

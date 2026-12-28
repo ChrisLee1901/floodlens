@@ -34,8 +34,15 @@ def test_change_rule_never_flags_missing_pixels():
     assert mask.sum() == 81 - 2  # neighbours average over the valid pixels only
 
 
-def test_thresholds_come_from_config():
-    assert load_thresholds() == (-19, 3)
+def test_thresholds_come_from_config(tmp_path):
+    path = tmp_path / "baseline.toml"
+    path.write_text("[change_rule]\nvh_max = -21\ndrop_min = 5\n")
+    assert load_thresholds(path) == (-21, 5)
+
+
+def test_repo_thresholds_are_in_the_sweep_range():
+    vh_max, drop_min = load_thresholds()
+    assert -23 <= vh_max <= -15 and 1 <= drop_min <= 6
 
 
 def test_otsu_splits_the_two_modes():

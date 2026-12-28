@@ -16,10 +16,13 @@ def test_flood_iou_none_without_any_flood():
     assert flood_iou(confusion(np.array([0, 1]), np.array([0, 1]))) is None
 
 
-def test_confusion_skips_missing_predictions_and_rejects_unknown_classes():
-    assert confusion(np.array([255, 2]), np.array([2, 2])).sum() == 1
+def test_confusion_rejects_missing_or_unknown_predictions_where_labelled():
+    # dropping them would let a model skip the pixels it finds hard
+    with pytest.raises(ValueError):
+        confusion(np.array([255, 2]), np.array([2, 2]))
     with pytest.raises(ValueError):
         confusion(np.array([4]), np.array([0]))
+    assert confusion(np.array([255, 2]), np.array([255, 2])).sum() == 1
 
 
 def tile(tp, fp):
