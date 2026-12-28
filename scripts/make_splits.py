@@ -8,6 +8,7 @@ import math
 from itertools import zip_longest
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import shapely
 
@@ -24,7 +25,8 @@ TEST_AOIS = {"5", "6", "11", "12", "13", "15"}
 NEAR_VN = shapely.box(100.1, 6.3, 111.5, 25.2)
 MAX_PER_EVENT = 60
 VAL_SHARE = 0.12
-OUT = ["tile", "event_id", "split", "reason", "minx", "miny", "maxx", "maxy"]
+MIN_VALID = 0.10  # train only, see docs/adr/0002-loc-nhan-train.md
+OUT = ["tile", "event_id", "split", "reason", "rank", "minx", "miny", "maxx", "maxy"]
 
 
 def sha(text):
@@ -37,8 +39,7 @@ def codes(cat):
 
 def overlaps(a, b):
     """Index pairs (i, j) where a[i] and b[j] share area. Touching edges do not count."""
-    a, b = shapely.to_wkb(a), shapely.to_wkb(b)
-    a, b = shapely.from_wkb(a), shapely.from_wkb(b)
+    a, b = np.asarray(a, dtype=object), np.asarray(b, dtype=object)  # lists must take index arrays
     i, j = shapely.STRtree(b).query(a, predicate="intersects")
     share = shapely.area(shapely.intersection(a[i], b[j]))
     keep = share > 1e-9 * shapely.area(a[i])  # above floating-point noise
@@ -53,6 +54,12 @@ def ranked(tiles):
     half = (len(order) + 1) // 2
     pairs = zip_longest(order[:half], order[half:][::-1])
     return [t for pair in pairs for t in pair if t is not None]
+
+
+def round_robin(queues, events):
+    """One tile per activation per turn, activations in hash order."""
+    turns = zip_longest(*[queues.get(e, []) for e in sorted(events, key=sha)])
+    return [t for turn in turns for t in turn if t is not None]
 
 
 def make_splits(cat, n_train=3000):
@@ -120,16 +127,23 @@ def make_splits(cat, n_train=3000):
         val.update(groups[root])
 
     queues = {e: ranked(g)[:MAX_PER_EVENT] for e, g in rest.groupby("event_id")}
-    put([t for e in sorted(val) for t in queues[e]], "val")
+    val_order = round_robin(queues, val)
+    put(val_order, "val")
 
-    train_queues = [queues[e] for e in sorted(set(events) - val, key=sha)]
-    train = [t for turn in zip_longest(*train_queues) for t in turn if t is not None]
-    assert len(train) >= n_train, f"only {len(train)} train candidates"
-    put(train[:n_train], "train")
+    pool = rest[~rest.event_id.isin(val)]
+    usable = pool.valid_fraction >= MIN_VALID
+    put(pool[~usable].tile, "dropped", "low_valid_label")
+    queues = {e: ranked(g)[:MAX_PER_EVENT] for e, g in pool[usable].groupby("event_id")}
+    train_order = round_robin(queues, set(events) - val)
+    assert len(train_order) >= n_train, f"only {len(train_order)} train candidates"
+    train_order = train_order[:n_train]
+    put(train_order, "train")
 
-    b = pd.DataFrame(shapely.bounds(cat.geometry.values), columns=OUT[4:]).round(6)
+    rank = {t: i for order in (val_order, train_order) for i, t in enumerate(order)}
+    b = pd.DataFrame(shapely.bounds(cat.geometry.values), columns=OUT[-4:]).round(6)
     out = pd.concat([cat[["tile", "event_id"]], b], axis=1)
     out = out.assign(split=out.tile.map(split), reason=out.tile.map(reason))
+    out["rank"] = out.tile.map(rank).astype("Int64")
     return out.dropna(subset="split")[OUT].reset_index(drop=True)
 
 
@@ -147,10 +161,23 @@ def load(cache=CACHE):
     cat["geometry"] = shapely.from_wkb(cat.geometry.values)
     chips = pd.read_csv(
         cache / "data_tiles_s256_st128.csv",
-        usecols=["tile_id", "modality", "image_time", "positive_proportion"],
+        usecols=[
+            "tile_id",
+            "modality",
+            "image_time",
+            "x",
+            "y",
+            "positive_proportion",
+            "valid_proportion",
+        ],
     )
     chips = chips[(chips.modality == "s1rtc") & (chips.image_time == "post")]
-    wet = chips.groupby(chips.tile_id.str.split("_").str[0]).positive_proportion.mean()
+    chips["tile"] = chips.tile_id.str.split("_").str[0]
+    wet = chips.groupby("tile").positive_proportion.mean()  # all water: permanent and flood
+    # the 16 non-overlapping chips, so every pixel of the 1024 tile counts once
+    grid = chips[(chips.x % 256 == 0) & (chips.y % 256 == 0)].groupby("tile").valid_proportion
+    assert (grid.size() == 16).all(), "tiles without exactly 16 non-overlapping chips"
+    cat["valid_fraction"] = codes(cat).map(grid.mean())
     cat["positive_proportion"] = codes(cat).map(wet)
     assert cat.positive_proportion.notna().all(), "tiles without s1rtc post chips"
     return cat

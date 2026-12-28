@@ -32,7 +32,7 @@ Nguồn: `tile_catalog.parquet` của GEOID-Flood v1.1. Mã tile: `<event_id>-<t
 | `vn_dev` | `EMSR754` | 51 |
 | `dropped` | sự kiện VN còn lại (`EMSR399`, `EMSR450`, `EMSR844`), và activation khác có tile cách Việt Nam dưới 200 km trong vòng 30 ngày của EMSR754 hoặc EMSR848 | ≥ 19 |
 | `val` | Gộp các activation có tile giao nhau thành nhóm; xếp nhóm theo SHA-256 của `event_id` nhỏ nhất; lấy lần lượt tới khi ≥ 12% số activation. Tối đa 60 tile mỗi activation | khoảng 600-800, số thật ghi ở Task 0.1 |
-| `train` | phần còn lại (5.458 ứng viên với trần 60 tile mỗi activation, trước khi trừ `dropped`). Trong mỗi activation: xếp theo `positive_proportion` trung bình giảm dần (`data_tiles_s256_st128.csv`, chỉ dòng `s1rtc` ảnh sau; bằng nhau thì theo mã tile), rồi lấy xen kẽ cao nhất, thấp nhất, cao nhì, thấp nhì... để có cả tile gần như khô. Sau đó lấy xoay vòng mỗi activation một tile, activation xếp theo SHA-256 của `event_id`, tới khi đủ | 3.000 |
+| `train` | phần còn lại (5.458 ứng viên với trần 60 tile mỗi activation, trước khi trừ `dropped`). Chỉ lấy tile có `valid_proportion` trung bình trên 16 chip không chồng nhau (`s1rtc` ảnh sau) ≥ 0,10; tile còn lại ghi `dropped`, lý do `low_valid_label` (ADR 0002). Trong mỗi activation: xếp theo `positive_proportion` trung bình (tổng nước, gồm cả nước thường xuyên và lũ) giảm dần (`data_tiles_s256_st128.csv`, chỉ dòng `s1rtc` ảnh sau; bằng nhau thì theo mã tile), rồi lấy xen kẽ cao nhất, thấp nhất, cao nhì, thấp nhì... để có cả tile gần như khô. Sau đó lấy xoay vòng mỗi activation một tile, activation xếp theo SHA-256 của `event_id`, tới khi đủ | 3.000 |
 
 Test phải báo lỗi khi: `train` và `val` chung `event_id` hoặc có tile giao nhau; tile Việt Nam lọt vào `train`/`val`.
 

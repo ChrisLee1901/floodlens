@@ -5,15 +5,16 @@ import pandas as pd
 import pytest
 from shapely.geometry import box
 
-ROOT = Path(__file__).parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-import make_splits as ms  # noqa: E402
+sys.path.insert(0, str(Path(__file__).parents[1] / "scripts"))
+import make_splits as ms
+
+ROOT = ms.ROOT
 
 VN = {"EMSR848", "EMSR754", "EMSR399", "EMSR450", "EMSR844"}
 TEST_AOIS = {"5", "6", "11", "12", "13", "15"}
 
 
-def row(event, tile, x, *, y=50.0, bbox="0", invalid=0.0, time="2020-01-01", pos=0.0):
+def row(event, tile, x, *, y=50.0, bbox="0", invalid=0.0, time="2020-01-01", pos=0.0, valid=1.0):
     return {
         "event_id": event,
         "tile_id": tile,
@@ -22,6 +23,7 @@ def row(event, tile, x, *, y=50.0, bbox="0", invalid=0.0, time="2020-01-01", pos
         "event_time": pd.Timestamp(time),
         "geometry": box(x, y, x + 1, y + 1),
         "positive_proportion": pos,
+        "valid_fraction": valid,
     }
 
 
@@ -43,7 +45,10 @@ def synthetic():
     # Two activations sharing a tile must land on the same side of train/val.
     rows += [row("PAIRA", "1", 0), row("PAIRB", "1", 0.5)]
     for k in range(20):
-        rows += [row(f"E{k}", str(t), t, y=2 * k - 60, pos=t / 100) for t in range(70)]
+        # tiles 0-4 of each have almost no usable label, tile 5 sits on the limit
+        for t in range(70):
+            valid = 0.05 if t < 5 else 0.10 if t == 5 else 1.0
+            rows.append(row(f"E{k}", str(t), t, y=2 * k - 60, pos=t / 100, valid=valid))
     return pd.DataFrame(rows)
 
 
@@ -78,6 +83,37 @@ def test_train_val_rules_on_synthetic():
     # round robin: activations contribute evenly
     n = train.groupby("event_id").size().drop(["PAIRA", "PAIRB", "NEARLATE"], errors="ignore")
     assert n.max() - n.min() <= 1
+
+
+def assert_rank_balanced(out):
+    for name in ("train", "val"):
+        part = out[out.split == name].assign(rank=lambda d: d["rank"].astype(int))
+        assert sorted(part["rank"]) == list(range(len(part)))
+        total = part.event_id.value_counts()
+        for n in (len(total) // 2, len(total), 3 * len(total) + 7, len(part) // 2):
+            got = part[part["rank"] < n].event_id.value_counts().reindex(total.index, fill_value=0)
+            # an activation may only lag behind if it has run out of tiles
+            assert ((got >= got.max() - 1) | (got == total)).all(), (name, n)
+
+
+def test_low_valid_label_leaves_train_only():
+    cat = synthetic()
+    out = ms.make_splits(cat, n_train=100)
+    everything = ms.make_splits(cat.assign(valid_fraction=1.0), n_train=100)
+    low = set(ms.codes(cat)[cat.valid_fraction < 0.10])
+    dropped = out[out.reason == "low_valid_label"]
+    assert set(dropped.split) == {"dropped"} and set(dropped.tile) <= low
+    assert not low & set(out[out.split == "train"].tile)
+    assert set(dropped.event_id) == {f"E{k}" for k in range(20)} - set(
+        out[out.split == "val"].event_id
+    )
+
+    def others(d):
+        return d[~d.split.isin(["train", "dropped"])].reset_index(drop=True)
+
+    pd.testing.assert_frame_equal(others(out), others(everything))
+    assert_rank_balanced(out)
+    assert out[~out.split.isin(["train", "val"])]["rank"].isna().all()
 
 
 def test_interleave_takes_wettest_and_driest():
@@ -122,12 +158,18 @@ def test_committed_no_leak(committed):
     assert not set(committed[committed.split.isin(["train", "val"])].event_id) & VN
     assert val.groupby("event_id").size().max() <= 60
     # bounds are lon/lat boxes around slightly rotated tiles, so allow edge slivers
-    for other in (val, committed[committed.split.isin(["vn_test", "vn_dev", "vn_agree"])]):
+    vn = committed[committed.split.isin(["vn_test", "vn_dev", "vn_agree"])]
+    for left, other in ((train, val), (train, vn), (val, vn)):
         for r in other.itertuples():
-            w = train[["maxx"]].clip(upper=r.maxx).maxx - train.minx.clip(lower=r.minx)
-            h = train[["maxy"]].clip(upper=r.maxy).maxy - train.miny.clip(lower=r.miny)
+            w = left[["maxx"]].clip(upper=r.maxx).maxx - left.minx.clip(lower=r.minx)
+            h = left[["maxy"]].clip(upper=r.maxy).maxy - left.miny.clip(lower=r.miny)
             share = w.clip(lower=0) * h.clip(lower=0) / ((r.maxx - r.minx) * (r.maxy - r.miny))
             assert share.max() < 0.1, r.tile
+
+
+def test_committed_rank(committed):
+    assert_rank_balanced(committed)
+    assert set(committed[~committed.split.isin(["train", "val"])]["rank"]) == {""}
 
 
 def test_committed_lf():
@@ -146,6 +188,10 @@ def test_real_catalog_reproduces_committed_file():
     assert ms.to_csv(out) == (ROOT / "data" / "splits.csv").read_bytes()
     # exact polygons: train touches neither val nor any Vietnam tile
     geom = dict(zip(ms.codes(cat), cat.geometry, strict=True))
-    held = out[out.split.isin(["val", "vn_test", "vn_dev", "vn_agree"])].tile
-    train = out[out.split == "train"].tile
-    assert not ms.overlaps([geom[t] for t in train], [geom[t] for t in held])
+
+    def polys(*names):
+        return [geom[t] for t in out[out.split.isin(names)].tile]
+
+    vn = polys("vn_test", "vn_dev", "vn_agree")
+    assert not ms.overlaps(polys("train"), polys("val") + vn)
+    assert not ms.overlaps(polys("val"), vn)

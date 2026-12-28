@@ -23,13 +23,20 @@ Written by `scripts/make_splits.py`; do not edit by hand. These are this repo's 
 
 `tile` is `<event_id>-<tile_id>-<bbox_id>`; `minx..maxy` is the lon/lat bounding box. Tiles that are in no set are not listed.
 
+`rank` is filled for `train` and `val` only: the position in a round-robin over activations (one tile per activation per turn, activations in SHA-256 order of `event_id`). Taking `rank < N` gives a subset balanced across activations, as far as each activation still has tiles.
+
+Each activation contributes at most 60 tiles, picked alternately from the wettest and the driest end. So `val` is a wet/dry-interleaved sample under the cap, not a natural sample of its activations: do not read its class shares as real-world shares. "Wet" means `positive_proportion`, which counts permanent water as well as flood.
+
+`train` only takes tiles whose mean `valid_proportion` over the 16 non-overlapping chips (`s1rtc`, post) is at least 0.10 (`docs/adr/0002-loc-nhan-train.md`). `val` and the Vietnam sets are not filtered.
+
 | `split` | `reason` | Tiles |
 |---|---|---|
-| `train` | | 3000 (180 activations) |
+| `train` | | 3000 (176 activations) |
 | `val` | | 687 (25 activations) |
 | `vn_test` | | 25 |
 | `vn_agree` | | 232 |
 | `vn_dev` | | 51 |
+| `dropped` | `low_valid_label` | 751 (train activations only) |
 | `dropped` | `vn_test_duplicate` | 8 |
 | `dropped` | `overlaps_vn_test` | 48 |
 | `dropped` | `vn_other_event` | 19 |
