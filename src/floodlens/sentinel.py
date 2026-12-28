@@ -1,0 +1,203 @@
+"""Find and read Sentinel-1 RTC passes on Microsoft Planetary Computer (anonymous access)."""
+
+import hashlib
+import json
+import math
+import os
+import time
+import tomllib
+import urllib.request
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import numpy as np
+import rasterio
+from pystac_client import Client
+from rasterio.transform import Affine, from_origin
+from rasterio.vrt import WarpedVRT
+from rasterio.warp import Resampling, transform_bounds
+
+from floodlens.types import Area, Scene
+
+STAC = "https://planetarycomputer.microsoft.com/api/stac/v1"
+SAS = "https://planetarycomputer.microsoft.com/api/sas/v1/token/sentinel-1-rtc"
+COLLECTION = "sentinel-1-rtc"
+CACHE = Path("runs/cache")
+BANDS = ("vv", "vh")
+SLICE_GAP = timedelta(minutes=5)
+DARK_VH = 10 ** (-19 / 10)  # -19 dB on the linear scale
+GDAL = {
+    "GDAL_HTTP_CONNECTTIMEOUT": 15,
+    "GDAL_HTTP_TIMEOUT": 120,
+    "GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR",
+}
+
+_cached_token: tuple[str, datetime] | None = None
+
+
+class ReadFailed(Exception):
+    """Network or raster read still failing after the retries."""
+
+
+def _retry[T](fn: Callable[[], T]) -> T:
+    for delay in (2, 4, 8, None):
+        try:
+            return fn()
+        except Exception as e:  # STAC, HTTP and GDAL each raise their own types
+            if delay is None:
+                raise ReadFailed(f"read_failed: {e}") from e
+            time.sleep(delay)
+    raise AssertionError("unreachable")
+
+
+def load_areas(path: Path = Path("configs/areas.toml")) -> dict[str, Area]:
+    raw = tomllib.loads(path.read_text("utf-8"))
+    return {k: Area(id=k, **{**v, "bbox": tuple(v["bbox"])}) for k, v in raw.items()}
+
+
+def _search(**query) -> list[dict]:
+    def run():
+        client = Client.open(STAC, timeout=60)
+        return client.search(collections=[COLLECTION], **query).item_collection_as_dict()
+
+    return _retry(run)["features"]
+
+
+def find_scenes(area: Area, start: date, end: date) -> list[Scene]:
+    """Passes between two days (both included), oldest first."""
+    features = _search(bbox=area.bbox, datetime=f"{start:%Y-%m-%d}/{end:%Y-%m-%d}")
+    slices = sorted(
+        (
+            f["properties"]["platform"],
+            f["properties"]["sat:relative_orbit"],
+            datetime.fromisoformat(f["properties"]["datetime"]),
+            f["id"],
+        )
+        for f in features
+        if all(b in f["assets"] for b in BANDS)
+    )
+    groups: list[list[tuple]] = []
+    for s in slices:
+        last = groups[-1][-1] if groups else None
+        if last and s[:2] == last[:2] and s[2] - last[2] < SLICE_GAP:
+            groups[-1].append(s)
+        else:
+            groups.append([s])
+    scenes = [
+        Scene(
+            id=f"{area.id}_{t:%Y%m%dT%H%M}_{orbit}",
+            area=area.id,
+            acquired=t,
+            platform=platform,
+            relative_orbit=orbit,
+            items=tuple(x[3] for x in g),
+        )
+        for g in groups
+        for platform, orbit, t, _ in g[:1]
+    ]
+    return sorted(scenes, key=lambda s: s.acquired)
+
+
+def pick_reference(scene: Scene, candidates: list[Scene], area: Area | None = None) -> Scene | None:
+    """The "before" pass: same orbit, 12-60 days earlier, least water-dark VH."""
+    eligible = [
+        c
+        for c in candidates
+        if c.area == scene.area
+        and c.relative_orbit == scene.relative_orbit
+        and 12 <= (scene.acquired.date() - c.acquired.date()).days <= 60
+    ]
+    if not eligible:
+        return None
+    area = area or load_areas()[scene.area]
+    scored = []  # (coverage, dark share, scene)
+    for c in eligible:
+        vh = read_scene(c, area)[1]
+        valid = vh[np.isfinite(vh)]
+        if valid.size:
+            scored.append((valid.size / vh.size, float((valid < DARK_VH).mean()), c))
+    if not scored:
+        return None
+    # a sliver of a pass can look perfectly dry: only compare passes covering about as much
+    enough = 0.9 * max(cov for cov, _, _ in scored)
+    return min((s for s in scored if s[0] >= enough), key=lambda s: s[1])[2]
+
+
+def grid(area: Area) -> tuple[Affine, tuple[int, int]]:
+    """The area's 10 m UTM grid: transform and (height, width)."""
+    left, bottom, right, top = transform_bounds("EPSG:4326", f"EPSG:{area.epsg}", *area.bbox)
+    x0, y1 = math.floor(left / 10) * 10, math.ceil(top / 10) * 10
+    shape = (math.ceil((y1 - bottom) / 10), math.ceil((right - x0) / 10))
+    return from_origin(x0, y1, 10, 10), shape
+
+
+def _fetch_token() -> tuple[str, datetime]:
+    with urllib.request.urlopen(SAS, timeout=30) as r:
+        body = json.load(r)
+    return body["token"], datetime.fromisoformat(body["msft:expiry"])
+
+
+def _token() -> str:
+    global _cached_token
+    if _cached_token is None or _cached_token[1] - datetime.now(UTC) < timedelta(minutes=5):
+        _cached_token = _fetch_token()
+    return _cached_token[0]
+
+
+def _hrefs(ids: tuple[str, ...]) -> list[dict[str, str]]:
+    found = {f["id"]: {b: f["assets"][b]["href"] for b in BANDS} for f in _search(ids=list(ids))}
+    if missing := [i for i in ids if i not in found]:
+        raise ReadFailed(f"read_failed: items not in the catalog: {missing}")
+    return [found[i] for i in ids]
+
+
+def _read_band(href: str, epsg: int, transform: Affine, shape: tuple[int, int]) -> np.ndarray:
+    if href.startswith("https://"):
+        href = f"{href}?{_token()}"
+    with (
+        rasterio.Env(**GDAL),
+        rasterio.open(href) as src,
+        WarpedVRT(
+            src,
+            crs=f"EPSG:{epsg}",
+            transform=transform,
+            height=shape[0],
+            width=shape[1],
+            resampling=Resampling.bilinear,
+            dtype="float32",
+            nodata=math.nan,
+        ) as vrt,
+    ):
+        return vrt.read(1)
+
+
+def read_scene(scene: Scene, area: Area) -> np.ndarray:
+    """(2, H, W) linear VV, VH on the area's grid; NaN where there is no image. Cached."""
+    key = json.dumps([scene.items, area.bbox, area.epsg])
+    path = CACHE / f"{scene.id}-{hashlib.sha256(key.encode()).hexdigest()[:12]}.npy"
+    if path.exists():
+        return np.load(path)
+
+    transform, shape = grid(area)
+    hrefs = _hrefs(scene.items)
+
+    def read(href: str) -> np.ndarray:
+        return _retry(lambda: _read_band(href, area.epsg, transform, shape))
+
+    out = np.full((2, *shape), np.nan, dtype="float32")
+    jobs = [h[band] for band in BANDS for h in hrefs]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        parts = list(pool.map(read, jobs))
+    for i, part in enumerate(parts):
+        band = out[i // len(hrefs)]
+        part[~(part > 0)] = np.nan  # backscatter is positive; anything else is no data
+        np.copyto(band, part, where=np.isnan(band))
+
+    CACHE.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")
+    with tmp.open("wb") as f:
+        np.save(f, out)
+    tmp.replace(path)  # a killed run must not leave a truncated cache entry
+    return out

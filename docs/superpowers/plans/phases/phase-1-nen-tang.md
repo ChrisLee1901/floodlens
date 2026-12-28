@@ -41,11 +41,11 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 
 **Files:** Create `src/floodlens/sentinel.py`, `configs/areas.toml`; Test `tests/test_sentinel.py`, `tests/fixtures/stac_hue.json`
 
-- [ ] Test với phản hồi STAC đã lưu: hai lát cùng quỹ đạo cách nhau dưới 5 phút gộp thành một `Scene`; hai quỹ đạo khác nhau thì không gộp.
-- [ ] Test `pick_reference`: chỉ nhận cùng `relative_orbit`, cách 12-60 ngày; chọn lượt có tỉ lệ `VH < -19 dB` nhỏ nhất; không có thì trả `None`.
-- [ ] Test `read_scene` trên raster tự tạo: đúng lưới 10 m của vùng, chỗ không có ảnh là NaN chứ không phải 0, hai lát ghép không để lại khe.
-- [ ] Token SAS xin lại khi còn dưới 5 phút; đọc lỗi thử lại 3 lần giãn cách tăng dần rồi báo `read_failed`.
-- [ ] Test `network`: đọc cửa sổ nhỏ ở Huế ngày 07/11/2025, trung vị VV nằm trong [-20, 0] dB.
+- [x] Test với phản hồi STAC đã lưu: hai lát cùng quỹ đạo cách nhau dưới 5 phút gộp thành một `Scene`; hai quỹ đạo khác nhau thì không gộp.
+- [x] Test `pick_reference`: chỉ nhận cùng `relative_orbit`, cách 12-60 ngày; chọn lượt có tỉ lệ `VH < -19 dB` nhỏ nhất; không có thì trả `None`.
+- [x] Test `read_scene` trên raster tự tạo: đúng lưới 10 m của vùng, chỗ không có ảnh là NaN chứ không phải 0, hai lát ghép không để lại khe.
+- [x] Token SAS xin lại khi còn dưới 5 phút; đọc lỗi thử lại 3 lần giãn cách tăng dần rồi báo `read_failed`.
+- [x] Test `network`: đọc cửa sổ nhỏ ở Huế ngày 07/11/2025, trung vị VV nằm trong [-20, 0] dB.
 
 ### Task 1.3: Tiền xử lý, baseline, chỉ số 🤖
 

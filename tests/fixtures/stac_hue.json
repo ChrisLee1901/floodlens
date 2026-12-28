@@ -1,0 +1,2521 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "id": "S1A_IW_GRDH_1SDV_20251109T110510_20251109T110535_061800_07B9A8_rtc",
+   "bbox": [
+    104.87459204851078,
+    15.753064021716195,
+    107.4934300066085,
+    17.6929098039494
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/9/IW/DV/S1A_IW_GRDH_1SDV_20251109T110510_20251109T110535_061800_07B9A8_A422/measurement/iw-vh.rtc.tiff",
+     "file:size": 1842864263,
+     "file:checksum": "42b328eba08c5b4a45ee113534fedd20",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/9/IW/DV/S1A_IW_GRDH_1SDV_20251109T110510_20251109T110535_061800_07B9A8_A422/measurement/iw-vv.rtc.tiff",
+     "file:size": 1848583288,
+     "file:checksum": "53d9795818886b4baed7555e7188aae4",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251109T110510_20251109T110535_061800_07B9A8_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251109T110510_20251109T110535_061800_07B9A8_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:24:34.363354Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       106.36236231336821,
+       15.97656257061935
+      ],
+      [
+       107.4934300066085,
+       16.18552447438443
+      ],
+      [
+       107.19774165800293,
+       17.6929098039494
+      ],
+      [
+       104.87459204851078,
+       17.264092725110263
+      ],
+      [
+       105.18824304317876,
+       15.753064021716195
+      ],
+      [
+       106.36236231336821,
+       15.97656257061935
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "9c53b552-419d-402f-9d1f-bc87409541b6",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-11-09T11:05:22.583390Z",
+    "platform": "sentinel-1a",
+    "s1:shape": [
+     28111,
+     21618
+    ],
+    "proj:bbox": [
+     486660.0,
+     1741610.0,
+     767770.0,
+     1957790.0
+    ],
+    "proj:epsg": 32648,
+    "proj:shape": [
+     21618,
+     28111
+    ],
+    "end_datetime": "2025-11-09T11:05:35.082525Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 16.72581,
+     "lon": 106.19424
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     486660.0,
+     0.0,
+     -10.0,
+     1957790.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "506280",
+    "start_datetime": "2025-11-09T11:05:10.084256Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "5",
+    "s1:total_slices": "13",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "ascending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 61800,
+    "sat:relative_orbit": 128,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1A_IW_GRDH_1SDV_20251109T110510_20251109T110535_061800_07B9A8_A422",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-11-09T13:32:56.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "7",
+    "sat:platform_international_designator": "2014-016A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1C_IW_GRDH_1SDV_20251107T224316_20251107T224341_004914_009B79_rtc",
+   "bbox": [
+    105.52643965767493,
+    14.706154488887488,
+    108.13123190739984,
+    16.64732261860421
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/7/IW/DV/S1C_IW_GRDH_1SDV_20251107T224316_20251107T224341_004914_009B79_FF71/measurement/iw-vh.rtc.tiff",
+     "file:size": 1849361590,
+     "file:checksum": "99dbd2e1e583f05616ca976797a9fa32",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/7/IW/DV/S1C_IW_GRDH_1SDV_20251107T224316_20251107T224341_004914_009B79_FF71/measurement/iw-vv.rtc.tiff",
+     "file:size": 1853988819,
+     "file:checksum": "75677e591b3ea1ec0d136cfedf1d1fc3",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1C_IW_GRDH_1SDV_20251107T224316_20251107T224341_004914_009B79_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1C_IW_GRDH_1SDV_20251107T224316_20251107T224341_004914_009B79_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:24:02.345328Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       107.84256270799034,
+       14.891441684625875
+      ],
+      [
+       107.88778428245148,
+       15.194549940555483
+      ],
+      [
+       107.97291532264151,
+       15.453968761920537
+      ],
+      [
+       108.13123190739984,
+       16.215865282866773
+      ],
+      [
+       105.81988213288415,
+       16.64732261860421
+      ],
+      [
+       105.52643965767493,
+       15.139606040790607
+      ],
+      [
+       107.80948055381272,
+       14.706154488887488
+      ],
+      [
+       107.84256270799034,
+       14.891441684625875
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "91b2fa8c-489f-4ea8-b1b3-48b4fafb8f01",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-11-07T22:43:28.843114Z",
+    "platform": "sentinel-1c",
+    "s1:shape": [
+     27885,
+     21309
+    ],
+    "proj:bbox": [
+     555980.0,
+     1627700.0,
+     834830.0,
+     1840790.0
+    ],
+    "proj:epsg": 32648,
+    "proj:shape": [
+     21309,
+     27885
+    ],
+    "end_datetime": "2025-11-07T22:43:41.342057Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 15.67848,
+     "lon": 106.81923
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     555980.0,
+     0.0,
+     -10.0,
+     1840790.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "39801",
+    "start_datetime": "2025-11-07T22:43:16.344170Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "2",
+    "s1:total_slices": "7",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "descending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 4914,
+    "sat:relative_orbit": 18,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1C_IW_GRDH_1SDV_20251107T224316_20251107T224341_004914_009B79_FF71",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-11-08T00:35:10.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "5",
+    "sat:platform_international_designator": "2024-235A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1C_IW_GRDH_1SDV_20251107T224247_20251107T224316_004914_009B79_rtc",
+   "bbox": [
+    105.81992920685228,
+    16.215865282866773,
+    108.49827549286861,
+    18.290470001662193
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/7/IW/DV/S1C_IW_GRDH_1SDV_20251107T224247_20251107T224316_004914_009B79_1842/measurement/iw-vh.rtc.tiff",
+     "file:size": 2096660818,
+     "file:checksum": "901e0b4f9d47999b6a9f1058c4153e9f",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/7/IW/DV/S1C_IW_GRDH_1SDV_20251107T224247_20251107T224316_004914_009B79_1842/measurement/iw-vv.rtc.tiff",
+     "file:size": 2097366125,
+     "file:checksum": "4fb58e4e8d1fdcdf73ce1380ead58e60",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1C_IW_GRDH_1SDV_20251107T224247_20251107T224316_004914_009B79_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1C_IW_GRDH_1SDV_20251107T224247_20251107T224316_004914_009B79_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:24:02.370415Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       108.22792226261635,
+       16.680797823550932
+      ],
+      [
+       108.49827549286861,
+       17.98525267858496
+      ],
+      [
+       107.70591588596835,
+       18.133762141991735
+      ],
+      [
+       107.69276179763214,
+       18.070282113521433
+      ],
+      [
+       106.87473168362249,
+       18.220089464009117
+      ],
+      [
+       106.86248175215395,
+       18.161574385250837
+      ],
+      [
+       106.14193290420295,
+       18.290470001662193
+      ],
+      [
+       105.81992920685228,
+       16.647367627952946
+      ],
+      [
+       108.13123190739984,
+       16.215865282866773
+      ],
+      [
+       108.22792226261635,
+       16.680797823550932
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "52509b10-64fe-42ab-bf71-65ebdd737848",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-11-07T22:43:01.694038Z",
+    "platform": "sentinel-1c",
+    "s1:shape": [
+     28352,
+     24106
+    ],
+    "proj:bbox": [
+     587110.0,
+     1795350.0,
+     870630.0,
+     2036410.0
+    ],
+    "proj:epsg": 32648,
+    "proj:shape": [
+     24106,
+     28352
+    ],
+    "end_datetime": "2025-11-07T22:43:16.342681Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 17.3176,
+     "lon": 107.15286
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     587110.0,
+     0.0,
+     -10.0,
+     2036410.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "39801",
+    "start_datetime": "2025-11-07T22:42:47.045394Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "1",
+    "s1:total_slices": "7",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "descending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 4914,
+    "sat:relative_orbit": 18,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1C_IW_GRDH_1SDV_20251107T224247_20251107T224316_004914_009B79_1842",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-11-08T00:37:42.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "5",
+    "sat:platform_international_designator": "2024-235A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1A_IW_GRDH_1SDV_20251104T105709_20251104T105734_061727_07B6CD_rtc",
+   "bbox": [
+    106.76626909966085,
+    16.54313744787652,
+    109.3952873796041,
+    18.48096665720849
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/4/IW/DV/S1A_IW_GRDH_1SDV_20251104T105709_20251104T105734_061727_07B6CD_6AA8/measurement/iw-vh.rtc.tiff",
+     "file:size": 1830334181,
+     "file:checksum": "c63e6c0608acedb5ff77db73d243bc0f",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/4/IW/DV/S1A_IW_GRDH_1SDV_20251104T105709_20251104T105734_061727_07B6CD_6AA8/measurement/iw-vv.rtc.tiff",
+     "file:size": 1844238741,
+     "file:checksum": "f4a0c87fe8b80a89e71a9a9f589f9e55",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251104T105709_20251104T105734_061727_07B6CD_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251104T105709_20251104T105734_061727_07B6CD_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:20:58.246293Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       108.38425813742434,
+       16.787971961457597
+      ],
+      [
+       109.3952873796041,
+       16.97269265989902
+      ],
+      [
+       109.1051302357519,
+       18.48096665720849
+      ],
+      [
+       106.76626909966085,
+       18.053022915904734
+      ],
+      [
+       107.08601850489147,
+       16.54313744787652
+      ],
+      [
+       108.38425813742434,
+       16.787971961457597
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "d9181f10-698a-45a5-9b22-fa326d0c4714",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-11-04T10:57:22.343386Z",
+    "platform": "sentinel-1a",
+    "s1:shape": [
+     28327,
+     21854
+    ],
+    "proj:bbox": [
+     686930.0,
+     1830150.0,
+     970200.0,
+     2048690.0
+    ],
+    "proj:epsg": 32648,
+    "proj:shape": [
+     21854,
+     28327
+    ],
+    "end_datetime": "2025-11-04T10:57:34.843226Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 17.51444,
+     "lon": 108.09415
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     686930.0,
+     0.0,
+     -10.0,
+     2048690.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "505549",
+    "start_datetime": "2025-11-04T10:57:09.843546Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "5",
+    "s1:total_slices": "14",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "ascending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 61727,
+    "sat:relative_orbit": 55,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1A_IW_GRDH_1SDV_20251104T105709_20251104T105734_061727_07B6CD_6AA8",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-11-04T13:31:27.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "7",
+    "sat:platform_international_designator": "2014-016A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1A_IW_GRDH_1SDV_20251104T105644_20251104T105709_061727_07B6CD_rtc",
+   "bbox": [
+    107.0860508984292,
+    15.033730165994323,
+    109.68801223566442,
+    16.972481254859385
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/4/IW/DV/S1A_IW_GRDH_1SDV_20251104T105644_20251104T105709_061727_07B6CD_E825/measurement/iw-vh.rtc.tiff",
+     "file:size": 1827578250,
+     "file:checksum": "b1ae29033ff2eddbc2481ddbc181149c",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/4/IW/DV/S1A_IW_GRDH_1SDV_20251104T105644_20251104T105709_061727_07B6CD_E825/measurement/iw-vv.rtc.tiff",
+     "file:size": 1841547843,
+     "file:checksum": "f285576a421c0b861cca48ba8dd3e205",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251104T105644_20251104T105709_061727_07B6CD_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251104T105644_20251104T105709_061727_07B6CD_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:20:58.365474Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       107.0860508984292,
+       16.53100823417025
+      ],
+      [
+       107.1996575428606,
+       16.117543105801193
+      ],
+      [
+       107.18996822106567,
+       16.043198483012493
+      ],
+      [
+       107.23145305254278,
+       15.950807968937172
+      ],
+      [
+       107.40848068859178,
+       15.033730165994323
+      ],
+      [
+       109.68801223566442,
+       15.464522122988225
+      ],
+      [
+       109.39453024609159,
+       16.972481254859385
+      ],
+      [
+       107.0860508984292,
+       16.53100823417025
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "a33fcf2c-8d0a-4ba3-a27b-6940bc800458",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-11-04T10:56:57.342960Z",
+    "platform": "sentinel-1a",
+    "s1:shape": [
+     27970,
+     21236
+    ],
+    "proj:bbox": [
+     82090.0,
+     1665190.0,
+     361790.0,
+     1877550.0
+    ],
+    "proj:epsg": 32649,
+    "proj:shape": [
+     21236,
+     27970
+    ],
+    "end_datetime": "2025-11-04T10:57:09.842055Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 16.00624,
+     "lon": 108.40479
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     82090.0,
+     0.0,
+     -10.0,
+     1877550.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "505549",
+    "start_datetime": "2025-11-04T10:56:44.843866Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "4",
+    "s1:total_slices": "14",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "ascending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 61727,
+    "sat:relative_orbit": 55,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1A_IW_GRDH_1SDV_20251104T105644_20251104T105709_061727_07B6CD_E825",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-11-04T13:26:06.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "7",
+    "sat:platform_international_designator": "2014-016A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1A_IW_GRDH_1SDV_20251101T224414_20251101T224439_061690_07B563_rtc",
+   "bbox": [
+    105.59480745179972,
+    15.058813104345568,
+    108.20309608664502,
+    16.995581156187946
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/1/IW/DV/S1A_IW_GRDH_1SDV_20251101T224414_20251101T224439_061690_07B563_82E2/measurement/iw-vh.rtc.tiff",
+     "file:size": 1849282696,
+     "file:checksum": "c3c76a1d22e756ccc5d44b1326131c78",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/1/IW/DV/S1A_IW_GRDH_1SDV_20251101T224414_20251101T224439_061690_07B563_82E2/measurement/iw-vv.rtc.tiff",
+     "file:size": 1856421657,
+     "file:checksum": "f6a3e98c42f24d93b6c3c814e7a0b9ac",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251101T224414_20251101T224439_061690_07B563_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251101T224414_20251101T224439_061690_07B563_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:20:25.761565Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       107.90816770214407,
+       15.236416690350934
+      ],
+      [
+       108.20309608664502,
+       16.564903189463642
+      ],
+      [
+       105.88732396973252,
+       16.995581156187946
+      ],
+      [
+       105.59480745179972,
+       15.48767852338253
+      ],
+      [
+       107.8627568618907,
+       15.058813104345568
+      ],
+      [
+       107.90816770214407,
+       15.236416690350934
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "198a9019-7295-4144-bc1c-f992dc5f457a",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-11-01T22:44:26.540641Z",
+    "platform": "sentinel-1a",
+    "s1:shape": [
+     27890,
+     21249
+    ],
+    "proj:bbox": [
+     563010.0,
+     1666820.0,
+     841910.0,
+     1879310.0
+    ],
+    "proj:epsg": 32648,
+    "proj:shape": [
+     21249,
+     27890
+    ],
+    "end_datetime": "2025-11-01T22:44:39.039646Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 16.0273,
+     "lon": 106.8884
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     563010.0,
+     0.0,
+     -10.0,
+     1879310.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "505187",
+    "start_datetime": "2025-11-01T22:44:14.041636Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "2",
+    "s1:total_slices": "7",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "descending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 61690,
+    "sat:relative_orbit": 18,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1A_IW_GRDH_1SDV_20251101T224414_20251101T224439_061690_07B563_82E2",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-11-02T02:05:09.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "7",
+    "sat:platform_international_designator": "2014-016A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1A_IW_GRDH_1SDV_20251101T224345_20251101T224414_061690_07B563_rtc",
+   "bbox": [
+    105.88638164835841,
+    16.564811492089966,
+    108.56679980091285,
+    18.62361702259244
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/1/IW/DV/S1A_IW_GRDH_1SDV_20251101T224345_20251101T224414_061690_07B563_8D54/measurement/iw-vh.rtc.tiff",
+     "file:size": 2044291705,
+     "file:checksum": "41922e2adf2bbddf107773c32478c53e",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/11/1/IW/DV/S1A_IW_GRDH_1SDV_20251101T224345_20251101T224414_061690_07B563_8D54/measurement/iw-vv.rtc.tiff",
+     "file:size": 2069730647,
+     "file:checksum": "aadb2400dd19e6a44a65f00a9e0ba798",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251101T224345_20251101T224414_061690_07B563_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251101T224345_20251101T224414_061690_07B563_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:20:25.847364Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       108.29532795332598,
+       17.009046143850107
+      ],
+      [
+       108.56679980091285,
+       18.317991958699842
+      ],
+      [
+       107.77306747254757,
+       18.466276665179137
+      ],
+      [
+       107.75948164270123,
+       18.403627746463542
+      ],
+      [
+       106.94037742526422,
+       18.55306539566331
+      ],
+      [
+       106.92816973520576,
+       18.49492099801232
+      ],
+      [
+       106.20603261165502,
+       18.62361702259244
+      ],
+      [
+       105.88638164835841,
+       17.00494025726594
+      ],
+      [
+       108.20318817932818,
+       16.564811492089966
+      ],
+      [
+       108.29532795332598,
+       17.009046143850107
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "25f5f926-5eb0-40dc-8c65-a740f5ca8d03",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-11-01T22:43:59.523899Z",
+    "platform": "sentinel-1a",
+    "s1:shape": [
+     28299,
+     23910
+    ],
+    "proj:bbox": [
+     594200.0,
+     1834130.0,
+     877190.0,
+     2073230.0
+    ],
+    "proj:epsg": 32648,
+    "proj:shape": [
+     23910,
+     28299
+    ],
+    "end_datetime": "2025-11-01T22:44:14.040147Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 17.65787,
+     "lon": 107.22276
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     594200.0,
+     0.0,
+     -10.0,
+     2073230.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "505187",
+    "start_datetime": "2025-11-01T22:43:45.007651Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "1",
+    "s1:total_slices": "7",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "descending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 61690,
+    "sat:relative_orbit": 18,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1A_IW_GRDH_1SDV_20251101T224345_20251101T224414_061690_07B563_8D54",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-11-02T02:04:57.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "7",
+    "sat:platform_international_designator": "2014-016A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1A_IW_GRDH_1SDV_20251028T110510_20251028T110535_061625_07B2D0_rtc",
+   "bbox": [
+    104.87440382866924,
+    15.753064182916228,
+    107.49333767803317,
+    17.692911910780907
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/28/IW/DV/S1A_IW_GRDH_1SDV_20251028T110510_20251028T110535_061625_07B2D0_B665/measurement/iw-vh.rtc.tiff",
+     "file:size": 1841569720,
+     "file:checksum": "baf015bec7e3a84c542717ed12a6bf9c",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/28/IW/DV/S1A_IW_GRDH_1SDV_20251028T110510_20251028T110535_061625_07B2D0_B665/measurement/iw-vv.rtc.tiff",
+     "file:size": 1846787942,
+     "file:checksum": "c52e52a49410c0e1d2d9a941bbf3d7c5",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251028T110510_20251028T110535_061625_07B2D0_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251028T110510_20251028T110535_061625_07B2D0_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:18:12.421141Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       106.36236292494227,
+       15.976652949235579
+      ],
+      [
+       107.49333767803317,
+       16.185615887152313
+      ],
+      [
+       107.19755319714771,
+       17.692911910780907
+      ],
+      [
+       104.87440382866924,
+       17.26418300050066
+      ],
+      [
+       105.18805634115733,
+       15.753064182916228
+      ],
+      [
+       106.36236292494227,
+       15.976652949235579
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "eefba67c-377b-4e9e-ae32-8f282446b2ba",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-10-28T11:05:23.087909Z",
+    "platform": "sentinel-1a",
+    "s1:shape": [
+     28111,
+     21618
+    ],
+    "proj:bbox": [
+     486640.0,
+     1741620.0,
+     767750.0,
+     1957800.0
+    ],
+    "proj:epsg": 32648,
+    "proj:shape": [
+     21618,
+     28111
+    ],
+    "end_datetime": "2025-10-28T11:05:35.587048Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 16.72587,
+     "lon": 106.19408
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     486640.0,
+     0.0,
+     -10.0,
+     1957800.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "504528",
+    "start_datetime": "2025-10-28T11:05:10.588771Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "5",
+    "s1:total_slices": "13",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "ascending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 61625,
+    "sat:relative_orbit": 128,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1A_IW_GRDH_1SDV_20251028T110510_20251028T110535_061625_07B2D0_B665",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-10-28T13:35:26.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "7",
+    "sat:platform_international_designator": "2014-016A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1C_IW_GRDH_1SDV_20251026T224316_20251026T224341_004739_0095BE_rtc",
+   "bbox": [
+    105.52588143973233,
+    14.70616123846798,
+    108.13095020242943,
+    16.64741671148205
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/26/IW/DV/S1C_IW_GRDH_1SDV_20251026T224316_20251026T224341_004739_0095BE_198A/measurement/iw-vh.rtc.tiff",
+     "file:size": 1846512577,
+     "file:checksum": "c1dda01bc69371e2eeb0e59fc61e0645",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/26/IW/DV/S1C_IW_GRDH_1SDV_20251026T224316_20251026T224341_004739_0095BE_198A/measurement/iw-vv.rtc.tiff",
+     "file:size": 1852550280,
+     "file:checksum": "71c068d4398cb3f17d10ff76a153082f",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1C_IW_GRDH_1SDV_20251026T224316_20251026T224341_004739_0095BE_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1C_IW_GRDH_1SDV_20251026T224316_20251026T224341_004739_0095BE_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:17:56.056921Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       107.84181157611484,
+       14.890818792526805
+      ],
+      [
+       107.88732182777245,
+       15.194736499828487
+      ],
+      [
+       107.97284928667501,
+       15.455866022687228
+      ],
+      [
+       108.13095020242943,
+       16.215779153094587
+      ],
+      [
+       105.8189448816167,
+       16.64741671148205
+      ],
+      [
+       105.52588143973233,
+       15.139697749170782
+      ],
+      [
+       107.80892388059293,
+       14.70616123846798
+      ],
+      [
+       107.84181157611484,
+       14.890818792526805
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "e3ba40e1-1c2b-4cd7-bbf7-e99d28193a21",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-10-26T22:43:29.247169Z",
+    "platform": "sentinel-1c",
+    "s1:shape": [
+     27877,
+     21308
+    ],
+    "proj:bbox": [
+     556010.0,
+     1627690.0,
+     834780.0,
+     1840770.0
+    ],
+    "proj:epsg": 32648,
+    "proj:shape": [
+     21308,
+     27877
+    ],
+    "end_datetime": "2025-10-26T22:43:41.746190Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 15.67842,
+     "lon": 106.81914
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     556010.0,
+     0.0,
+     -10.0,
+     1840770.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "38334",
+    "start_datetime": "2025-10-26T22:43:16.748149Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "2",
+    "s1:total_slices": "5",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "descending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 4739,
+    "sat:relative_orbit": 18,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1C_IW_GRDH_1SDV_20251026T224316_20251026T224341_004739_0095BE_198A",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-10-27T00:20:26.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "5",
+    "sat:platform_international_designator": "2024-235A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1C_IW_GRDH_1SDV_20251026T224247_20251026T224316_004739_0095BE_rtc",
+   "bbox": [
+    105.81955492121048,
+    16.215780531941213,
+    108.49761021424145,
+    18.29038246194755
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/26/IW/DV/S1C_IW_GRDH_1SDV_20251026T224247_20251026T224316_004739_0095BE_A978/measurement/iw-vh.rtc.tiff",
+     "file:size": 2086740820,
+     "file:checksum": "37899a787264ef93de6160eca827e2ef",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/26/IW/DV/S1C_IW_GRDH_1SDV_20251026T224247_20251026T224316_004739_0095BE_A978/measurement/iw-vv.rtc.tiff",
+     "file:size": 2098830676,
+     "file:checksum": "3c9061b49ac5c7c3f03ea384e390b3d8",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1C_IW_GRDH_1SDV_20251026T224247_20251026T224316_004739_0095BE_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1C_IW_GRDH_1SDV_20251026T224247_20251026T224316_004739_0095BE_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:17:56.011323Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       108.22715344241887,
+       16.679636207199753
+      ],
+      [
+       108.49761021424145,
+       17.984993946538808
+      ],
+      [
+       107.7057214751206,
+       18.13340366271543
+      ],
+      [
+       107.69209965822263,
+       18.07020104703146
+      ],
+      [
+       106.87454069059771,
+       18.21991064155376
+      ],
+      [
+       106.86229084009986,
+       18.161395542662735
+      ],
+      [
+       106.14145931623202,
+       18.29038246194755
+      ],
+      [
+       105.81955492121048,
+       16.647549888551968
+      ],
+      [
+       108.13085677650767,
+       16.215780531941213
+      ],
+      [
+       108.22715344241887,
+       16.679636207199753
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "49be4d5a-0ddb-4bba-b625-4187c4618cf2",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-10-26T22:43:02.101265Z",
+    "platform": "sentinel-1c",
+    "s1:shape": [
+     28341,
+     24101
+    ],
+    "proj:bbox": [
+     587150.0,
+     1795350.0,
+     870560.0,
+     2036360.0
+    ],
+    "proj:epsg": 32648,
+    "proj:shape": [
+     24101,
+     28341
+    ],
+    "end_datetime": "2025-10-26T22:43:16.746656Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 17.31734,
+     "lon": 107.15279
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     587150.0,
+     0.0,
+     -10.0,
+     2036360.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "38334",
+    "start_datetime": "2025-10-26T22:42:47.455875Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "1",
+    "s1:total_slices": "5",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "descending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 4739,
+    "sat:relative_orbit": 18,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1C_IW_GRDH_1SDV_20251026T224247_20251026T224316_004739_0095BE_A978",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-10-27T00:20:17.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "5",
+    "sat:platform_international_designator": "2024-235A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1A_IW_GRDH_1SDV_20251023T105707_20251023T105732_061552_07AFDF_rtc",
+   "bbox": [
+    106.8007529465891,
+    16.377741960163867,
+    109.42747164513659,
+    18.314086446783307
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/23/IW/DV/S1A_IW_GRDH_1SDV_20251023T105707_20251023T105732_061552_07AFDF_4A59/measurement/iw-vh.rtc.tiff",
+     "file:size": 1826674825,
+     "file:checksum": "fde6b3f72b449ba1d75ade436bd41874",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/23/IW/DV/S1A_IW_GRDH_1SDV_20251023T105707_20251023T105732_061552_07AFDF_4A59/measurement/iw-vv.rtc.tiff",
+     "file:size": 1851252089,
+     "file:checksum": "522c549635e3767c186a663e034a8339",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251023T105707_20251023T105732_061552_07AFDF_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251023T105707_20251023T105732_061552_07AFDF_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:17:13.791841Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       108.44328940510157,
+       16.626147215764966
+      ],
+      [
+       109.42747164513659,
+       16.80626123538013
+      ],
+      [
+       109.13516848372154,
+       18.314086446783307
+      ],
+      [
+       106.8007529465891,
+       17.886189017339046
+      ],
+      [
+       107.12767585854014,
+       16.377741960163867
+      ],
+      [
+       108.44328940510157,
+       16.626147215764966
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "8ab0a413-1430-4214-a0c9-cb7871f6f810",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-10-23T10:57:19.859868Z",
+    "platform": "sentinel-1a",
+    "s1:shape": [
+     28393,
+     21850
+    ],
+    "proj:bbox": [
+     690770.0,
+     1811890.0,
+     974700.0,
+     2030390.0
+    ],
+    "proj:epsg": 32648,
+    "proj:shape": [
+     21850,
+     28393
+    ],
+    "end_datetime": "2025-10-23T10:57:32.359136Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 17.34846,
+     "lon": 108.13102
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     690770.0,
+     0.0,
+     -10.0,
+     2030390.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "503775",
+    "start_datetime": "2025-10-23T10:57:07.360600Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "5",
+    "s1:total_slices": "18",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "ascending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 61552,
+    "sat:relative_orbit": 55,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1A_IW_GRDH_1SDV_20251023T105707_20251023T105732_061552_07AFDF_4A59",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-10-23T13:35:43.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "7",
+    "sat:platform_international_designator": "2014-016A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1A_IW_GRDH_1SDV_20251023T105642_20251023T105707_061552_07AFDF_rtc",
+   "bbox": [
+    107.12710623407337,
+    14.866047646067567,
+    109.72229757709903,
+    16.806000355672516
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/23/IW/DV/S1A_IW_GRDH_1SDV_20251023T105642_20251023T105707_061552_07AFDF_8951/measurement/iw-vh.rtc.tiff",
+     "file:size": 1827205891,
+     "file:checksum": "a591037558960528dc8c71f810fe72e1",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/23/IW/DV/S1A_IW_GRDH_1SDV_20251023T105642_20251023T105707_061552_07AFDF_8951/measurement/iw-vv.rtc.tiff",
+     "file:size": 1841512910,
+     "file:checksum": "bbd6bb4cf762e401d2992097957406e3",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251023T105642_20251023T105707_061552_07AFDF_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251023T105642_20251023T105707_061552_07AFDF_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:17:13.696991Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       107.12710623407337,
+       16.37604541952127
+      ],
+      [
+       107.43846304457713,
+       14.866047646067567
+      ],
+      [
+       109.72229757709903,
+       15.298495721361416
+      ],
+      [
+       109.4263355167558,
+       16.806000355672516
+      ],
+      [
+       107.12710623407337,
+       16.37604541952127
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "979a6049-9b03-48db-bedd-8fd12d7ed1a4",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-10-23T10:56:54.859839Z",
+    "platform": "sentinel-1a",
+    "s1:shape": [
+     27985,
+     21266
+    ],
+    "proj:bbox": [
+     86150.0,
+     1646560.0,
+     366000.0,
+     1859220.0
+    ],
+    "proj:epsg": 32649,
+    "proj:shape": [
+     21266,
+     27985
+    ],
+    "end_datetime": "2025-10-23T10:57:07.359107Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 15.84037,
+     "lon": 108.44231
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     86150.0,
+     0.0,
+     -10.0,
+     1859220.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "503775",
+    "start_datetime": "2025-10-23T10:56:42.360571Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "4",
+    "s1:total_slices": "18",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "ascending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 61552,
+    "sat:relative_orbit": 55,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1A_IW_GRDH_1SDV_20251023T105642_20251023T105707_061552_07AFDF_8951",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-10-23T13:34:28.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "7",
+    "sat:platform_international_designator": "2014-016A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1A_IW_GRDH_1SDV_20251020T224414_20251020T224439_061515_07AE61_rtc",
+   "bbox": [
+    105.59480667646818,
+    15.058813104345568,
+    108.20309608664502,
+    16.995489134500037
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/20/IW/DV/S1A_IW_GRDH_1SDV_20251020T224414_20251020T224439_061515_07AE61_37F5/measurement/iw-vh.rtc.tiff",
+     "file:size": 1850983454,
+     "file:checksum": "8137a135dc460537e9c8b2e3c5372bd2",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/20/IW/DV/S1A_IW_GRDH_1SDV_20251020T224414_20251020T224439_061515_07AE61_37F5/measurement/iw-vv.rtc.tiff",
+     "file:size": 1857527224,
+     "file:checksum": "bd6346e19e2b78c889cc3420afa80734",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251020T224414_20251020T224439_061515_07AE61_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251020T224414_20251020T224439_061515_07AE61_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:23:34.904485Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       107.90807346130484,
+       15.236327602525616
+      ],
+      [
+       108.20309608664502,
+       16.564903189463642
+      ],
+      [
+       105.88769927731163,
+       16.995489134500037
+      ],
+      [
+       105.59480667646818,
+       15.487407312987084
+      ],
+      [
+       107.8627568618907,
+       15.058813104345568
+      ],
+      [
+       107.90807346130484,
+       15.236327602525616
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "0fb76e1a-9f7b-4b36-b36f-9cd87f23fb55",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-10-20T22:44:26.811545Z",
+    "platform": "sentinel-1a",
+    "s1:shape": [
+     27890,
+     21249
+    ],
+    "proj:bbox": [
+     563000.0,
+     1666820.0,
+     841900.0,
+     1879310.0
+    ],
+    "proj:epsg": 32648,
+    "proj:shape": [
+     21249,
+     27890
+    ],
+    "end_datetime": "2025-10-20T22:44:39.310514Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 16.0273,
+     "lon": 106.88834
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     563000.0,
+     0.0,
+     -10.0,
+     1879310.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "503393",
+    "start_datetime": "2025-10-20T22:44:14.312576Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "2",
+    "s1:total_slices": "7",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "descending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 61515,
+    "sat:relative_orbit": 18,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1A_IW_GRDH_1SDV_20251020T224414_20251020T224439_061515_07AE61_37F5",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-10-21T02:10:39.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "7",
+    "sat:platform_international_designator": "2014-016A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  },
+  {
+   "id": "S1A_IW_GRDH_1SDV_20251020T224345_20251020T224414_061515_07AE61_rtc",
+   "bbox": [
+    105.88638122331734,
+    16.564810772023552,
+    108.56631275622341,
+    18.622895354457093
+   ],
+   "type": "Feature",
+   "assets": {
+    "vh": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/20/IW/DV/S1A_IW_GRDH_1SDV_20251020T224345_20251020T224414_061515_07AE61_C37C/measurement/iw-vh.rtc.tiff",
+     "file:size": 2056495825,
+     "file:checksum": "25f47d62d490c601a95aea8271103c38",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VH: vertical transmit, horizontal receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with horizontal polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "vv": {
+     "href": "https://sentinel1euwestrtc.blob.core.windows.net/sentinel1-grd-rtc/GRD/2025/10/20/IW/DV/S1A_IW_GRDH_1SDV_20251020T224345_20251020T224414_061515_07AE61_C37C/measurement/iw-vv.rtc.tiff",
+     "file:size": 2072372430,
+     "file:checksum": "15c9d2d129d8468cee402238201755cf",
+     "type": "image/tiff; application=geotiff; profile=cloud-optimized",
+     "roles": [
+      "data"
+     ],
+     "title": "VV: vertical transmit, vertical receive",
+     "description": "Terrain-corrected gamma naught values of signal transmitted with vertical polarization and received with vertical polarization with radiometric terrain correction applied.",
+     "raster:bands": [
+      {
+       "nodata": -32768,
+       "data_type": "float32",
+       "spatial_resolution": 10
+      }
+     ]
+    },
+    "tilejson": {
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/tilejson.json?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251020T224345_20251020T224414_061515_07AE61_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "application/json",
+     "roles": [
+      "tiles"
+     ],
+     "title": "TileJSON with default rendering"
+    },
+    "rendered_preview": {
+     "rel": "preview",
+     "href": "https://planetarycomputer.microsoft.com/api/data/v1/item/preview.png?collection=sentinel-1-rtc&item=S1A_IW_GRDH_1SDV_20251020T224345_20251020T224414_061515_07AE61_rtc&assets=vv&assets=vh&tile_format=png&expression=0.03+%2B+log+%2810e-4+-+log+%280.05+%2F+%280.02+%2B+2+%2A+vv%29%29%29%3B0.05+%2B+exp+%280.25+%2A+%28log+%280.01+%2B+2+%2A+vv%29+%2B+log+%280.02+%2B+5+%2A+vh%29%29%29%3B1+-+log+%280.05+%2F+%280.045+-+0.9+%2A+vv%29%29&asset_as_band=True&rescale=0%2C.8000&rescale=0%2C1.000&rescale=0%2C1.000",
+     "type": "image/png",
+     "roles": [
+      "overview"
+     ],
+     "title": "Rendered preview"
+    }
+   },
+   "_msft:ts": "2026-11-01T00:23:34.950338Z",
+   "geometry": {
+    "type": "Polygon",
+    "coordinates": [
+     [
+      [
+       108.20323497226326,
+       16.564810772023552
+      ],
+      [
+       108.56631275622341,
+       18.31727913500426
+      ],
+      [
+       107.77286520568953,
+       18.465466954710347
+      ],
+      [
+       107.75927667561399,
+       18.40263744422301
+      ],
+      [
+       106.94008207544945,
+       18.552074696633984
+      ],
+      [
+       106.92797330659813,
+       18.494290615241415
+      ],
+      [
+       106.20583795537037,
+       18.622895354457093
+      ],
+      [
+       105.88638122331734,
+       17.004849872698177
+      ],
+      [
+       108.20323497226326,
+       16.564810772023552
+      ]
+     ]
+    ]
+   },
+   "_msft:etag": "42c02392-37d7-494f-9d99-5adfb9c34f63",
+   "collection": "sentinel-1-rtc",
+   "properties": {
+    "datetime": "2025-10-20T22:43:59.802330Z",
+    "platform": "sentinel-1a",
+    "s1:shape": [
+     28296,
+     23899
+    ],
+    "proj:bbox": [
+     594200.0,
+     1834140.0,
+     877160.0,
+     2073130.0
+    ],
+    "proj:epsg": 32648,
+    "proj:shape": [
+     23899,
+     28296
+    ],
+    "end_datetime": "2025-10-20T22:44:14.311086Z",
+    "constellation": "Sentinel-1",
+    "proj:centroid": {
+     "lat": 17.65742,
+     "lon": 107.22263
+    },
+    "s1:resolution": "high",
+    "proj:transform": [
+     10.0,
+     0.0,
+     594200.0,
+     0.0,
+     -10.0,
+     2073130.0,
+     0.0,
+     0.0,
+     1.0
+    ],
+    "s1:datatake_id": "503393",
+    "start_datetime": "2025-10-20T22:43:45.293574Z",
+    "s1:orbit_source": "RESORB",
+    "s1:slice_number": "1",
+    "s1:total_slices": "7",
+    "sar:looks_range": 5,
+    "sat:orbit_state": "descending",
+    "sar:product_type": "GRD",
+    "sar:looks_azimuth": 1,
+    "sar:polarizations": [
+     "VV",
+     "VH"
+    ],
+    "sar:frequency_band": "C",
+    "sat:absolute_orbit": 61515,
+    "sat:relative_orbit": 18,
+    "s1:processing_level": "1",
+    "sar:instrument_mode": "IW",
+    "sar:center_frequency": 5.405,
+    "sar:resolution_range": 20,
+    "s1:product_identifier": "S1A_IW_GRDH_1SDV_20251020T224345_20251020T224414_061515_07AE61_C37C",
+    "s1:product_timeliness": "Fast-24h",
+    "s1:processing_datetime": "2025-10-21T02:07:19.000000Z",
+    "sar:resolution_azimuth": 22,
+    "sar:pixel_spacing_range": 10,
+    "sar:observation_direction": "right",
+    "sar:pixel_spacing_azimuth": 10,
+    "sar:looks_equivalent_number": 4.4,
+    "s1:instrument_configuration_ID": "7",
+    "sat:platform_international_designator": "2014-016A"
+   },
+   "stac_extensions": [
+    "https://stac-extensions.github.io/sar/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/sat/v1.0.0/schema.json",
+    "https://stac-extensions.github.io/projection/v1.1.0/schema.json",
+    "https://stac-extensions.github.io/file/v2.0.0/schema.json",
+    "https://stac-extensions.github.io/raster/v1.1.0/schema.json"
+   ],
+   "stac_version": "1.0.0"
+  }
+ ]
+}
