@@ -175,14 +175,15 @@ def dev_tile(tile: str) -> np.ndarray:
     area = Area(tile, tile, tile, (west, south, east, north), info["crs"].to_epsg())
     # GRD product name -> id of the RTC item made from it: the tail differs
     products = json.loads(info["tags"]["SOURCE_PRODUCTS"])
+    if len({p.split("_")[6] for p in products}) > 1:  # absolute orbit
+        raise BadTile("post_mixes_passes")
     wanted = {p.rsplit("_", 2)[0] + "_rtc" for p in products}
     day = datetime.strptime(products[0].split("_")[4][:8], "%Y%m%d").date()
     scenes = sentinel.find_scenes(area, day - timedelta(days=60), day)
     post = next((s for s in scenes if wanted & set(s.items)), None)
     if post is None:
         raise BadTile("post_not_in_catalog")
-    if not wanted <= set(post.items):
-        raise BadTile("post_mixes_passes")
+    # a slice missing from the catalog is a gap: code 0, scored by no method (ADR 0008)
     reference = sentinel.pick_reference(post, scenes, area)
     if reference is None:
         raise BadTile("no_reference")

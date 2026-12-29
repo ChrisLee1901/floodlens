@@ -15,4 +15,4 @@ Các luật hậu xử lý cần lớp phụ (độ dốc, đất trồng, mặt
 ## Rủi ro
 
 - Điểm này không phải điểm của bản đồ sau hậu xử lý; ghi rõ khi công bố.
-- Khoảng tin cậy bootstrap lấy mẫu lại theo tile, nhưng cả 51 tile thuộc một sự kiện (EMSR754) và nhiều tile nằm cạnh nhau, cùng lượt bay. Các tile không độc lập nên khoảng này nhiều khả năng quá hẹp, và không nói gì về sự kiện khác.
+- Khoảng tin cậy bootstrap lấy mẫu lại theo tile, nhưng mọi tile được chấm (danh mục có 51, số chấm được ghi trong `data_report.json`) đều thuộc một sự kiện (EMSR754) và nhiều tile nằm cạnh nhau, cùng lượt bay. Các tile không độc lập nên khoảng này nhiều khả năng quá hẹp, và không nói gì về sự kiện khác.

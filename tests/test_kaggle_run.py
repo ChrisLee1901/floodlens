@@ -259,3 +259,14 @@ def test_a_run_without_progress_is_not_repeated(fake):
     with pytest.raises(SystemExit, match="progress.json"):
         kaggle_run.run("data")
     assert len(fake.pushed) == 1
+
+
+def test_input_commit_applies_only_to_the_input_that_needs_it(fake):
+    # data rebuilt with the current code, training from before the change
+    done("floodlens-data", fake, progress("data", True))
+    done("floodlens-train-a", fake, progress("train", True, commit=OLD))
+    fake.plan = [(["COMPLETE"], progress("evaluate", True))]
+    kaggle_run.run("evaluate", input_commit=OLD[:7])
+    meta, book, _ = fake.pushed[0]
+    assert meta["kernel_sources"] == ["someone/floodlens-data", "someone/floodlens-train-a"]
+    assert book["cells"][0]["source"] == f"COMMIT = {COMMIT!r}"

@@ -118,9 +118,13 @@ def write_tif(path, array, nodata=None, **tags):
         f.update_tags(**tags)
 
 
-def fake_geoid(tile, label, pre=0.05, post: float | np.ndarray = 0.005, validity=None):
+PRODUCT = "S1A_IW_GRDH_1SDV_20240910T105808_20240910T105833_055602_06C990_60C3_COG"
+
+
+def fake_geoid(
+    tile, label, pre=0.05, post: float | np.ndarray = 0.005, validity=None, products=(PRODUCT,)
+):
     folder = data.GEOID / "geoid-flood" / tile.rsplit("-", 1)[0]
-    product = "S1A_IW_GRDH_1SDV_20240910T105808_20240910T105833_055602_06C990_60C3_COG"
     write_tif(folder / f"label/{tile}_label.tif", label[None], 255)
     valid = np.ones(SHAPE, "uint8") if validity is None else validity
     write_tif(folder / f"validity/{tile}_validity.tif", valid[None], 0)
@@ -130,7 +134,7 @@ def fake_geoid(tile, label, pre=0.05, post: float | np.ndarray = 0.005, validity
             folder / f"s1rtc/{tile}_s1rtc_{name}.tif",
             image,
             np.nan,
-            SOURCE_PRODUCTS=json.dumps([product]),
+            SOURCE_PRODUCTS=json.dumps(products),
         )
 
 
@@ -336,3 +340,35 @@ def test_a_network_error_is_retried_once_then_stops_the_run(tmp_path, monkeypatc
         with pytest.raises(RuntimeError, match="network"):
             small_main(tmp_path, monkeypatch, dev_tile)
         assert not (tmp_path / "out/progress.json").exists()
+
+
+NEXT_SLICE = "S1A_IW_GRDH_1SDV_20240910T105833_20240910T105858_055602_06C990_AAAA_COG"
+OTHER_ORBIT = "S1A_IW_GRDH_1SDV_20240912T225114_20240912T225139_055638_06CAF6_69CD_COG"
+
+
+@pytest.mark.parametrize(
+    "products, days, error",
+    [
+        ((PRODUCT, NEXT_SLICE), ("20240817", "20240910"), None),  # that slice is not on PC
+        ((NEXT_SLICE, PRODUCT), ("20240817", "20240910"), None),
+        ((PRODUCT, OTHER_ORBIT), ("20240817", "20240910"), "post_mixes_passes"),
+        ((PRODUCT, NEXT_SLICE), ("20240817",), "post_not_in_catalog"),
+    ],
+)
+def test_a_missing_slice_is_a_gap_but_two_passes_are_refused(monkeypatch, products, days, error):
+    tile = "EMSR754-4-4"
+    fake_geoid(tile, np.full(SHAPE, 2, "uint8"), products=products)
+    scenes = [scene(tile, d) for d in days]
+    image = np.full((2, 1052, 1052), 0.05, "float32")
+    image[:, 500:] = np.nan  # where the missing slice would be
+    gfm = np.zeros((1052, 1052), "uint8")
+    monkeypatch.setattr(sentinel, "find_scenes", lambda *a: scenes)
+    monkeypatch.setattr(sentinel, "pick_reference", lambda *a: scenes[0])
+    monkeypatch.setattr(sentinel, "read_scene", lambda *a: image)
+    monkeypatch.setattr(data.fetch_gfm, "fetch", lambda *a: (gfm, gfm == 0))
+    if error:
+        with pytest.raises(data.BadTile, match=error):
+            data.dev_tile(tile)
+        return
+    out = data.dev_tile(tile)
+    assert (out[:4, 600:] == 0).all() and (out[:4, :400] > 0).all()  # a gap, not dry land
