@@ -45,3 +45,25 @@ def bootstrap_ci(
         return None
     lo, hi = np.percentile(defined, [2.5, 97.5])
     return float(lo), float(hi)
+
+
+def paired_bootstrap_ci(
+    a: Sequence[np.ndarray], b: Sequence[np.ndarray], n: int = 2000, seed: int = 0
+) -> tuple[float, float] | None:
+    """95% interval of flood IoU(a) - IoU(b), both on the same resampled tiles."""
+    if len(a) != len(b):
+        raise ValueError(f"paired bootstrap needs the same tiles: {len(a)} and {len(b)}")
+    if not a:
+        return None
+    x, y = np.stack(a), np.stack(b)
+    rng = np.random.default_rng(seed)
+    diffs = []
+    for _ in range(n):
+        pick = rng.integers(0, len(x), len(x))
+        p, q = flood_iou(x[pick].sum(axis=0)), flood_iou(y[pick].sum(axis=0))
+        if p is not None and q is not None:
+            diffs.append(p - q)
+    if not diffs:
+        return None
+    lo, hi = np.percentile(diffs, [2.5, 97.5])
+    return float(lo), float(hi)

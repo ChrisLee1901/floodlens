@@ -26,3 +26,19 @@ def make_input(pre: np.ndarray, post: np.ndarray, aux: np.ndarray | None = None)
     if aux is not None:
         parts.append(np.nan_to_num(aux, nan=0.0).astype("float32"))
     return np.concatenate(parts)
+
+
+# tiles are stored as uint8: 0 = no data, 1..255 evenly spread over DB_RANGE (0.16 dB apart)
+_LINEAR = np.concatenate([[np.nan], 10 ** (np.linspace(*DB_RANGE, 255) / 10)]).astype("float32")
+
+
+def quantize(linear: np.ndarray) -> np.ndarray:
+    """Linear backscatter -> uint8 codes; values outside DB_RANGE are clipped."""
+    lo, hi = DB_RANGE
+    codes = np.rint((np.clip(to_db(linear), lo, hi) - lo) * 254 / (hi - lo)) + 1
+    return np.nan_to_num(codes, nan=0).astype("uint8")
+
+
+def dequantize(codes: np.ndarray) -> np.ndarray:
+    """uint8 codes -> linear backscatter, NaN for no data."""
+    return _LINEAR[codes]
