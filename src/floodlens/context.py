@@ -1,7 +1,7 @@
 """Auxiliary layers on an area's 10 m grid.
 
 `build` computes them from Planetary Computer (anonymous; minutes per area: scripts/build_aux.py).
-`load`, used at runtime, only fetches the published file named in configs/aux.toml.
+`load`, used at runtime, only fetches the published file named in configs/prebuilt.toml.
 Missing data raises MissingAux: it must never read as "no permanent water" or "flat".
 """
 
@@ -31,8 +31,8 @@ MAX_UNSEEN = 0.01  # share of the grid that no pass of a month ever saw
 # a published file built under other rules is refused; bump the number when the code changes meaning
 RULE = f"v1 occ>{PERMANENT_OCCURRENCE} crop={CROPLAND} dark<{sentinel.DARK_VH:.6f}@{SEASONAL_SHARE}"
 RULE += f" month+-{MONTH_MARGIN.days}d"
-AUX = Path("runs/aux")
-CONFIG = Path("configs/aux.toml")
+AUX = Path("runs/prebuilt")
+CONFIG = Path("configs/prebuilt.toml")
 
 
 class MissingAux(Exception):
@@ -192,7 +192,7 @@ def _sha256(path: Path) -> str:
 
 
 def load(area: Area, year: int | None = None, config: Path = CONFIG) -> Context:
-    """Layers for passes of `year` (default: this year), from runs/aux/ or the GitHub Release."""
+    """Layers for passes of `year` (default: this year): local copy or the GitHub Release."""
     year = year or datetime.now(UTC).year
     entry = tomllib.loads(config.read_text("utf-8")).get(area.id, {}).get(str(year))
     if not entry:

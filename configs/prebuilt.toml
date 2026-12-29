@@ -1,0 +1,33 @@
+# Prebuilt auxiliary layers, written by scripts/build_aux.py
+
+[hue.2026]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-2026.npz"
+sha256 = "0259c1d733813fdfa18427976d137b4f3a6a5e1f7ad5a4cd1f3faf68b2b5b47f"
+
+[hue.2027]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-2027.npz"
+sha256 = "7f2a7a762a3abe05fd294d2ca87205bdec8016c6b1f08589d5ec0112dd306b9f"
+
+[le-thuy.2026]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-2026.npz"
+sha256 = "132cf3f9a7754575d7401b304df0193f388457d14e75f4e41177e8a682f68515"
+
+[le-thuy.2027]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-2027.npz"
+sha256 = "3cdfe43f4ef97f6d2d62123097769402950fb302036c85cc9d1a000580d8bf9e"
+
+[quang-nam.2026]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-2026.npz"
+sha256 = "4b3fae2dc8554660c70d7f49741e8d5a314685b286c9836eb3c42f15ef3dfcb8"
+
+[quang-nam.2027]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-2027.npz"
+sha256 = "1baf6e017e0e18110c0e8c695253d935ba385cf288f83f8ce69e1aae652dfd00"
+
+[quang-ngai.2026]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-2026.npz"
+sha256 = "cfc2ce4edb12ed94a492becde0bed0195ef3bae4d047077085267865d5933dc7"
+
+[quang-ngai.2027]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-2027.npz"
+sha256 = "6ffd3af1c9a2322eb9eb770b8c7dd5e6877f72d54e3a0fc93ca02f7a3dbb4b53"

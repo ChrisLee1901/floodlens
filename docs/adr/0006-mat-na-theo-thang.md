@@ -9,7 +9,7 @@ Luật cũ (một mặt nạ, `VH < -19 dB` ở ít nhất 30% số lượt củ
 ## Quyết định
 
 - Mỗi tháng 12, 1-8 một mặt nạ: ít nhất 30% số lượt từ 5 ngày trước tới 5 ngày sau tháng đó, gộp hai đợt của hai năm trước. `postprocess` lấy mặt nạ theo tháng chụp. Ngoài 20/12-31/8 không đổi nhãn (như cũ).
-- Lúc chạy không dựng mặt nạ (8-15 phút mỗi vùng). `scripts/build_aux.py` dựng `aux-<vùng>-<năm>.npz` (mặt nạ và lớp tĩnh), đăng lên GitHub Release `aux-<vùng>`; URL và SHA-256 nằm ở `configs/aux.toml`. `context.load` chỉ tải và kiểm; thiếu, sai hash hoặc khác luật thì `MissingAux`.
+- Lúc chạy không dựng mặt nạ (8-15 phút mỗi vùng). `scripts/build_aux.py` dựng `aux-<vùng>-<năm>.npz` (mặt nạ và lớp tĩnh), đăng lên GitHub Release `aux-<vùng>`; URL và SHA-256 nằm ở `configs/prebuilt.toml`. `context.load` chỉ tải và kiểm; thiếu, sai hash hoặc khác luật thì `MissingAux`.
 - Độ dốc lưu bằng độ nguyên làm tròn lên, nên phép so `> 5` không đổi.
 
 ## Rủi ro

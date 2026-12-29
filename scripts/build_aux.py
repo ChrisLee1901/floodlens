@@ -1,4 +1,4 @@
-"""Build runs/aux/aux-<area>-<year>.npz and record URL + SHA-256 in configs/aux.toml.
+"""Build runs/prebuilt/aux-<area>-<year>.npz and record URL + SHA-256 in configs/prebuilt.toml.
 
     uv run python scripts/build_aux.py hue quang-nam --year 2026
 

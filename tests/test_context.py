@@ -103,7 +103,7 @@ def published(monkeypatch, tmp_path, rule=None, sha=None):
         path = context.save(AREA, 2026, context.build(AREA, 2026))
     release = tmp_path / "release.npz"
     path.replace(release)
-    config = tmp_path / "aux.toml"
+    config = tmp_path / "prebuilt.toml"
     sha = sha or hashlib.sha256(release.read_bytes()).hexdigest()
     config.write_text(f'[t.2026]\nurl = "{release.as_uri()}"\nsha256 = "{sha}"\n')
     return config, release
