@@ -20,6 +20,7 @@ from probe_rice import find_reference
 
 import data
 from floodlens import sentinel
+from floodlens.baselines import smooth_vh_db
 from floodlens.infer import classify, predict
 from floodlens.metrics import FLOOD
 from floodlens.postprocess import load_config
@@ -28,8 +29,10 @@ from floodlens.types import Area, Scene
 
 SPLITS = ("vn_dev", "vn_agree")
 PER_SPLIT = 10
+SPARES = 25  # GEOID built many tiles from slices Planetary Computer lacks or from two passes
 OUT = Path("experiments/offset-pc-geoid.json")
 CHANNELS = ("vv", "vh")
+LEVELS = (-60, -30, -25, -20, -15, -10, 20)  # dB
 
 
 def unlock_agree() -> None:
@@ -55,6 +58,34 @@ def db_difference(ours: np.ndarray, geoid: np.ndarray) -> list[np.ndarray]:
     """Per channel: ours - GEOID in dB on the pixels both have."""
     diff = to_db(ours) - to_db(geoid)
     return [d[np.isfinite(d)] for d in diff]
+
+
+def by_level(pairs: list[tuple[np.ndarray, np.ndarray]]) -> list[list[dict[str, float]]]:
+    """Per channel: the offset of 5x5 means, split by backscatter level.
+
+    The level is the mean of the two images in dB: sorting by either one alone would turn its own
+    speckle into an offset.
+    """
+    out = []
+    for c in range(len(CHANNELS)):
+        smooth = [[smooth_vh_db(im[[c, c]]).ravel() for im in pair] for pair in pairs]
+        ours, geoid = (np.concatenate(side) for side in zip(*smooth, strict=True))
+        both = np.isfinite(ours) & np.isfinite(geoid)
+        diff, level = (ours - geoid)[both], ((ours + geoid) / 2)[both]
+        rows = []
+        for lo, hi in zip(LEVELS, LEVELS[1:], strict=False):
+            inside = (level >= lo) & (level < hi)
+            if inside.any():
+                rows.append(
+                    {
+                        "from_db": lo,
+                        "to_db": hi,
+                        "share": float(inside.mean()),
+                        "median": float(np.median(diff[inside])),
+                    }
+                )
+        out.append(rows)
+    return out
 
 
 def summary(diff: np.ndarray) -> dict[str, float | int]:
@@ -138,10 +169,11 @@ def main() -> None:
     data.log_dev("Task 0.4 criterion 1: backscatter offset on 10 tiles, no label, no score")
     tiles: dict[str, dict] = {}
     skipped: dict[str, str] = {}
+    images: list[tuple[np.ndarray, np.ndarray]] = []
     pixels: dict[tuple[str, str, str], list[np.ndarray]] = {}
     for split in SPLITS:
         done = 0
-        candidates = order(split)[: PER_SPLIT + 6]  # some spares: a few tiles cannot be read
+        candidates = order(split)[: PER_SPLIT + SPARES]
         data.download(candidates)
         for tile in candidates:
             if done == PER_SPLIT:
@@ -157,7 +189,9 @@ def main() -> None:
                     row["before"] = before_images(got, model, limit)
             except data.BadTile as e:  # a failed read stops the run: rerun it, reads are cached
                 skipped[tile] = str(e)
+                print(tile, e, flush=True)
                 continue
+            images += [(got[i]["ours"], got[i]["geoid"]) for i in ("pre", "post")]
             for image, by in diffs.items():
                 for channel, d in zip(CHANNELS, by, strict=True):
                     pixels.setdefault((split, image, channel), []).append(d)
@@ -182,6 +216,11 @@ def main() -> None:
         "pooled": pool(SPLITS, both),
         "by_image": {i: pool(SPLITS, (i,)) for i in both},
         "by_split": {s: pool((s,), both) for s in SPLITS},
+        "by_level": dict(zip(CHANNELS, by_level(images), strict=True)),
+        "model_flood_pixels_vn_dev": {
+            k: sum(t["before"]["flood_pixels"][k] for t in tiles.values() if "before" in t)
+            for k in next(iter(tiles.values()))["before"]["flood_pixels"]
+        },
         "tiles": tiles,
     }
     args.out.write_text(json.dumps(result, indent=1) + "\n", "utf-8", newline="\n")
