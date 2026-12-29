@@ -84,20 +84,35 @@ def test_summary_has_paired_intervals_against_the_baseline():
     json.dumps(s)
 
 
-def test_int8_variants_are_tried_in_the_fixed_order_until_the_loss_is_small():
-    tried = []
+@pytest.mark.parametrize(
+    "val, dev, opened, passed",
+    [
+        (
+            (0.002, 0.001),
+            (0.004, 0.0),
+            ["per_channel"],
+            "per_channel",
+        ),  # a later, better rung is not looked at
+        ((0.002, 0.001), (0.02, 0.01), ["per_channel", "head_fp32"], "head_fp32"),
+        (
+            (0.02, 0.001),
+            (0.0, 0.004),
+            ["head_fp32"],
+            "head_fp32",
+        ),  # failed on val: vn_dev stays shut
+        ((0.002, 0.001), (0.02, 0.02), ["per_channel", "head_fp32"], None),
+        ((0.02, 0.02), (0.0, 0.0), [], None),
+    ],
+)
+def test_ladder_stops_at_the_first_rung_that_passes_val_then_vn_dev(val, dev, opened, passed):
+    looked = []
 
-    def quantise(name):
-        tried.append(name)
-        return name
+    def gate(variant):
+        looked.append(variant)
+        return dict(zip(evaluate.INT8, dev, strict=True))[variant]
 
-    ious = {"per_tensor": 0.60, "per_channel": 0.695, "head_fp32": 0.70}
-    name, _, table = evaluate.choose_int8(0.70, quantise, lambda s: ious[s])
-    assert name == "per_channel" and tried == ["per_tensor", "per_channel"]
-    assert table["per_tensor"]["loss"] == pytest.approx(0.10)
-    # none is good enough: take the least bad and say so
-    name, _, table = evaluate.choose_int8(0.90, quantise, lambda s: ious[s])
-    assert name == "head_fp32" and len(table) == 3
+    name, losses = evaluate.walk_ladder(dict(zip(evaluate.INT8, val, strict=True)), gate)
+    assert name == passed and looked == opened and list(losses) == opened
 
 
 @pytest.fixture(scope="module")
@@ -132,9 +147,12 @@ def test_main_refuses_a_baseline_that_is_not_the_one_from_the_sweep(tmp_path):
         evaluate.main(tmp_path / "out", tmp_path / "data", tmp_path / "train")
 
 
-def test_main_end_to_end(model, tmp_path, monkeypatch):
+@pytest.mark.parametrize("limit", [1.0, -1.0])
+def test_main_end_to_end(model, tmp_path, monkeypatch, limit):
     monkeypatch.setattr(data, "DEV_LOG", tmp_path / "dev_uses.csv")
     monkeypatch.setattr(evaluate, "CALIBRATION", 2)
+    vn_dev_limit = limit  # -1: every rung passes val and fails on vn_dev
+    monkeypatch.setattr(evaluate, "passes", lambda loss, where: where == "val" or vn_dev_limit > 0)
     folder, trained = tmp_path / "data", tmp_path / "train"
     folder.mkdir()
     trained.mkdir()
@@ -154,11 +172,21 @@ def test_main_end_to_end(model, tmp_path, monkeypatch):
     assert result["commits"]["data"] == "data-commit"
     assert result["commits"]["train"] == "train-commit" and "evaluate" in result["commits"]
     assert result["vn_dev"]["tiles"] == 2
-    assert set(result["vn_dev"]["scores"]["all"]) == {"fp32", "int8", "change_rule", "otsu"}
-    assert set(result["models"]) == {"fp32", "int8"} and result["models"]["int8"]["bytes"] < 25e6
-    assert result["int8_loss_vn_dev"]["value"] is not None
+    tried = ["per_channel"] if limit > 0 else ["per_channel", "head_fp32"]
+    names = {f"int8_{v}" for v in tried}
+    assert set(result["vn_dev"]["scores"]["all"]) == {"fp32", "change_rule", "otsu"} | names
+    ladder = result["int8_ladder"]
+    assert ladder["passed"] == ("per_channel" if limit > 0 else None)
+    assert set(ladder["val"]) == set(evaluate.INT8)  # val loss is reported for both
+    assert list(ladder["vn_dev_loss"]) == tried
+    assert all(ladder["vn_dev_loss"][v]["ci95"] for v in tried)
+    assert ladder["earlier"]["per_tensor"]["vn_dev_loss"]["value"] == pytest.approx(
+        0.01547, abs=1e-5
+    )
     raw = json.loads((out / "per_tile.json").read_text())
-    assert np.array(raw[data.split_tiles("vn_dev")[0]]["all"]["fp32"]).shape == (4, 4)
-    assert (out / "model-int8.onnx").exists() and (out / "sample_input.bin").exists()
-    assert len(data.DEV_LOG.read_text().splitlines()) == 2
+    assert np.array(raw[data.split_tiles("vn_dev")[0]]["all"]["int8_per_channel"]).shape == (4, 4)
+    assert (out / "model-int8.onnx").exists() == (limit > 0)
+    assert (out / "model-int8-head_fp32.onnx").exists() and (out / "sample_input.bin").exists()
+    log = data.DEV_LOG.read_text().splitlines()[1:]
+    assert len(log) == len(tried) and all(v in line for v, line in zip(tried, log, strict=True))
     assert json.loads((out / "progress.json").read_text())["finished"]

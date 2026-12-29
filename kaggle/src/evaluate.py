@@ -1,4 +1,4 @@
-"""Export the trained model, choose its INT8 form on `val`, then open `vn_dev` once (CPU).
+"""Export the trained model and walk the INT8 ladder: `val` first, then `vn_dev` as a gate (CPU).
 
 Raw decision rule for every method: no slope, size or season rules, which need auxiliary layers
 that exist only for the live areas.
@@ -28,8 +28,9 @@ from floodlens.preprocess import dequantize, make_input
 
 CALIBRATION = 200  # train crops
 MAX_LOSS = 0.01  # flood IoU, criterion 5
-# in this order (Task 0.5), the first one losing at most MAX_LOSS on val wins
-INT8 = ("per_tensor", "per_channel", "head_fp32")
+# rungs left after per_tensor failed on vn_dev, in the order of Task 0.5 (ADR 0009)
+INT8 = ("per_channel", "head_fp32")
+EARLIER = Path("experiments/int8-per-tensor/evaluation.json")
 
 
 def export(model: torch.nn.Module, path: Path) -> Path:
@@ -83,19 +84,26 @@ def quantise(fp32: Path, path: Path, variant: str, batches: list[np.ndarray]) ->
     return path
 
 
-def choose_int8[T](
-    fp32_iou: float, build: Callable[[str], T], score: Callable[[T], float]
-) -> tuple[str, T, dict]:
-    """(variant, model, table of what was tried), decided on val only."""
-    tried: dict[str, tuple[T, float]] = {}
+def passes(loss: float, where: str) -> bool:
+    print(f"{where}: INT8 loses {loss:.4f} flood IoU, limit {MAX_LOSS}", flush=True)
+    return loss <= MAX_LOSS
+
+
+def walk_ladder(
+    val_loss: dict[str, float], gate: Callable[[str], float]
+) -> tuple[str | None, dict[str, float]]:
+    """(first rung within the limit on val and then on vn_dev, vn_dev losses looked at).
+
+    `gate` opens vn_dev. It is not called for a rung that fails on val, nor after a pass, so
+    vn_dev can only reject a rung, never pick the better of two.
+    """
+    seen: dict[str, float] = {}
     for variant in INT8:
-        model = build(variant)
-        tried[variant] = (model, score(model))
-        if fp32_iou - tried[variant][1] <= MAX_LOSS:
-            break
-    name = max(tried, key=lambda v: tried[v][1])
-    table = {v: {"val_flood_iou": s, "loss": fp32_iou - s} for v, (_, s) in tried.items()}
-    return name, tried[name][0], table
+        if passes(val_loss[variant], "val"):
+            seen[variant] = gate(variant)
+            if passes(seen[variant], "vn_dev"):
+                return variant, seen
+    return None, seen
 
 
 def score_tile(
@@ -208,38 +216,63 @@ def main(
     val = data.load_split("val", tiles_dir)
     fp32_iou = val_iou(s, val, limit)
     print(f"val flood IoU, FP32: {fp32_iou:.4f} ({session.elapsed():.0f} s)", flush=True)
-    variant, int8, table = choose_int8(
-        fp32_iou,
-        lambda v: quantise(fp32, work / f"int8-{v}.onnx", v, batches),
-        lambda p: val_iou(ort.InferenceSession(p), val, limit),
-    )
-    int8 = int8.replace(work / "model-int8.onnx")
-    for other in work.glob("int8-*.onnx"):
-        other.unlink()
-    print(f"INT8 on val: {table}, using {variant} ({session.elapsed():.0f} s)", flush=True)
+    paths = {v: quantise(fp32, work / f"model-int8-{v}.onnx", v, batches) for v in INT8}
+    sessions = {v: ort.InferenceSession(p) for v, p in paths.items()}
+    val_ious = {v: val_iou(m, val, limit) for v, m in sessions.items()}
+    val_loss = {v: fp32_iou - iou for v, iou in val_ious.items()}
+    print(f"INT8 loss on val: {val_loss} ({session.elapsed():.0f} s)", flush=True)
 
-    # everything is decided; vn_dev only measures
-    dev = data.load_split("vn_dev", tiles_dir, purpose="Task 0.3: criteria 2 and 5 of Phase 0")
-    sessions = {"fp32": s, "int8": ort.InferenceSession(int8)}
-    per_tile = {n: score_tile(t, sessions, thresholds, limit) for n, t in dev.items()}
+    per_tile: dict[str, dict] = {}
+    dev_loss: dict[str, dict] = {}
+
+    def gate(variant: str) -> float:
+        purpose = f"criterion 5 of Phase 0, ADJUST: gate for INT8 {variant}"
+        models = {f"int8_{variant}": sessions[variant]} | ({} if per_tile else {"fp32": s})
+        for name, tile in data.load_split("vn_dev", tiles_dir, purpose=purpose).items():
+            scores = score_tile(tile, models, thresholds, limit)
+            for pixels, by in scores.items():
+                per_tile.setdefault(name, {}).setdefault(pixels, {}).update(by)
+        dev_loss[variant] = difference(
+            [t["all"]["fp32"] for t in per_tile.values()],
+            [t["all"][f"int8_{variant}"] for t in per_tile.values()],
+        )
+        return dev_loss[variant]["value"]
+
+    passed, _ = walk_ladder(val_loss, gate)
+    models = {"fp32": _describe(fp32)} | {f"int8_{v}": _describe(p) for v, p in paths.items()}
+    if passed:
+        paths[passed].replace(work / "model-int8.onnx")
+        models[f"int8_{passed}"]["file"] = "model-int8.onnx"
+    print(f"INT8 rung that passes: {passed} ({session.elapsed():.0f} s)", flush=True)
+
     raw = {
         n: {p: {m: c.tolist() for m, c in by.items()} for p, by in t.items()}
         for n, t in per_tile.items()
     }
     (work / "per_tile.json").write_text(json.dumps(raw), "utf-8")
     batches[0].tofile(work / "sample_input.bin")  # for scripts/wasm/bench.mjs
+    earlier = json.loads(EARLIER.read_text("utf-8"))
     result = {
         "commits": {"data": built["commit"], "train": progress["commit"], "evaluate": COMMIT},
         "model_epoch": saved["epoch"],
-        "models": {"fp32": _describe(fp32), "int8": {**_describe(int8), "variant": variant}},
+        "models": models,
         "onnx_vs_torch_max_logit_gap": gap,
         "change_rule": {"vh_max": thresholds[0], "drop_min": thresholds[1]},
-        "val": {"tiles": len(val), "fp32_flood_iou": fp32_iou, "int8": table},
-        "vn_dev": {"tiles": len(dev), "scores": summarise(per_tile)},
-        "int8_loss_vn_dev": difference(
-            [t["all"]["fp32"] for t in per_tile.values()],
-            [t["all"]["int8"] for t in per_tile.values()],
-        ),
+        "val": {"tiles": len(val), "fp32_flood_iou": fp32_iou},
+        "int8_ladder": {
+            "passed": passed,
+            "limit": MAX_LOSS,
+            "val": {v: {"val_flood_iou": val_ious[v], "loss": val_loss[v]} for v in INT8},
+            "vn_dev_loss": dev_loss,
+            "earlier": {
+                "per_tensor": {
+                    **earlier["val"]["int8"]["per_tensor"],
+                    "vn_dev_loss": earlier["int8_loss_vn_dev"],
+                    "commit": earlier["commits"]["evaluate"],
+                }
+            },
+        },
+        "vn_dev": {"tiles": len(per_tile), "scores": summarise(per_tile) if per_tile else {}},
     }
     text = json.dumps(result, indent=1)
     (work / "evaluation.json").write_text(text, "utf-8")
