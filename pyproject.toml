@@ -10,7 +10,14 @@ dependencies = ["numpy", "onnxruntime", "pystac-client", "rasterio"]
 
 [project.optional-dependencies]
 # Training only, never in the Docker image. torch is unpinned so Kaggle keeps its CUDA build.
-train = ["segmentation-models-pytorch==0.6.0", "timm==1.0.32", "torch", "torchvision"]
+train = [
+    "matplotlib",
+    "onnx",
+    "segmentation-models-pytorch==0.6.0",
+    "timm==1.0.32",
+    "torch",
+    "torchvision",
+]
 
 [project.scripts]
 floodlens = "floodlens.cli:main"
@@ -33,22 +40,22 @@ explicit = true
 
 [tool.ruff]
 line-length = 100
-extend-exclude = ["*.md"]
+extend-exclude = ["*.md", "*.ipynb"] # notebooks are generated from kaggle/src
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
 
 [tool.pyright]
-include = ["src", "tests", "scripts"]
+include = ["src", "tests", "scripts", "kaggle/build_notebooks.py", "kaggle/src", "kaggle/tests"]
 # pyright's bundled pandas stubs misread DataFrame code; these two only use pandas
 exclude = ["scripts/make_splits.py", "tests/test_splits.py"]
-extraPaths = ["scripts", "kaggle/src"]
+extraPaths = ["scripts", "kaggle", "kaggle/src"]
 pythonVersion = "3.12"
 venvPath = "."
 venv = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "kaggle/tests"]
-pythonpath = ["scripts"]
+pythonpath = ["scripts", "kaggle", "kaggle/src"]
 addopts = "--import-mode=importlib"
 markers = ["network: needs the internet, skipped in CI"]
