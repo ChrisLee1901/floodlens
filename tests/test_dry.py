@@ -2,6 +2,7 @@ import csv
 from datetime import UTC, datetime
 from pathlib import Path
 
+import numpy as np
 import pytest
 from rasterio.warp import transform_bounds
 
@@ -24,7 +25,7 @@ def passes(area, year):
     return [scene(area, *d) for d in days]
 
 
-OK = {"s1_coverage": 1.0, "gfm_valid_share": 0.7, "gfm_flood_share": 0.0}
+OK = {"s1_coverage": 1.0, "gfm_footprint_share": 0.8, "gfm_flood_share": 0.0}
 
 
 def test_one_pass_per_month_nearest_mid_month():
@@ -36,7 +37,7 @@ def test_one_pass_per_month_nearest_mid_month():
 
 @pytest.mark.parametrize(
     "bad",
-    [{"gfm_flood_share": 0.0051}, {"s1_coverage": 0.89}, {"gfm_valid_share": 0.49}],
+    [{"gfm_flood_share": 0.0051}, {"s1_coverage": 0.89}, {"gfm_footprint_share": 0.49}],
 )
 def test_flooded_or_unverifiable_passes_are_dropped(bad):
     def check(s):
@@ -44,6 +45,12 @@ def test_flooded_or_unverifiable_passes_are_dropped(bad):
 
     got = dry.pick(passes("quang-nam", 2025), 2025, 2, check)
     assert all(s.acquired.day != 14 for s, _ in got) and len(got) == 2
+
+
+def test_label_ignores_gfm_flood_but_keeps_permanent_water():
+    permanent = np.array([True, False, False, False])
+    gfm = np.array([1, 1, 0, 255], dtype="uint8")
+    assert dry.label(permanent, gfm).tolist() == [1, 255, 0, 0]
 
 
 def test_a_pass_needs_an_earlier_pass_of_its_orbit():
@@ -87,13 +94,13 @@ def test_hue_is_refused_and_overlapping_tiles_are_removed():
 def test_committed_passes_match_the_rules():
     with Path("data/dry_passes.csv").open(encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
-    count = {}
+    months = {}
     for r in rows:
-        count[r["set"], r["area"]] = count.get((r["set"], r["area"]), 0) + 1
-        year, month = r["acquired"][:4], int(r["acquired"][5:7])
-        assert year == {"dry_train": "2025", "dry_eval": "2026"}[r["set"]] and month in (1, 2, 6)
-        assert float(r["gfm_flood_share"]) <= dry.MAX_FLOOD_SHARE
-    assert count == {
-        **{("dry_train", a): n for a, n in dry.TRAIN.items()},
-        **{("dry_eval", a): n for a, n in dry.EVAL.items()},
+        months.setdefault((r["set"], r["area"]), []).append(int(r["acquired"][5:7]))
+        assert r["acquired"][:4] == {"dry_train": "2025", "dry_eval": "2026"}[r["set"]]
+        assert r["platform"] == r["platform"].lower()
+        assert not dry.rejection({k: float(r[k]) for k in OK})
+    assert months == {
+        **{("dry_train", a): list(dry.MONTHS[n]) for a, n in dry.TRAIN.items()},
+        **{("dry_eval", a): list(dry.MONTHS[n]) for a, n in dry.EVAL.items()},
     }

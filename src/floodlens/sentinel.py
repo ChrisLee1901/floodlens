@@ -74,7 +74,9 @@ def find_scenes(area: Area, start: date, end: date) -> list[Scene]:
     features = _search(bbox=area.bbox, datetime=f"{start:%Y-%m-%d}/{end:%Y-%m-%d}")
     slices = sorted(
         (
-            f["properties"]["platform"],
+            f["properties"][
+                "platform"
+            ].lower(),  # the catalog mixes "SENTINEL-1A" and "sentinel-1a"
             f["properties"]["sat:relative_orbit"],
             datetime.fromisoformat(f["properties"]["datetime"]),
             f["id"],

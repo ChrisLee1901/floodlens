@@ -37,6 +37,13 @@ def test_slices_of_one_pass_merge(monkeypatch):
     assert [x.acquired for x in scenes] == sorted(x.acquired for x in scenes)
 
 
+def test_platform_case_does_not_split_a_pass(monkeypatch):
+    a, b = [f for f in FIXTURE["features"] if f["properties"]["datetime"].startswith("2025-11-07")]
+    b = {**b, "properties": {**b["properties"], "platform": "SENTINEL-1C"}}
+    (s,) = scenes_from(monkeypatch, [a, b])
+    assert len(s.items) == 2 and s.platform == "sentinel-1c"
+
+
 def test_different_orbits_do_not_merge(monkeypatch):
     a, b = [f for f in FIXTURE["features"] if f["properties"]["datetime"].startswith("2025-11-07")]
     b = {**b, "properties": {**b["properties"], "sat:relative_orbit": 91}}

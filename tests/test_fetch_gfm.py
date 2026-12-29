@@ -16,20 +16,35 @@ def isolated_cache(monkeypatch, tmp_path):
     monkeypatch.setattr(sentinel, "CACHE", tmp_path / "cache")
 
 
-def test_slices_merge_and_nodata_stays_255(monkeypatch):
-    _, shape = sentinel.grid(AREA)
-    a = np.full(shape, np.nan, dtype="float32")
-    b = a.copy()
-    a[0], a[1] = 1, 0
-    b[0], b[2] = 0, 0
-    monkeypatch.setattr(fetch_gfm, "_hrefs", lambda scene, area: ["a", "b"])
-    monkeypatch.setattr(sentinel, "_read", lambda href, *_: {"a": a, "b": b}[href])
-    out = fetch_gfm.fetch(SCENE, AREA)
-    assert out.dtype == np.uint8
-    assert [np.unique(out[i]).tolist() for i in range(4)] == [[1], [0], [0], [255]]
+def rows(*values):
+    """Grid-sized raster: row i is values[i], the rest has no data."""
+    out = np.full(sentinel.grid(AREA)[1], np.nan, dtype="float32")
+    for i, v in enumerate(values):
+        out[i] = v
+    return out
 
 
-def test_no_gfm_item_raises(monkeypatch):
+def test_slices_merge_and_exclusion_mask_is_not_judged(monkeypatch):
+    nan = np.nan
+    layers = {
+        "flood-a": rows(1, 0, nan, nan, 0),
+        "excl-a": rows(0, 0, nan, nan, 1),  # row 4 is inside the footprint but never assessed
+        "flood-b": rows(0, nan, 0, nan, nan),
+        "excl-b": rows(0, nan, 0, nan, nan),
+    }
+    hrefs = [("flood-a", "excl-a"), ("flood-b", "excl-b")]
+    monkeypatch.setattr(fetch_gfm, "_hrefs", lambda scene, area: hrefs)
+    monkeypatch.setattr(sentinel, "_read", lambda href, *_: layers[href])
+    flood, footprint = fetch_gfm.fetch(SCENE, AREA)
+    assert flood.dtype == np.uint8
+    assert [np.unique(flood[i]).tolist() for i in range(5)] == [[1], [0], [0], [255], [255]]
+    assert [bool(footprint[i].all()) for i in range(5)] == [True, True, True, False, True]
+    assert not footprint[3].any()
+    cached_flood, cached_footprint = fetch_gfm.fetch(SCENE, AREA)
+    assert np.array_equal(cached_flood, flood) and np.array_equal(cached_footprint, footprint)
+
+
+def test_no_gfm_item_raises_its_own_error(monkeypatch):
     monkeypatch.setattr(fetch_gfm, "_hrefs", lambda scene, area: [])
-    with pytest.raises(sentinel.ReadFailed):
+    with pytest.raises(fetch_gfm.NoGfmItem):
         fetch_gfm.fetch(SCENE, AREA)

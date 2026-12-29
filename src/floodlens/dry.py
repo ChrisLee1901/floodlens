@@ -4,20 +4,40 @@ import csv
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 from rasterio.warp import transform_bounds
 
 from floodlens import sentinel
-from floodlens.types import Area, Scene
+from floodlens.types import CLASSES, Area, Scene
 
 TRAIN = {"quang-nam": 3, "quang-ngai": 3, "le-thuy": 2}  # never hue: it overlaps vn_test
 EVAL = {"hue": 2, "quang-nam": 2, "quang-ngai": 2, "le-thuy": 2}
 TRAIN_YEAR, EVAL_YEAR = 2025, 2026
 MONTHS = {2: (1, 6), 3: (1, 2, 6)}
 MAX_FLOOD_SHARE = 0.005  # of the pixels GFM judged; above this the pass counts as flooded
-MIN_GFM_VALID = 0.5  # of the grid (GFM leaves out the sea); below this the pass is unverifiable
+MIN_GFM_FOOTPRINT = 0.5  # of the grid (GFM leaves out the sea): the pass must be on GFM's swath
+# no floor on the judged share: GFM's exclusion mask alone removes about half of the footprint
 MIN_COVERAGE = 0.9
 
 Box = tuple[float, float, float, float]
+
+
+def rejection(stats: dict) -> str | None:
+    """Why a pass cannot be a dry pass, or None."""
+    if stats["s1_coverage"] < MIN_COVERAGE:
+        return "s1_coverage"
+    if stats["gfm_footprint_share"] < MIN_GFM_FOOTPRINT:
+        return "gfm_missing"
+    if stats["gfm_flood_share"] > MAX_FLOOD_SHARE:
+        return "gfm_flood"
+    return None
+
+
+def label(permanent: np.ndarray, gfm_flood: np.ndarray) -> np.ndarray:
+    """dry_train label: JRC permanent water, background, and 255 (ignore) where GFM sees flood."""
+    out = np.where(gfm_flood == 1, CLASSES["nodata"], CLASSES["background"]).astype("uint8")
+    out[permanent] = CLASSES["permanent"]
+    return out
 
 
 def pick(
@@ -25,7 +45,7 @@ def pick(
 ) -> list[tuple[Scene, dict]]:
     """One pass per month, nearest the 15th, skipping flooded or unverifiable ones.
 
-    `check` returns s1_coverage, gfm_valid_share and gfm_flood_share.
+    `check` returns the stats `rejection` reads.
     """
     chosen = []
     for month in MONTHS[n]:
@@ -38,11 +58,7 @@ def pick(
             ):
                 continue
             stats = check(scene)
-            if (
-                stats["s1_coverage"] >= MIN_COVERAGE
-                and stats["gfm_valid_share"] >= MIN_GFM_VALID
-                and stats["gfm_flood_share"] <= MAX_FLOOD_SHARE
-            ):
+            if not rejection(stats):
                 chosen.append((scene, stats))
                 break
         else:

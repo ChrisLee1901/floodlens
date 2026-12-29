@@ -46,7 +46,7 @@ Two tiles "overlap" when their footprints share area; touching edges do not coun
 
 ## GFM (Copernicus Global Flood Monitoring)
 
-Used to drop flooded passes from the dry-season sets and, later, as a baseline. Read by `scripts/fetch_gfm.py`: asset `ensemble_flood_extent` (0 not flooded, 1 flood, 255 no data; 20 m Equi7, warped to the area's 10 m grid with nearest neighbour) from the anonymous STAC `https://stac.eodc.eu/api/v1`, collection `GFM`. No account or token.
+Used to drop flooded passes from the dry-season sets and, later, as a baseline. Read by `scripts/fetch_gfm.py`: asset `ensemble_flood_extent` (0 not flooded, 1 flood, 255 no data) and `exclusion_mask` (1 = not assessed, where the flood layer still says 0; those pixels become 255). Both 20 m Equi7, warped to the area's 10 m grid with nearest neighbour) from the anonymous STAC `https://stac.eodc.eu/api/v1`, collection `GFM`. No account or token.
 
 Terms, read 2026-12-29:
 
@@ -60,11 +60,20 @@ Written by `scripts/make_dry_passes.py` and committed before any prediction was 
 
 - Sentinel-1 covers at least 90% of the area;
 - it has an earlier pass of the same orbit 12-60 days before;
-- GFM has items for it and judged at least 50% of the grid (GFM leaves out the sea);
-- GFM flood pixels are at most 0.5% of the pixels it judged. Above that the pass counts as "GFM reports flood".
+- GFM has items for it and its layer has data on at least 50% of the grid (GFM leaves out the sea);
+- GFM flood pixels are at most 0.5% of the pixels it judged, that is after its exclusion mask (which leaves only 30-41% of the footprint). Above that the pass counts as "GFM reports flood". See `docs/adr/0005-loc-gfm.md`.
 
-A pass GFM cannot judge is not used.
+A pass without a GFM item is not used; any other GFM read error stops the script. Every pass that was looked at and turned down is in `dry_rejected.csv`, with its shares and reason. Rejected for flood (flood share of judged pixels):
+
+| Set | Rejected passes |
+|---|---|
+| `dry_train` | le-thuy 2025-01-05 5.26%, 2025-01-13 2.71%, 2025-01-17 1.41% |
+| `dry_eval` | quang-nam 2026-01-15 1.60%; le-thuy 2026-01-06 7.22%, 01-08 9.71%, 01-12 7.54%, 01-18 2.61%, 01-20 1.24%, 01-24 1.21% |
+
+**`dry_fp` is likely optimistic, above all for GFM.** GFM both filtered these dates and is one of the baselines: dates on which it raises many alarms were removed, so its false-alarm rate on the remaining dates is capped by construction. State this next to the numbers.
+
+In `dry_train` labels, pixels GFM calls flood are ignored (255), never background (`floodlens.dry.label`).
 
 ## Auxiliary layers
 
-`floodlens.context.load` reads JRC Global Surface Water occurrence (`jrc-gsw`, permanent water above 50), ESA WorldCover 2021 (`esa-worldcover`, cropland 40) and Copernicus DEM GLO-30 (`cop-dem-glo-30`, slope) from Planetary Computer, and builds the seasonal mask from Sentinel-1 RTC. Cached in `runs/cache/`. Credit: EC JRC/Google; ESA WorldCover CC BY 4.0; Copernicus DEM © DLR/Airbus, provided under COPERNICUS by the European Union and ESA.
+JRC Global Surface Water occurrence (`jrc-gsw`, permanent water above 50), ESA WorldCover 2021 (`esa-worldcover`, cropland 40), slope from Copernicus DEM GLO-30 (`cop-dem-glo-30`) and one "often water-dark" mask per month December-August from Sentinel-1 RTC (`docs/adr/0006-mat-na-theo-thang.md`), all on the area's 10 m grid. `scripts/build_aux.py` builds them into `runs/aux/`; `floodlens.context.load` downloads the published copy named in `configs/aux.toml` and checks its SHA-256. Credit: EC JRC/Google; ESA WorldCover CC BY 4.0; Copernicus DEM © DLR/Airbus, provided under COPERNICUS by the European Union and ESA; contains modified Copernicus Sentinel data.
