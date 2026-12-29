@@ -38,3 +38,10 @@ So model cũ (FP32 ở Release `model-probe-v0`) với model mới (FP32) trên 
 - Ít dữ liệu hơn: ước tính khoảng 405/500 tile `train` và 90/100 tile `val`. Tile bị bỏ không ngẫu nhiên (theo sự kiện và theo cách GEOID ghép ảnh). Điểm `val` mới không so được với điểm cũ (0,609 trên 100 tile GEOID).
 - Nhiễu nền vẫn còn: nước tối dưới khoảng -26 dB không tách được khỏi nền, nên train lại không lấy lại được toàn bộ phần đã mất.
 - `dry_fp` và độ mất điểm INT8 của model cũ không dùng cho model mới; phải đo lại.
+
+## Bổ sung sau review (trước khi có điểm số mới)
+
+- **Cặp ảnh vẫn khác lúc chạy thật:** theo catalog, chỉ 63/481 tile `train` và 19/94 tile `val` (S1A/B) có ảnh "trước" cùng quỹ đạo cách 12-60 ngày như `vn_dev` và lúc chạy thật; khoảng 60% là khác quỹ đạo. Ảnh PC sửa được phần đo lường, không sửa được phần này, nên qua cổng `val` không dự đoán được kết quả `vn_dev`.
+- **Lệch hình học:** ảnh PC thường lệch 1-2 px (tối đa khoảng 3) so với ảnh GEOID, thay đổi theo lượt bay. Nhãn trên dải lũ mảnh sẽ lệch nhẹ. Nhiễu nhiệt không phải nguyên nhân duy nhất.
+- **Số chưa tái lập được từ repo:** 0,601, 0,662 và 0,428 trong bảng ở trên đo bằng script tạm, không có trong repo. Chỉ 0,573 và 0,682 được một lần đo lại độc lập xác nhận.
+- Cổng tính trên 25 sự kiện nên khoảng tin cậy có thể rộng: trượt cổng có thể chỉ là "chưa chứng minh được", không phải "tệ hơn".
