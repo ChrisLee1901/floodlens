@@ -48,7 +48,7 @@ Planetary Computer ─► tìm lượt mới ─► tiền xử lý ─► suy l
 |---|---|---|
 | `train`, `val` | GEOID-Flood, bỏ mọi sự kiện Việt Nam, chia theo activation | Huấn luyện, chọn ngưỡng |
 | `dry_train`, `dry_eval` | Lượt mùa khô, hai năm khác nhau; `dry_train` không lấy vùng Huế vì chồng 15 ô `vn_test` | Dạy model về ruộng lúa; đo báo nhầm |
-| `vn_dev` | EMSR754, bão Yagi 2024, 51 tile, nhãn quang học | Chỉ để chặn bản tệ hơn, không dùng để chọn |
+| `vn_dev` | EMSR754, bão Yagi 2024, 51 tile trong danh mục (số chấm được ít hơn, ADR 0008), nhãn quang học | Chỉ để chặn bản tệ hơn, không dùng để chọn |
 | `vn_test` | EMSR848, 6 AOI nhãn quang học, 33 dòng thành 25 ô riêng | Mở **một lần** ở Task 3.2 |
 | `vn_agree` | EMSR848, AOI nhãn từ radar | Chỉ báo mức đồng thuận |
 

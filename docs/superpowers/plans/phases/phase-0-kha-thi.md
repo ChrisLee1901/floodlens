@@ -46,19 +46,19 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 
 - [x] Làm trọn Task 1.1, 1.2, 1.3 trong `phase-1-nen-tang.md`, và phần `context.py`, `postprocess.py` của Task 1.4. Đánh dấu `[x]` ngay ở file đó. Ngưỡng `change_rule` tạm để -19/3 tới khi dò xong ở 0.3.
 - [x] Create `scripts/fetch_gfm.py`: lấy lớp lũ GFM cùng lượt bay, đưa về lưới 10 m; đọc và ghi điều khoản sử dụng vào `data/README.md`. Create `src/floodlens/dry.py`: chọn lượt mùa khô, bỏ lượt GFM báo lũ, ghi `data/dry_passes.csv`.
-- [ ] Merge phần này vào `main` qua PR: `workflow_dispatch` chỉ chạy được khi file workflow đã ở nhánh mặc định.
+- [x] Merge phần này vào `main` qua PR: `workflow_dispatch` chỉ chạy được khi file workflow đã ở nhánh mặc định.
 
 ### Task 0.3: Model thử 🤖
 
 **Files:** Create `kaggle/build_notebooks.py`, `kaggle/src/{session,data,train}.py`, `scripts/kaggle_run.py`; Test `kaggle/tests/`
 
-- [ ] Test `session.py` bằng đồng hồ giả: tới hạn thì lưu checkpoint và thoát sạch; phiên hai chạy tiếp đúng epoch.
-- [ ] Notebook `data` (CPU): tải 500 tile `train`, 100 `val` bằng `get_data.py --layer s1rtc label validity --tile ...`; `vn_dev` lấy nhãn GEOID và cặp ảnh từ Planetary Computer; ghi số tile hỏng.
-- [ ] Dò `vh_max` ∈ {-23..-15} và `drop_min` ∈ {1..6} dB cho `change_rule` trên `val`, ghi `configs/baseline.toml`. Đây là baseline chính thức.
-- [ ] Train U-Net ResNet18 (ImageNet), 4 kênh, cross-entropy + Dice, bỏ qua nhãn 255, tối đa 3 giờ GPU. Lưu checkpoint tốt nhất theo `val`.
-- [ ] Đo flood IoU trên `vn_dev` cho model và `change_rule`, kèm khoảng tin cậy bootstrap theo cặp của hiệu số. Ghi mỗi lần mở vào `experiments/dev_uses.csv` (tạo ở bước này). **Tiêu chí 2.**
-- [ ] Xuất ONNX FP32 và INT8, đo chênh IoU trên `vn_dev`; chạy một tile 512 bằng `onnxruntime-web` WASM với `numThreads=1` (Pages không đặt được header để chạy đa luồng). **Tiêu chí 5.**
-- [ ] Đăng pre-release `model-probe-v0` để Phase 4 có model dùng tạm.
+- [x] Test `session.py` bằng đồng hồ giả: tới hạn thì lưu checkpoint và thoát sạch; phiên hai chạy tiếp đúng epoch.
+- [x] Notebook `data` (CPU): tải 500 tile `train`, 100 `val` bằng `get_data.py --layer s1rtc label validity --tile ...`; `vn_dev` lấy nhãn GEOID và cặp ảnh từ Planetary Computer; ghi số tile hỏng.
+- [x] Dò `vh_max` ∈ {-23..-15} và `drop_min` ∈ {1..6} dB cho `change_rule` trên `val`, ghi `configs/baseline.toml`. Đây là baseline chính thức.
+- [x] Train U-Net ResNet18 (ImageNet), 4 kênh, cross-entropy + Dice, bỏ qua nhãn 255, tối đa 3 giờ GPU. Lưu checkpoint tốt nhất theo `val`.
+- [x] Đo flood IoU trên `vn_dev` cho model và `change_rule`, kèm khoảng tin cậy bootstrap theo cặp của hiệu số. Ghi mỗi lần mở vào `experiments/dev_uses.csv` (tạo ở bước này). **Tiêu chí 2.**
+- [x] Xuất ONNX FP32 và INT8, đo chênh IoU trên `vn_dev`; chạy một tile 512 bằng `onnxruntime-web` WASM với `numThreads=1` (Pages không đặt được header để chạy đa luồng). **Tiêu chí 5.**
+- [x] Đăng pre-release `model-probe-v0` để Phase 4 có model dùng tạm.
 
 ### Task 0.4: Ảnh nguồn, ruộng lúa, runner 🤖
 

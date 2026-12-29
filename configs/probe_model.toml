@@ -1,0 +1,10 @@
+# Phase 0 probe model, assets of the GitHub Release `model-probe-v0`. Used by scripts/probe_live.py.
+# Add an [int8] entry once a rung of the INT8 ladder passes (ADR 0009); int8 is refused until then.
+
+[fp32]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/model-probe-v0/model-fp32.onnx"
+sha256 = "4218ec276426340e0cf171aa514ea8d589c98ea5861f95d4195aca5710844e86"
+
+[int8]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/model-probe-v0/model-int8.onnx"
+sha256 = "0ec63306eda7c8c7b6a0d96f8709e34fa39c8071c53220c5fad8dab9b7d12f4b"

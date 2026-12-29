@@ -1,0 +1,10 @@
+opened_at,commit,purpose
+2026-12-29T01:06:00Z,local,"read grid, tags and label class counts of 3 tiles (EMSR754-1-0, 4-4, 11-6) while writing kaggle/src/data.py; no score computed (row added by hand, time approximate)"
+2026-12-29T01:19:52Z,local,"smoke test of the data notebook on 2 tiles (EMSR754-1-0, 1-1): built them, label class counts printed, no score computed"
+2026-12-29T01:47:23Z,44363f449949e2c0986e273f57b3eff51be505ef,"build the vn_dev tiles in the data notebook, no score computed"
+2026-12-29T03:09:24Z,2a0a0da9cc3d8c48533a47de70f1fc238ed22cab,"build the vn_dev tiles in the data notebook, no score computed"
+2026-12-29T03:35:47Z,2a0a0da9cc3d8c48533a47de70f1fc238ed22cab,Task 0.3: criteria 2 and 5 of Phase 0
+2026-12-29T04:07:54Z,local,"Task 0.4 criterion 1: backscatter offset on 10 tiles, no label, no score"
+2026-12-29T04:17:09Z,local,"Task 0.4 criterion 1: backscatter offset on 10 tiles, no label, no score"
+2026-12-29T04:20:09Z,local,"Task 0.4 criterion 1: backscatter offset on 10 tiles, no label, no score"
+2026-12-29T04:26:19Z,3f1d6a1234f65a00933dcbb98e4a9b3cf55e2ea0,"criterion 5 of Phase 0, ADJUST: gate for INT8 per_channel"

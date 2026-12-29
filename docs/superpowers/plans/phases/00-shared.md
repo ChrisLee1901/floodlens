@@ -113,7 +113,7 @@ Mã lý do: `no_reference`, `low_coverage`, `read_failed`, `drift_vv`, `drift_vh
 
 ## Kaggle
 
-- Các notebook sinh từ `kaggle/src/` bằng `kaggle/build_notebooks.py`: `data` (CPU), `train` (T4 x2), `evaluate` (T4 x2); Phase 2B thêm `data_aux` (CPU), `sweep`, `diagnose`, `teacher`, `distill`. Notebook sau gắn output notebook trước qua `kernel_sources`.
+- Các notebook sinh từ `kaggle/src/` bằng `kaggle/build_notebooks.py`: `data` (CPU), `train` (T4 x2), `evaluate` (CPU, ADR 0007); Phase 2B thêm `data_aux` (CPU), `sweep`, `diagnose`, `teacher`, `distill`. Notebook sau gắn output notebook trước qua `kernel_sources`.
 - Sao `scripts/kaggle_run.py` và `kaggle/src/session.py` từ `D:\fpt\intern\llm-release-guard` rồi rút gọn. Nếu thư mục đó không còn thì viết theo mô tả ở đây: kiểm quota → push → chờ → tải output → chạy phiên kế nếu chưa xong.
 - Notebook tự dừng ở 11 giờ 30 phút, checkpoint mỗi epoch, phiên sau chạy tiếp. Không tính bằng số epoch cố định mà thiếu cơ chế này.
 - GPU: xem `uvx kaggle quota` trước khi chạy. Trần: Phase 0 dùng 6 giờ, Phase 2 dùng 12, Phase 2B dùng 40, Phase 3 dùng 2. Hết thì đợi thứ Bảy, làm việc khác.

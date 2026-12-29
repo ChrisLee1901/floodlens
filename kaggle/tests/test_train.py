@@ -1,0 +1,172 @@
+import csv
+import json
+
+import numpy as np
+import pytest
+import torch
+import train
+from session import Session
+
+import data
+from floodlens.preprocess import dequantize, make_input
+
+
+@pytest.fixture(autouse=True)
+def no_real_runs(monkeypatch):
+    """Do not resume from Kaggle results downloaded to runs/ on this machine."""
+    monkeypatch.setattr(train, "find", lambda job: None)
+
+
+def fake_tile(seed, size=1024):
+    """Flood is a dark square in the post image that was bright before; river dark in both."""
+    rng = np.random.default_rng(seed)
+    db = np.stack([np.full((size, size), v, "float32") for v in (-7, -13, -7, -13)])
+    label = np.zeros((size, size), "uint8")
+    i, j = rng.integers(0, size // 2, 2)
+    label[i : i + size // 2, j : j + size // 2] = 2
+    db[2:, label == 2] = [[-16], [-24]]
+    label[:, : size // 8] = 1
+    db[:, label == 1] = [[-17], [-25], [-17], [-25]]
+    db += rng.normal(0, 1, db.shape)
+    label[-size // 16 :] = 255
+    return np.concatenate([data.quantize(10 ** (db / 10)), label[None]])
+
+
+def test_crops_are_redrawn_until_enough_of_the_label_is_valid():
+    tile = np.ones((5, 1024, 1024), "uint8")
+    tile[4] = 255
+    tile[4, :300, :300] = 2
+    crops = train.Crops({"a": tile}, size=512, per_tile=40, seed=0)
+    shares = [(crops[i][1] != 255).float().mean().item() for i in range(len(crops))]
+    assert len(shares) == 40
+    # a blind draw has under 10% valid label about half of the time
+    assert np.mean([s >= train.MIN_VALID for s in shares]) > 0.9
+
+
+def test_crops_give_up_on_a_tile_with_almost_no_label():
+    tile = np.ones((5, 1024, 1024), "uint8")
+    tile[4] = 255
+    tile[4, 0, 0] = 2
+    x, y = train.Crops({"a": tile}, size=512, per_tile=1, seed=0)[0]
+    assert x.shape == (4, 512, 512) and y.shape == (512, 512)
+
+
+def test_crops_flip_image_and_label_together_and_change_per_epoch():
+    rng = np.random.default_rng(0)
+    tile = rng.integers(1, 256, (5, 1024, 1024)).astype("uint8")
+    tile[4] = tile[3]  # the label copies post_vh, so any misalignment shows
+    crops = train.Crops({"a": tile}, size=64, per_tile=30, seed=0)
+    lut = make_input(*(dequantize(np.tile(np.arange(256, dtype="uint8"), (2, 1, 1))),) * 2)[3, 0]
+    seen = set()
+    for i in range(len(crops)):
+        x, y = crops[i]
+        np.testing.assert_allclose(x[3].numpy(), lut[y.numpy()], atol=1e-6)
+        seen.add(tuple(y[0, :4].tolist()))
+    assert len(seen) == 30
+    first = crops[0][1]
+    assert torch.equal(first, crops[0][1])  # reproducible within an epoch
+    crops.epoch = 1
+    assert not torch.equal(first, crops[0][1])
+
+
+def test_loss_ignores_255_and_survives_a_batch_without_labels():
+    logits = torch.randn(2, 3, 8, 8, requires_grad=True)
+    label = torch.zeros(2, 8, 8, dtype=torch.long)
+    label[:, 4:] = 255
+    changed = logits.detach().clone()
+    changed[:, :, 4:] = 9
+    assert train.loss_fn(logits, label).item() == pytest.approx(
+        train.loss_fn(changed, label).item()
+    )
+    empty = train.loss_fn(logits, torch.full_like(label, 255))
+    empty.backward()
+    assert empty.item() == 0 and torch.isfinite(logits.grad).all()  # pyright: ignore
+    perfect = torch.nn.functional.one_hot(label % 255, 3).permute(0, 3, 1, 2) * 50.0
+    assert train.loss_fn(perfect, label).item() < 1e-3
+
+
+@pytest.fixture
+def folder(tmp_path):
+    """The output of the data notebook, with 2 train tiles and 1 val tile."""
+    out = tmp_path / "data"
+    out.mkdir()
+    for split, n in (("train", 2), ("val", 1)):
+        names = data.split_tiles(split, n)
+        data.write_split(split, {t: fake_tile(k) for k, t in enumerate(names)}, out)
+    Session(out, "data", elapsed0=0).write(finished=True)
+    return out
+
+
+SMALL = {"weights": None, "per_tile": 4, "batch": 4, "workers": 0, "crop": 64}
+
+
+def test_train_then_resume_gives_the_same_model_as_one_run(folder, tmp_path):
+    whole = train.main(tmp_path / "whole", folder, epochs=2, **SMALL)
+    assert whole["finished"]
+
+    first = tmp_path / "s1"
+
+    class OutOfTime(Session):
+        def run_epochs(self, start, total, step):
+            super().run_epochs(start, 1, step)
+            self.write(finished=False, epoch=1)
+            return False
+
+    half = train.main(first, folder, epochs=2, session_class=OutOfTime, **SMALL)
+    assert not half["finished"] and half["epoch"] == 1
+    rest = train.main(tmp_path / "s2", folder, previous=first, epochs=2, **SMALL)
+    assert rest["finished"] and rest["epoch"] == 2 and rest["session"] == 2
+
+    a, b = (
+        torch.load(tmp_path / d / "best.pt", weights_only=True)["model"] for d in ("whole", "s2")
+    )
+    for key in a:
+        torch.testing.assert_close(a[key], b[key])
+    rows = list(csv.DictReader((tmp_path / "s2/metrics.csv").open()))
+    assert [r["epoch"] for r in rows] == ["1", "2"]
+    for name in ("curves.png", "samples.png", "env.json", "checkpoint.pt"):
+        assert (tmp_path / "s2" / name).stat().st_size > 0
+    env = json.loads((tmp_path / "s2/env.json").read_text())
+    assert env["packages"]["timm"] == "1.0.32" and env["train_tiles"] == 2
+
+
+def test_loss_falls_in_20_steps():
+    torch.manual_seed(0)
+    crops = train.Crops({str(k): fake_tile(k, 256) for k in range(4)}, 128, per_tile=1, seed=0)
+    x, y = (torch.stack(v) for v in zip(*(crops[i] for i in range(4)), strict=True))
+    model = train.build_model(None)
+    opt = torch.optim.AdamW(model.parameters(), 1e-3)
+    losses = []
+    for _ in range(20):
+        opt.zero_grad()
+        loss = train.loss_fn(model(x), y)
+        loss.backward()
+        opt.step()
+        losses.append(loss.item())
+    assert losses[-1] < 0.6 * losses[0]
+
+
+def test_validation_scores_all_four_quarters():
+    class Threshold(torch.nn.Module):
+        def forward(self, x):  # flood where post_vh is dark and pre_vh was not
+            flood = (x[:, 3] < -0.3) & (x[:, 1] > 0)
+            river = (x[:, 3] < -0.3) & (x[:, 1] < -0.3)
+            return torch.stack([~flood & ~river, river, flood], 1).float() * 50
+
+    tile = fake_tile(0)
+    c = train.validate(Threshold(), {"a": tile}, torch.device("cpu"))
+    assert c.sum() == (tile[4] != 255).sum()  # every labelled pixel of the 1024 tile, once
+    assert np.trace(c) / c.sum() > 0.99
+
+
+def test_projection_uses_the_latest_epoch_for_what_is_left():
+    history = [{"seconds": 100.0}, {"seconds": 200.0}]
+    assert train.projected_hours(history, epochs=10) == pytest.approx((300 + 8 * 200) / 3600)
+
+
+def test_too_slow_a_run_stops_after_one_epoch_and_can_be_resumed(folder, tmp_path):
+    p = train.main(tmp_path / "slow", folder, epochs=2, max_hours=0, **SMALL)
+    assert not p["finished"] and p["epoch"] == 1
+    assert "projected" in p["error"] and "MAX_GPU_HOURS" in p["error"]
+    rest = train.main(tmp_path / "s2", folder, previous=tmp_path / "slow", epochs=2, **SMALL)
+    assert rest["finished"] and rest["epoch"] == 2 and "error" not in rest

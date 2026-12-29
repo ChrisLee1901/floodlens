@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from floodlens.metrics import bootstrap_ci, confusion, flood_iou
+from floodlens.metrics import bootstrap_ci, confusion, flood_iou, paired_bootstrap_ci
 
 
 def test_flood_iou_ignores_255():
@@ -45,3 +45,23 @@ def test_bootstrap_ci_resamples_tiles_and_is_seeded():
 def test_bootstrap_ci_none_without_flood():
     assert bootstrap_ci([tile(0, 0)], n=10) is None
     assert bootstrap_ci([], n=10) is None
+
+
+def test_paired_bootstrap_draws_the_same_tiles_for_both():
+    b = [tile(k, 31 - k) for k in range(1, 31)]
+    better = [c.copy() for c in b]
+    for c in better:  # one more hit in every tile, whatever its difficulty
+        c[2, 0] -= 1
+        c[2, 2] += 1
+    ci = paired_bootstrap_ci(better, b, n=300)
+    # every tile has 31 flood pixels, so each paired resample differs by exactly 1/31
+    assert ci == pytest.approx((1 / 31, 1 / 31))
+    lo, hi = bootstrap_ci(b, n=300) or (0, 0)
+    assert hi - lo > 0.1  # an unpaired difference would carry this spread
+    assert paired_bootstrap_ci(b, b, n=50) == (0, 0)
+
+
+def test_paired_bootstrap_rejects_different_tile_counts():
+    with pytest.raises(ValueError):
+        paired_bootstrap_ci([tile(1, 1)], [tile(1, 1)] * 2)
+    assert paired_bootstrap_ci([], []) is None

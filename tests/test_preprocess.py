@@ -1,5 +1,6 @@
 import numpy as np
 
+from floodlens import preprocess
 from floodlens.preprocess import make_input, normalize, to_db
 
 
@@ -37,3 +38,16 @@ def test_make_input_appends_aux_channels():
     x = np.ones((2, 3, 3))
     out = make_input(x, x, aux=np.full((2, 3, 3), 0.5))
     assert out.shape == (6, 3, 3) and (out[4:] == 0.5).all()
+
+
+def test_uint8_round_trip_is_within_a_tenth_of_a_db_and_keeps_nodata():
+    db = np.linspace(-35, 5, 1001, dtype="float32")
+    linear = np.concatenate([10 ** (db / 10), [np.nan, 0.0]]).astype("float32")
+    codes = preprocess.quantize(linear)
+    assert codes.dtype == np.uint8 and codes[:-2].min() == 1 and codes.max() == 255
+    assert (codes[-2:] == 0).all()
+    back = preprocess.dequantize(codes)
+    assert np.isnan(back[-2:]).all() and back.dtype == np.float32
+    np.testing.assert_allclose(preprocess.to_db(back[:-2]), db, atol=0.1)
+    # out of range is clipped, never turned into "no data"
+    assert preprocess.quantize(np.array([1e-9, 1e3])).tolist() == [1, 255]
