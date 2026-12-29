@@ -35,8 +35,21 @@ PER_TILE = 4  # random crops per tile and epoch
 BATCH = 16
 LR = 1e-3
 SEED = 0
+# a guard for the weekly quota, not a verdict on the model (ADR 0004): speed the run up or raise
+# this, push, and the next run goes on from the checkpoint
+MAX_GPU_HOURS = 5.0
 MIN_VALID = 0.10  # redraw a crop with less valid label than this (ADR 0002)
 PINNED = {"segmentation-models-pytorch": "0.6.0", "timm": "1.0.32"}
+
+
+class OverBudget(Exception):
+    """The run would use more GPU time than MAX_GPU_HOURS."""
+
+
+def projected_hours(history: list[dict], epochs: int) -> float:
+    """Whole run: the epochs done, and the rest at the pace of the last one."""
+    seconds = [h["seconds"] for h in history]
+    return (sum(seconds) + (epochs - len(seconds)) * seconds[-1]) / 3600
 
 
 class Crops(Dataset):
@@ -196,6 +209,7 @@ def main(
     workers: int = 4,
     crop: int = WINDOW,
     session_class: type[Session] = Session,
+    max_hours: float | None = None,
 ) -> dict:
     env = environment()
     print(json.dumps(env, indent=1))
@@ -214,6 +228,8 @@ def main(
 
     # shortcut: one GPU of the two; use DDP when an epoch gets too slow (Phase 2)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if max_hours is None:
+        max_hours = MAX_GPU_HOURS if device.type == "cuda" else math.inf
     torch.manual_seed(SEED)
     checkpoint = next(previous.glob("checkpoint.pt"), None) if previous else None
     model = build_model(None if checkpoint else weights).to(device)
@@ -228,6 +244,8 @@ def main(
         history = saved["history"]
         (work / "best.pt").write_bytes(checkpoint.with_name("best.pt").read_bytes())
         print(f"resuming after epoch {len(history)}")
+
+    first = len(history)
 
     def step(epoch: int) -> None:
         began = time.monotonic()
@@ -268,8 +286,21 @@ def main(
         state |= {"scaler": scaler.state_dict(), "history": history}
         _save(work / "checkpoint.pt", state)
         _write_metrics(work, history)
+        if epoch == first:  # the checkpoint is saved, so stopping here loses nothing
+            hours = projected_hours(history, epochs)
+            print(f"projected total: {hours:.2f} h for {epochs} epochs", flush=True)
+            if hours > max_hours:
+                raise OverBudget(
+                    f"projected {hours:.2f} h is over {max_hours} h: make an epoch faster or raise "
+                    "MAX_GPU_HOURS in kaggle/src/train.py, push, and run again to resume"
+                )
 
-    session.run_epochs(len(history), epochs, step)
+    try:
+        session.run_epochs(first, epochs, step)
+    except OverBudget as e:
+        print(f"STOPPED: {e}", flush=True)
+        session.write(finished=False, epoch=len(history), error=str(e))
+        return json.loads((work / "progress.json").read_text("utf-8"))
 
     env |= {
         "train_tiles": len(train_tiles),

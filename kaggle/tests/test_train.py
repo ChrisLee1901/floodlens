@@ -151,3 +151,16 @@ def test_validation_scores_all_four_quarters():
     c = train.validate(Threshold(), {"a": tile}, torch.device("cpu"))
     assert c.sum() == (tile[4] != 255).sum()  # every labelled pixel of the 1024 tile, once
     assert np.trace(c) / c.sum() > 0.99
+
+
+def test_projection_uses_the_latest_epoch_for_what_is_left():
+    history = [{"seconds": 100.0}, {"seconds": 200.0}]
+    assert train.projected_hours(history, epochs=10) == pytest.approx((300 + 8 * 200) / 3600)
+
+
+def test_too_slow_a_run_stops_after_one_epoch_and_can_be_resumed(folder, tmp_path):
+    p = train.main(tmp_path / "slow", folder, epochs=2, max_hours=0, **SMALL)
+    assert not p["finished"] and p["epoch"] == 1
+    assert "projected" in p["error"] and "MAX_GPU_HOURS" in p["error"]
+    rest = train.main(tmp_path / "s2", folder, previous=tmp_path / "slow", epochs=2, **SMALL)
+    assert rest["finished"] and rest["epoch"] == 2 and "error" not in rest

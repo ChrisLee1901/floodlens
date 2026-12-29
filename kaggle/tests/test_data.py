@@ -1,4 +1,6 @@
 import csv
+import hashlib
+import io
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -200,7 +202,7 @@ def test_dev_tile_reads_production_pairs_on_the_label_grid(monkeypatch):
         data.dev_tile(tile)
 
 
-def test_dev_tile_survives_a_missing_gfm_layer(monkeypatch):
+def test_only_a_missing_gfm_item_may_be_skipped(monkeypatch):
     tile = "EMSR754-4-4"
     fake_geoid(tile, np.zeros(SHAPE, "uint8"))
     scenes = [scene(tile, "20240817"), scene(tile, "20240910")]
@@ -208,11 +210,16 @@ def test_dev_tile_survives_a_missing_gfm_layer(monkeypatch):
     monkeypatch.setattr(sentinel, "pick_reference", lambda *a: scenes[0])
     monkeypatch.setattr(sentinel, "read_scene", lambda *a: np.ones((2, 1052, 1052), "float32"))
 
+    error = data.fetch_gfm.NoGfmItem("read_failed: no GFM item")
+
     def fail(*_):
-        raise sentinel.ReadFailed("read_failed: no GFM")
+        raise error
 
     monkeypatch.setattr(data.fetch_gfm, "fetch", fail)
     assert (data.dev_tile(tile)[9] == 255).all()  # not judged, never "dry"
+    error = sentinel.ReadFailed("read_failed: timeout")
+    with pytest.raises(sentinel.ReadFailed, match="timeout"):
+        data.dev_tile(tile)
 
 
 # --- change_rule sweep
@@ -240,8 +247,9 @@ def test_main_builds_everything_offline(tmp_path, monkeypatch):
     label[:512] = 2
 
     def download(tiles):
-        for t in tiles[:-1]:  # the last dev tile never arrives
+        for t in tiles[:-1]:
             fake_geoid(t, label)
+        fake_geoid(tiles[-1], np.full(SHAPE, 255, "uint8"))  # arrives, but has no label
 
     def dev_tile(tile):
         five = data.read_geoid(tile)
@@ -257,3 +265,74 @@ def test_main_builds_everything_offline(tmp_path, monkeypatch):
     assert json.loads((tmp_path / "out/progress.json").read_text())["finished"]
     assert len(data.load_split("train", tmp_path / "out")) == 2
     assert len(data.DEV_LOG.read_text().splitlines()) == 2  # header and the build itself
+
+
+def test_a_malformed_tile_is_broken_not_a_crash():
+    errors = {"a": KeyError("SOURCE_PRODUCTS"), "b": ValueError("bad date")}
+
+    def read(tile):
+        raise errors[tile]
+
+    good, broken = data.read_all(["a", "b"], read)
+    assert not good and "SOURCE_PRODUCTS" in broken["a"] and "bad date" in broken["b"]
+
+
+@pytest.mark.parametrize("failures, ok", [(0, True), (4, True), (5, False)])
+def test_download_waits_out_the_rate_limit_then_gives_up(monkeypatch, failures, ok):
+    codes_left = iter([1] * failures + [0] * 5)
+    calls, waits = [], []
+
+    def run(cmd):
+        calls.append(cmd)
+        return type("R", (), {"returncode": next(codes_left)})
+
+    source = b"script"
+    monkeypatch.setattr(data.urllib.request, "urlopen", lambda *a, **k: io.BytesIO(source))
+    monkeypatch.setattr(data, "GET_DATA_SHA256", hashlib.sha256(source).hexdigest())
+    monkeypatch.setattr(data.subprocess, "run", run)
+    monkeypatch.setattr(data.time, "sleep", waits.append)
+    tiles = data.split_tiles("val", 2)
+    if ok:
+        data.download(tiles)
+    else:
+        with pytest.raises(RuntimeError, match="download"):
+            data.download(tiles)
+    assert waits == [300] * min(failures, 4) and calls[0][-2:] == tiles
+
+
+def small_main(tmp_path, monkeypatch, dev_tile, download=None):
+    label = np.zeros(SHAPE, "uint8")
+    label[:512] = 2
+    offline = download or (lambda tiles: [fake_geoid(t, label) for t in tiles])
+    monkeypatch.setattr(data, "download", offline)
+    monkeypatch.setattr(data, "dev_tile", dev_tile)
+    monkeypatch.setattr(data.time, "sleep", lambda s: None)
+    return data.main(tmp_path / "out", n_train=1, n_val=1, n_dev=1)
+
+
+def test_an_incomplete_download_never_looks_finished(tmp_path, monkeypatch):
+    def download(tiles):
+        raise RuntimeError("download incomplete")
+
+    with pytest.raises(RuntimeError):
+        small_main(tmp_path, monkeypatch, None, download)
+    assert not (tmp_path / "out/progress.json").exists()
+
+
+@pytest.mark.parametrize("failures, ok", [(1, True), (2, False)])
+def test_a_network_error_is_retried_once_then_stops_the_run(tmp_path, monkeypatch, failures, ok):
+    left = [sentinel.ReadFailed("read_failed: timeout")] * failures
+
+    def dev_tile(tile):
+        if left:
+            raise left.pop()
+        five = data.read_geoid(tile)
+        return np.concatenate([five, five])
+
+    if ok:
+        report = small_main(tmp_path, monkeypatch, dev_tile)
+        assert report["splits"]["vn_dev"]["tiles"] == 1
+    else:
+        with pytest.raises(RuntimeError, match="network"):
+            small_main(tmp_path, monkeypatch, dev_tile)
+        assert not (tmp_path / "out/progress.json").exists()

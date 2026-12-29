@@ -4,6 +4,7 @@ import evaluate
 import numpy as np
 import onnxruntime as ort
 import pytest
+import session
 import torch
 import train
 from session import Session
@@ -143,11 +144,15 @@ def test_main_end_to_end(model, tmp_path, monkeypatch):
         tile = tile if split == "vn_dev" else tile[:5]
         data.write_split(split, dict.fromkeys(data.split_tiles(split, n), tile), folder)
     torch.save({"model": model.state_dict(), "epoch": 1}, trained / "best.pt")
-    Session(trained, "train", elapsed0=0).write(finished=True)
+    for path, job in ((folder, "data"), (trained, "train")):
+        monkeypatch.setattr(session, "COMMIT", f"{job}-commit")
+        Session(path, job, elapsed0=0).write(finished=True)
 
     result = evaluate.main(tmp_path / "out", folder, trained)
     out = tmp_path / "out"
     assert result == json.loads((out / "evaluation.json").read_text())
+    assert result["commits"]["data"] == "data-commit"
+    assert result["commits"]["train"] == "train-commit" and "evaluate" in result["commits"]
     assert result["vn_dev"]["tiles"] == 2
     assert set(result["vn_dev"]["scores"]["all"]) == {"fp32", "int8", "change_rule", "otsu"}
     assert set(result["models"]) == {"fp32", "int8"} and result["models"]["int8"]["bytes"] < 25e6

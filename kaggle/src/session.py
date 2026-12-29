@@ -5,6 +5,7 @@ import os
 import subprocess
 import time
 from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
 
 STOP = 11.5 * 3600  # seconds; the rest is for the plots and for Kaggle to save the output
@@ -65,6 +66,7 @@ class Session:
             "job": self.job,
             "commit": COMMIT,
             "session": self.number,
+            "at": f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}",
             "finished": finished,
             "hours": round(self.elapsed() / 3600, 3),
             **info,

@@ -17,7 +17,7 @@ import torch
 import train
 from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_static
 from onnxruntime.quantization.shape_inference import quant_pre_process
-from session import Session, need, work_dir
+from session import COMMIT, Session, need, work_dir
 
 import data
 from floodlens.baselines import change_rule, load_thresholds, otsu
@@ -184,6 +184,7 @@ def main(
             "configs/baseline.toml is not the one from the val sweep: commit and push it first"
         )
     progress = json.loads((trained / "progress.json").read_text("utf-8"))
+    built = json.loads((tiles_dir / "progress.json").read_text("utf-8"))
     if not progress["finished"]:
         raise RuntimeError(f"training is not finished: {progress}")
     session = Session(work, "evaluate")
@@ -228,6 +229,7 @@ def main(
     (work / "per_tile.json").write_text(json.dumps(raw), "utf-8")
     batches[0].tofile(work / "sample_input.bin")  # for scripts/wasm/bench.mjs
     result = {
+        "commits": {"data": built["commit"], "train": progress["commit"], "evaluate": COMMIT},
         "model_epoch": saved["epoch"],
         "models": {"fp32": _describe(fp32), "int8": {**_describe(int8), "variant": variant}},
         "onnx_vs_torch_max_logit_gap": gap,

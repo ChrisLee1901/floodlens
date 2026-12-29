@@ -126,10 +126,15 @@ def download(tiles: list[str]) -> None:
     cmd += ["python", "-I", str(script), "--dest", str(GEOID), "--tree", "geoid-flood"]
     cmd += ["--revision", REVISION, "--workers", "16"]
     cmd += ["--layer", "s1rtc", "label", "validity", "--tile", *tiles]
-    for _ in range(3):  # it skips files it already has; what is still missing counts as broken
+    # anonymous Hugging Face access allows 3,000 requests per 5 minutes, about what one full
+    # selection needs; each attempt skips the files it already has
+    for wait in (300, 300, 300, 300, None):
         if subprocess.run(cmd).returncode == 0:
             return
-        time.sleep(10)
+        if wait:
+            print(f"download incomplete, trying again in {wait} s", flush=True)
+            time.sleep(wait)
+    raise RuntimeError("GEOID-Flood download still incomplete after 5 attempts")
 
 
 def _open(tile: str, layer: str) -> tuple[np.ndarray, dict]:
@@ -192,7 +197,7 @@ def dev_tile(tile: str) -> np.ndarray:
     pair = [quantize(sentinel.read_scene(s, area)[cut]) for s in (reference, post)]
     try:
         gfm = fetch_gfm.fetch(post, area)[0][cut]
-    except sentinel.ReadFailed as e:
+    except fetch_gfm.NoGfmItem as e:
         print(f"{tile}: no GFM layer ({e})")
         gfm = np.full((SIZE, SIZE), IGNORE, "uint8")
     if not (label != IGNORE)[(np.concatenate(pair) > 0).all(axis=0)].any():
@@ -209,7 +214,7 @@ def read_all(
     def one(tile: str) -> np.ndarray | str:
         try:
             return read(tile)
-        except (BadTile, sentinel.ReadFailed, RasterioError) as e:
+        except (BadTile, sentinel.ReadFailed, RasterioError, KeyError, ValueError) as e:
             return f"{type(e).__name__}: {e}"
 
     with ThreadPoolExecutor(workers) as pool:
@@ -276,8 +281,11 @@ def main(
     for split, wanted in names.items():
         good, broken = read_all(wanted, dev_tile if split == "vn_dev" else read_geoid)
         if network := [t for t, why in broken.items() if why.startswith("ReadFailed")]:
+            time.sleep(60)
             again, still = read_all(network, dev_tile, workers=1)
-            broken = {t: why for t, why in broken.items() if t not in again} | still
+            if lost := {t: why for t, why in still.items() if why.startswith("ReadFailed")}:
+                raise RuntimeError(f"network errors, run this notebook again: {lost}")
+            broken = {t: why for t, why in broken.items() if t not in network} | still
             good = {t: (good | again)[t] for t in wanted if t in good or t in again}
         write_split(split, good, work)
         labels = [np.bincount(a[4].ravel(), minlength=256) for a in good.values()]
