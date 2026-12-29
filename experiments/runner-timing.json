@@ -1,0 +1,236 @@
+{
+ "workflow_run": "https://github.com/ChrisLee1901/floodlens/actions/runs/52453225216",
+ "model": "int8 per_channel (model-probe-v0)",
+ "runs": [
+  {
+   "at": "2026-12-29T05:07:08Z",
+   "machine": "Linux x86_64, 4 CPUs",
+   "ok": true,
+   "minutes": 4.79,
+   "target_minutes": 20,
+   "target_met": true,
+   "areas": {
+    "hue": {
+     "scene": "hue_20260617T2243_18",
+     "aux_s": 0.8,
+     "find_reference_s": 54.3,
+     "read_reference_s": 14.2,
+     "infer_s": 6.8,
+     "postprocess_s": 5.6,
+     "total_s": 81.6
+    },
+    "quang-nam": {
+     "scene": "quang-nam_20260612T2236_120",
+     "aux_s": 1.0,
+     "find_reference_s": 43.7,
+     "read_reference_s": 13.1,
+     "infer_s": 9.2,
+     "postprocess_s": 5.2,
+     "total_s": 72.3
+    },
+    "quang-ngai": {
+     "scene": "quang-ngai_20260612T2236_120",
+     "aux_s": 0.7,
+     "find_reference_s": 45.1,
+     "read_reference_s": 18.3,
+     "infer_s": 9.2,
+     "postprocess_s": 5.2,
+     "total_s": 78.6
+    },
+    "le-thuy": {
+     "scene": "le-thuy_20260613T1105_128",
+     "aux_s": 0.7,
+     "find_reference_s": 28.8,
+     "read_reference_s": 14.0,
+     "infer_s": 6.1,
+     "postprocess_s": 5.2,
+     "total_s": 54.8
+    }
+   }
+  },
+  {
+   "at": "2026-12-29T05:11:22Z",
+   "machine": "Linux x86_64, 4 CPUs",
+   "ok": true,
+   "minutes": 3.82,
+   "target_minutes": 20,
+   "target_met": true,
+   "areas": {
+    "hue": {
+     "scene": "hue_20260617T2243_18",
+     "aux_s": 0.6,
+     "find_reference_s": 31.0,
+     "read_reference_s": 7.5,
+     "infer_s": 17.4,
+     "postprocess_s": 8.3,
+     "total_s": 64.9
+    },
+    "quang-nam": {
+     "scene": "quang-nam_20260612T2236_120",
+     "aux_s": 0.6,
+     "find_reference_s": 25.0,
+     "read_reference_s": 7.1,
+     "infer_s": 15.6,
+     "postprocess_s": 7.8,
+     "total_s": 56.1
+    },
+    "quang-ngai": {
+     "scene": "quang-ngai_20260612T2236_120",
+     "aux_s": 0.6,
+     "find_reference_s": 25.2,
+     "read_reference_s": 9.2,
+     "infer_s": 16.6,
+     "postprocess_s": 7.7,
+     "total_s": 59.2
+    },
+    "le-thuy": {
+     "scene": "le-thuy_20260613T1105_128",
+     "aux_s": 0.6,
+     "find_reference_s": 16.5,
+     "read_reference_s": 7.6,
+     "infer_s": 16.3,
+     "postprocess_s": 7.8,
+     "total_s": 48.9
+    }
+   }
+  },
+  {
+   "at": "2026-12-29T05:15:09Z",
+   "machine": "Linux x86_64, 4 CPUs",
+   "ok": true,
+   "minutes": 3.39,
+   "target_minutes": 20,
+   "target_met": true,
+   "areas": {
+    "hue": {
+     "scene": "hue_20260617T2243_18",
+     "aux_s": 0.7,
+     "find_reference_s": 33.4,
+     "read_reference_s": 8.4,
+     "infer_s": 8.1,
+     "postprocess_s": 7.1,
+     "total_s": 57.8
+    },
+    "quang-nam": {
+     "scene": "quang-nam_20260612T2236_120",
+     "aux_s": 0.6,
+     "find_reference_s": 27.3,
+     "read_reference_s": 7.6,
+     "infer_s": 7.3,
+     "postprocess_s": 6.6,
+     "total_s": 49.4
+    },
+    "quang-ngai": {
+     "scene": "quang-ngai_20260612T2236_120",
+     "aux_s": 0.7,
+     "find_reference_s": 28.1,
+     "read_reference_s": 8.7,
+     "infer_s": 11.1,
+     "postprocess_s": 6.6,
+     "total_s": 55.1
+    },
+    "le-thuy": {
+     "scene": "le-thuy_20260613T1105_128",
+     "aux_s": 0.7,
+     "find_reference_s": 17.7,
+     "read_reference_s": 8.7,
+     "infer_s": 7.4,
+     "postprocess_s": 6.6,
+     "total_s": 41.1
+    }
+   }
+  },
+  {
+   "at": "2026-12-29T05:18:34Z",
+   "machine": "Linux x86_64, 4 CPUs",
+   "ok": true,
+   "minutes": 3.04,
+   "target_minutes": 20,
+   "target_met": true,
+   "areas": {
+    "hue": {
+     "scene": "hue_20260617T2243_18",
+     "aux_s": 0.6,
+     "find_reference_s": 32.9,
+     "read_reference_s": 8.1,
+     "infer_s": 7.6,
+     "postprocess_s": 4.9,
+     "total_s": 54.2
+    },
+    "quang-nam": {
+     "scene": "quang-nam_20260612T2236_120",
+     "aux_s": 0.6,
+     "find_reference_s": 28.9,
+     "read_reference_s": 7.9,
+     "infer_s": 6.9,
+     "postprocess_s": 4.3,
+     "total_s": 48.7
+    },
+    "quang-ngai": {
+     "scene": "quang-ngai_20260612T2236_120",
+     "aux_s": 0.7,
+     "find_reference_s": 27.1,
+     "read_reference_s": 8.4,
+     "infer_s": 4.2,
+     "postprocess_s": 4.4,
+     "total_s": 44.7
+    },
+    "le-thuy": {
+     "scene": "le-thuy_20260613T1105_128",
+     "aux_s": 0.7,
+     "find_reference_s": 17.5,
+     "read_reference_s": 8.1,
+     "infer_s": 4.1,
+     "postprocess_s": 4.4,
+     "total_s": 34.8
+    }
+   }
+  },
+  {
+   "at": "2026-12-29T05:22:41Z",
+   "machine": "Linux x86_64, 4 CPUs",
+   "ok": true,
+   "minutes": 3.69,
+   "target_minutes": 20,
+   "target_met": true,
+   "areas": {
+    "hue": {
+     "scene": "hue_20260617T2243_18",
+     "aux_s": 0.6,
+     "find_reference_s": 28.7,
+     "read_reference_s": 6.8,
+     "infer_s": 17.7,
+     "postprocess_s": 8.4,
+     "total_s": 62.2
+    },
+    "quang-nam": {
+     "scene": "quang-nam_20260612T2236_120",
+     "aux_s": 0.6,
+     "find_reference_s": 24.0,
+     "read_reference_s": 6.6,
+     "infer_s": 15.5,
+     "postprocess_s": 7.8,
+     "total_s": 54.6
+    },
+    "quang-ngai": {
+     "scene": "quang-ngai_20260612T2236_120",
+     "aux_s": 0.6,
+     "find_reference_s": 26.5,
+     "read_reference_s": 7.5,
+     "infer_s": 15.4,
+     "postprocess_s": 7.7,
+     "total_s": 57.8
+    },
+    "le-thuy": {
+     "scene": "le-thuy_20260613T1105_128",
+     "aux_s": 0.6,
+     "find_reference_s": 14.8,
+     "read_reference_s": 7.4,
+     "infer_s": 16.1,
+     "postprocess_s": 7.9,
+     "total_s": 46.8
+    }
+   }
+  }
+ ]
+}
