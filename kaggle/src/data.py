@@ -299,7 +299,11 @@ def dry_pass(pass_id: str) -> np.ndarray:
         raise sentinel.ReadFailed(
             f"read_failed: GFM covers only {footprint.mean():.3f} of {pass_id}"
         )
-    label = dry.label(context.permanent_water(area), flood)
+    try:
+        permanent = context.permanent_water(area)
+    except context.MissingAux as e:  # read again, never "no water"
+        raise sentinel.ReadFailed(str(e)) from e
+    label = dry.label(permanent, flood)
     images = [sentinel.read_scene(s, area) for s in (reference, post)]
     out = []
     for row, col in p.windows:

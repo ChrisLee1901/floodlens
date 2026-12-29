@@ -37,7 +37,7 @@ LR = 1e-3
 SEED = 0
 # a guard for the weekly quota, not a verdict on the model (ADR 0004): speed the run up or raise
 # this, push, and the next run goes on from the checkpoint
-MAX_GPU_HOURS = 5.0
+MAX_GPU_HOURS = 3.7  # 3.92 h are left of the 6 h cap of Phase 0
 MIN_VALID = 0.10  # redraw a crop with less valid label than this (ADR 0002)
 PINNED = {"segmentation-models-pytorch": "0.6.0", "timm": "1.0.32"}
 
