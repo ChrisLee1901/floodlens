@@ -1,4 +1,5 @@
 import hashlib
+from dataclasses import replace
 from datetime import date
 
 import numpy as np
@@ -139,6 +140,13 @@ def test_load_without_an_entry_raises(monkeypatch, tmp_path, area_year):
         context.load(area, area_year[1], config)
 
 
+@pytest.mark.parametrize("change", [{"bbox": (105.0, 16.0, 105.004, 16.003)}, {"epsg": 32649}])
+def test_load_rejects_a_file_built_for_another_grid(monkeypatch, tmp_path, change):
+    config, _ = published(monkeypatch, tmp_path)
+    with pytest.raises(context.MissingAux, match="another grid"):
+        context.load(replace(AREA, **change), 2026, config)
+
+
 def test_load_reports_a_failed_download(monkeypatch, tmp_path):
     config, release = published(monkeypatch, tmp_path)
     release.unlink()
@@ -179,7 +187,8 @@ MID = [date(y - (m == 12), m, 15) for y in (2024, 2025) for m in context.SEASON_
 
 
 def test_window_is_the_month_plus_five_days_each_side():
-    assert context.month_window(2025, 12) == (date(2024, 11, 26), date(2025, 1, 5))
+    # December is only used on 20-31: from the 15th, so November floods stay out
+    assert context.month_window(2025, 12) == (date(2024, 12, 15), date(2025, 1, 5))
     assert context.month_window(2024, 2) == (date(2024, 1, 27), date(2024, 3, 5))
     assert context.month_window(2025, 8) == (date(2025, 7, 27), date(2025, 9, 5))
 
@@ -192,8 +201,8 @@ def test_one_mask_per_month_at_30_percent(monkeypatch):
     windows, _ = fake_passes(monkeypatch, sorted(jan + others), lambda d: dark.get(d, 0))
     masks = context.seasonal_masks(AREA, 2026)
     assert windows == [
-        (date(2023, 11, 26), date(2024, 9, 5)),
-        (date(2024, 11, 26), date(2025, 9, 5)),
+        (date(2023, 12, 15), date(2024, 9, 5)),
+        (date(2024, 12, 15), date(2025, 9, 5)),
     ]
     january = masks[context.SEASON_MONTHS.index(1)]
     assert january[:, 0].all() and not january[:, 1:].any()

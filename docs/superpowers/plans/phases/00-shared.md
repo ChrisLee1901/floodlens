@@ -53,7 +53,7 @@ Test phải báo lỗi khi: `train` và `val` chung `event_id` hoặc có tile g
 
 **Tỉ lệ báo nhầm `dry_fp`** = điểm ảnh đất trồng bị đoán lớp 2 ÷ điểm ảnh đất trồng hợp lệ, bỏ nước thường xuyên, gộp toàn bộ `dry_eval`. `dry_fp_raw` đo trước luật "nước theo mùa"; `dry_fp_final` đo sau. `dry_eval` dùng cho cổng chặn ở Phase 2B nên không còn là tập hoàn toàn mới: ghi rõ khi công bố. Chọn model và cổng duyệt dùng `raw`; quyết định bản chạy thật dùng `final`. Luôn báo cả hai.
 
-`dry_fp_raw` đo sau luật dốc và lọc cụm 0,5 ha, trước luật "nước theo mùa"; luật theo mùa chạy sau lọc cụm. GFM vừa lọc ngày vừa là baseline nên `dry_fp` (nhất là của GFM) nhiều khả năng lạc quan: ghi cạnh số (ADR 0005). Nhãn `dry_train`: điểm GFM báo lũ là 255 (bỏ qua), không phải nền.
+`dry_fp_raw` đo sau luật dốc và lọc cụm 0,5 ha, trước luật "nước theo mùa"; luật theo mùa chạy sau lọc cụm. GFM vừa lọc ngày vừa là baseline nên `dry_fp` (nhất là của GFM) nhiều khả năng lạc quan: ghi cạnh số (ADR 0005). Nhãn `dry_train`: điểm GFM báo lũ là 255 (bỏ qua), không phải nền. Web và README luôn hiện `seasonal_km2` cạnh `flood_km2` và ghi rõ: lũ trên ruộng hay ngập trong 20/12-31/8 có thể hiện thành "nước theo mùa".
 
 ## Bốn vùng chạy thật (`configs/areas.toml`)
 

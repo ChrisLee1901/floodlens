@@ -2,32 +2,32 @@
 
 [hue.2026]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-2026.npz"
-sha256 = "0259c1d733813fdfa18427976d137b4f3a6a5e1f7ad5a4cd1f3faf68b2b5b47f"
+sha256 = "96c131d7736e267d5fe05b7dc6e113da107fb1eed18fd27208ded8dc4c5736f1"
 
 [hue.2027]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-2027.npz"
-sha256 = "7f2a7a762a3abe05fd294d2ca87205bdec8016c6b1f08589d5ec0112dd306b9f"
+sha256 = "494cfba41efae9f8a64b4a1de2d9c6eb09051f7ec4d52d439b30aa83bb9394e1"
 
 [le-thuy.2026]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-2026.npz"
-sha256 = "132cf3f9a7754575d7401b304df0193f388457d14e75f4e41177e8a682f68515"
+sha256 = "c7d5525fbb5746f9b9be43048020ff160f85f0b70cad6c948e1495a7b3ffc6ec"
 
 [le-thuy.2027]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-2027.npz"
-sha256 = "3cdfe43f4ef97f6d2d62123097769402950fb302036c85cc9d1a000580d8bf9e"
+sha256 = "23ee48457f5a4b77b77e2342ec84093a2e30e1ad934e03500d7499f38bdd2a16"
 
 [quang-nam.2026]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-2026.npz"
-sha256 = "4b3fae2dc8554660c70d7f49741e8d5a314685b286c9836eb3c42f15ef3dfcb8"
+sha256 = "359e76c5200893cf8fece25263f9cad7c38bd42862a31f5241756ee2d18298e7"
 
 [quang-nam.2027]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-2027.npz"
-sha256 = "1baf6e017e0e18110c0e8c695253d935ba385cf288f83f8ce69e1aae652dfd00"
+sha256 = "8d558ec68e9df1b93c6ba9d38275fb6233513b8a8f7243c45af973b7fb461bfa"
 
 [quang-ngai.2026]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-2026.npz"
-sha256 = "cfc2ce4edb12ed94a492becde0bed0195ef3bae4d047077085267865d5933dc7"
+sha256 = "9431bc39aaa3d74fa1864dc387d4aacd6302ae085743337fe1776081509785ad"
 
 [quang-ngai.2027]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-2027.npz"
-sha256 = "6ffd3af1c9a2322eb9eb770b8c7dd5e6877f72d54e3a0fc93ca02f7a3dbb4b53"
+sha256 = "e79ec1c29f5358a0f7c98ba6be78cbf966ab9702bf45af4d987293d9afd7dc66"

@@ -56,6 +56,7 @@ Cảm giác: bản đồ khoa học, yên tĩnh, chính xác. Tránh gradient t�
 - [ ] `build_replay.py` chạy bản chạy thật cho 4 vùng, mọi lượt từ 15/10 tới 30/11/2025, đăng dữ liệu vào Release `replay-2025`; `pages.yml` tải về khi build.
 - [ ] `base: "/floodlens/"`, điều hướng bằng hash. Bản đồ nền miễn phí, không cần khóa, kiểm điều khoản trước; nền không tải được thì lớp nước vẫn hiện.
 - [ ] Lượt `no_data` hiện chữ "không có dữ liệu", không hiện bản đồ trống. Hiện giờ Việt Nam kèm UTC.
+- [ ] Web và README luôn hiện `seasonal_km2` cạnh `flood_km2`, ghi rõ: lũ trên ruộng hay ngập trong 20/12-31/8 có thể hiện thành "nước theo mùa".
 - [ ] Nhãn "Phát lại 2025" luôn thấy, không để người xem tưởng là hiện tại.
 - [ ] Bảng số thay thế cho bản đồ, dùng được bằng bàn phím và trình đọc màn hình.
 

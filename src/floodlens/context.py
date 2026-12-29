@@ -27,10 +27,11 @@ CROPLAND = 40  # ESA WorldCover class
 SEASONAL_SHARE = 0.3
 SEASON_MONTHS = (12, 1, 2, 3, 4, 5, 6, 7, 8)  # order of Context.seasonal
 MONTH_MARGIN = timedelta(days=5)
+DECEMBER_FROM = 15  # its mask only serves 20-31 Dec: an earlier start would take in late floods
 MAX_UNSEEN = 0.01  # share of the grid that no pass of a month ever saw
 # a published file built under other rules is refused; bump the number when the code changes meaning
 RULE = f"v1 occ>{PERMANENT_OCCURRENCE} crop={CROPLAND} dark<{sentinel.DARK_VH:.6f}@{SEASONAL_SHARE}"
-RULE += f" month+-{MONTH_MARGIN.days}d"
+RULE += f" month+-{MONTH_MARGIN.days}d dec>={DECEMBER_FROM}"
 AUX = Path("runs/prebuilt")
 CONFIG = Path("configs/prebuilt.toml")
 
@@ -112,11 +113,13 @@ def _static(area: Area) -> dict[str, np.ndarray]:
 
 
 def month_window(season: int, month: int) -> tuple[date, date]:
-    """The month of a season (December belongs to the next year's) widened by MONTH_MARGIN."""
+    """The month of a season (December belongs to the next year's) widened by MONTH_MARGIN;
+    December starts on DECEMBER_FROM instead."""
     year = season - 1 if month == 12 else season
     first = date(year, month, 1)
     following = date(year + (month == 12), month % 12 + 1, 1)
-    return first - MONTH_MARGIN, following - timedelta(days=1) + MONTH_MARGIN
+    start = first.replace(day=DECEMBER_FROM) if month == 12 else first - MONTH_MARGIN
+    return start, following - timedelta(days=1) + MONTH_MARGIN
 
 
 def _day(scene: Scene) -> date:
@@ -152,8 +155,8 @@ def _count(area: Area, scenes: list[Scene], windows: list[list[tuple[date, date]
 
 
 def seasonal_masks(area: Area, year: int) -> np.ndarray:
-    """(9, H, W): for each of SEASON_MONTHS, VH < -19 dB in 30% or more of the passes from 5 days
-    before to 5 days after that month, over the two seasons before `year`."""
+    """(9, H, W): for each of SEASON_MONTHS, VH < -19 dB in 30% or more of the passes in its
+    month_window, over the two seasons before `year`."""
     seasons = (year - 2, year - 1)
     found: list[Scene] = []
     for season in seasons:
@@ -183,7 +186,8 @@ def save(area: Area, year: int, ctx: Context) -> Path:
     path = AUX / f"aux-{area.id}-{year}.npz"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("wb") as f:
-        np.savez_compressed(f, rule=np.array(RULE), **asdict(ctx))  # pyright: ignore[reportArgumentType]
+        layers = dict(asdict(ctx), rule=RULE, bbox=area.bbox, epsg=area.epsg)
+        np.savez_compressed(f, **layers)  # pyright: ignore[reportArgumentType]
     return path
 
 
@@ -203,6 +207,8 @@ def load(area: Area, year: int | None = None, config: Path = CONFIG) -> Context:
     with np.load(path) as f:
         if str(f["rule"]) != RULE:
             raise MissingAux(f"aux_missing: {path} was built with other rules: {f['rule']}")
+        if tuple(f["bbox"]) != area.bbox or int(f["epsg"]) != area.epsg:
+            raise MissingAux(f"aux_missing: {path} was built for another grid of {area.id}")
         return Context(**{k: f[k] for k in ("permanent", "cropland", "slope", "seasonal")})
 
 

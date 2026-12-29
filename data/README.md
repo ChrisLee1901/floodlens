@@ -46,7 +46,7 @@ Two tiles "overlap" when their footprints share area; touching edges do not coun
 
 ## GFM (Copernicus Global Flood Monitoring)
 
-Used to drop flooded passes from the dry-season sets and, later, as a baseline. Read by `scripts/fetch_gfm.py`: asset `ensemble_flood_extent` (0 not flooded, 1 flood, 255 no data) and `exclusion_mask` (1 = not assessed, where the flood layer still says 0; those pixels become 255). Both 20 m Equi7, warped to the area's 10 m grid with nearest neighbour) from the anonymous STAC `https://stac.eodc.eu/api/v1`, collection `GFM`. No account or token.
+Used to drop flooded passes from the dry-season sets and, later, as a baseline. Read by `scripts/fetch_gfm.py`: asset `ensemble_flood_extent` (0 not flooded, 1 flood, 255 no data) and `exclusion_mask` (1 = not assessed, where the flood layer still says 0; those pixels become 255). Both 20 m Equi7, warped to the area's 10 m grid with nearest neighbour from the anonymous STAC `https://stac.eodc.eu/api/v1`, collection `GFM`. No account or token.
 
 Terms, read 2026-12-29:
 
@@ -71,6 +71,13 @@ A pass without a GFM item is not used; any other GFM read error stops the script
 | `dry_eval` | quang-nam 2026-01-15 1.60%; le-thuy 2026-01-06 7.22%, 01-08 9.71%, 01-12 7.54%, 01-18 2.61%, 01-20 1.24%, 01-24 1.21% |
 
 **`dry_fp` is likely optimistic, above all for GFM.** GFM both filtered these dates and is one of the baselines: dates on which it raises many alarms were removed, so its false-alarm rate on the remaining dates is capped by construction. State this next to the numbers.
+
+What "dry" means here:
+
+- GFM judged 86-90% of the cropland but only 30-41% of its footprint.
+- "Dry" means GFM reports at most 0.5% flood. It is not verified: nobody checked these passes by hand.
+- Cropland GFM did not judge is background in `dry_train` labels and could hide water.
+- When scoring the GFM baseline, leave its 255 pixels out of its denominator, and also report every method on the same GFM-judged cropland.
 
 In `dry_train` labels, pixels GFM calls flood are ignored (255), never background (`floodlens.dry.label`).
 
