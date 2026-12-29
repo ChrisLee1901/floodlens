@@ -60,9 +60,9 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 
 **Files:** Create `src/floodlens/{postprocess,context,pipeline}.py`, `configs/postprocess.toml`; Test `tests/test_{postprocess,pipeline}.py`
 
-**Interfaces:** `context.load(area) -> Context` với các mảng `permanent` (JRC occurrence > 50), `cropland` (WorldCover 40), `slope`, `seasonal`; lưu cache tại `runs/cache/`.
+**Interfaces:** `context.load(area) -> Context` với các mảng `permanent` (JRC occurrence > 50), `cropland` (WorldCover 40), `slope`, `seasonal` (theo tháng); chỉ tải file dựng sẵn (`configs/aux.toml`), lưu ở `runs/aux/`.
 
 - [x] Test từng luật: nước thường xuyên → lớp 1; dốc trên 5 độ → nền; cụm dưới 0,5 ha → nền; ruộng thường ngập trong 20/12-31/8 → lớp 3; cùng ô ruộng đó ngày 01/11 vẫn là lớp 2.
-- [x] Mặt nạ `seasonal`: ô ruộng có `VH < -19 dB` ở ít nhất 30% số lượt trong 20/12-31/8 của hai năm trước.
+- [x] Mặt nạ `seasonal`, mỗi tháng 12 và 1-8 một mặt nạ (ADR 0006): ô ruộng có `VH < -19 dB` ở ít nhất 30% số lượt từ 5 ngày trước tới 5 ngày sau tháng đó, gộp hai năm trước. `postprocess` lấy theo tháng chụp, chỉ áp trong 20/12-31/8. Dựng sẵn bằng `scripts/build_aux.py`, phát hành ở Release `aux-<vùng>`.
 - [ ] `run_pass` chịu được: không có ảnh trước (`no_data`, `no_reference`), phủ dưới 60% (`low_confidence`, `low_coverage`), đọc lỗi (`no_data`, `read_failed`). Cả ba phải có `flood_km2` hoặc `None`, không bao giờ 0 giả.
 - [ ] Chạy thật cho `hue`, xem ảnh mask bằng mắt, lưu một hình vào `docs/images/`.

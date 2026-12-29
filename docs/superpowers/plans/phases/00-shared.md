@@ -53,6 +53,8 @@ Test phải báo lỗi khi: `train` và `val` chung `event_id` hoặc có tile g
 
 **Tỉ lệ báo nhầm `dry_fp`** = điểm ảnh đất trồng bị đoán lớp 2 ÷ điểm ảnh đất trồng hợp lệ, bỏ nước thường xuyên, gộp toàn bộ `dry_eval`. `dry_fp_raw` đo trước luật "nước theo mùa"; `dry_fp_final` đo sau. `dry_eval` dùng cho cổng chặn ở Phase 2B nên không còn là tập hoàn toàn mới: ghi rõ khi công bố. Chọn model và cổng duyệt dùng `raw`; quyết định bản chạy thật dùng `final`. Luôn báo cả hai.
 
+`dry_fp_raw` đo sau luật dốc và lọc cụm 0,5 ha, trước luật "nước theo mùa"; luật theo mùa chạy sau lọc cụm. GFM vừa lọc ngày vừa là baseline nên `dry_fp` (nhất là của GFM) nhiều khả năng lạc quan: ghi cạnh số (ADR 0005). Nhãn `dry_train`: điểm GFM báo lũ là 255 (bỏ qua), không phải nền.
+
 ## Bốn vùng chạy thật (`configs/areas.toml`)
 
 Mỗi vùng khoảng 40 x 40 km. Tọa độ chính xác chốt ở Task 1.2, phải phủ các mốc này:
@@ -104,7 +106,7 @@ Mã lý do: `no_reference`, `low_coverage`, `read_failed`, `drift_vv`, `drift_vh
 | `find_scenes(area, start, end) -> list[Scene]`, `pick_reference(scene, candidates, area=None) -> Scene \| None` (`area` cho tile không có trong `areas.toml`), `read_scene(scene, area) -> ndarray (2,H,W)` tuyến tính, NaN ngoài vùng ảnh | `sentinel.py` |
 | `otsu(post) -> mask`, `change_rule(pre, post, vh_max, drop_min) -> mask` | `baselines.py` |
 | `predict(session, x) -> ndarray (3,H,W)` xác suất, cửa sổ 512 chồng 64, trộn mép | `infer.py` |
-| `context.load(area, year=None) -> Context` (year của lượt bay; mặc định năm hiện tại) | `context.py` |
+| `context.load(area, year=None) -> Context` (year của lượt bay; mặc định năm hiện tại): chỉ tải file dựng sẵn theo `configs/aux.toml`, kiểm SHA-256, thiếu thì `MissingAux`. `seasonal` là `(9, H, W)` theo tháng 12, 1-8; dựng bằng `scripts/build_aux.py` (ADR 0006) | `context.py` |
 | `postprocess(prob, ctx, day, valid, cfg=None, seasonal_rule=True) -> ndarray uint8` (`day` ngày chụp; ngoài `valid` là 255) | `postprocess.py` |
 | `confusion(pred, label, ignore=255)`, `flood_iou(c)`, `bootstrap_ci(per_tile, n=2000, seed=0)` | `metrics.py` |
 | `run_pass(area, scene, model) -> PassResult` | `pipeline.py` |

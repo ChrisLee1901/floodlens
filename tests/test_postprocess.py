@@ -11,8 +11,13 @@ JULY, NOVEMBER = date(2026, 7, 1), date(2026, 11, 1)
 
 
 def ctx(**layers):
-    base = {k: np.zeros(SHAPE, dtype=bool) for k in ("permanent", "cropland", "seasonal")}
-    base["slope"] = np.zeros(SHAPE, dtype="float32")
+    base: dict[str, np.ndarray] = {
+        k: np.zeros(SHAPE, dtype=bool) for k in ("permanent", "cropland", "seasonal")
+    }
+    base["slope"] = np.zeros(SHAPE, dtype="uint8")
+    # one 2-D mask given by a test counts for every month
+    often_dark = layers.pop("seasonal", base["seasonal"])
+    base["seasonal"] = np.broadcast_to(often_dark, (9, *SHAPE))
     return Context(**{**base, **layers})
 
 
@@ -53,7 +58,7 @@ def test_permanent_water_is_class_1():
 
 
 def test_steep_slope_is_background():
-    slope = np.where(block(slice(0, 10), slice(0, 4)), 5.1, 5.0).astype("float32")
+    slope = np.where(block(slice(0, 10), slice(0, 4)), 6, 5).astype("uint8")
     out = run(prob(flood=BIG), ctx(slope=slope))
     assert (out[:10, :4] == 0).all() and (out[:10, 4:10] == 2).all()
 
@@ -78,6 +83,14 @@ def test_fringe_of_a_river_is_not_a_small_cluster():
 def test_seasonal_paddy_water_outside_the_flood_season(day, expected):
     c = ctx(cropland=BIG, seasonal=BIG)
     assert (run(prob(flood=BIG), c, day=day)[BIG] == expected).all()
+
+
+def test_seasonal_mask_is_the_one_of_the_pass_month():
+    masks = np.zeros((9, *SHAPE), dtype=bool)
+    masks[2] = BIG  # February
+    c = Context(BIG & False, BIG, np.zeros(SHAPE, dtype="uint8"), masks)
+    assert (run(prob(flood=BIG), c, day=date(2026, 2, 10))[BIG] == 3).all()
+    assert (run(prob(flood=BIG), c, day=date(2026, 3, 10))[BIG] == 2).all()
 
 
 def test_seasonal_needs_cropland_and_can_be_switched_off():

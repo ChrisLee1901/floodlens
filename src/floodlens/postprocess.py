@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from rasterio.features import sieve
 
-from floodlens.context import Context
+from floodlens.context import SEASON_MONTHS, Context
 from floodlens.types import CLASSES
 
 
@@ -25,7 +25,9 @@ def postprocess(
 ) -> np.ndarray:
     """`day` is the pass date, `valid` the pixels with imagery; the rest stays 255.
 
-    `seasonal_rule=False` gives the map that `dry_fp_raw` is measured on.
+    Order: threshold, slope, 0.5 ha sieve on all water, then the seasonal relabel (so a patch is
+    sized before it is split into seasonal and flood), then permanent water and nodata.
+    `seasonal_rule=False` gives the map that `dry_fp_raw` is measured on: after slope and sieve.
     """
     cfg = cfg or load_config()
     valid = valid & np.isfinite(prob).all(axis=0)
@@ -44,7 +46,8 @@ def postprocess(
     month_day = f"{day:%m-%d}"
     # the window wraps over New Year
     if seasonal_rule and (month_day >= cfg["seasonal_from"] or month_day <= cfg["seasonal_to"]):
-        out[flood & ctx.cropland & ctx.seasonal] = CLASSES["seasonal"]
+        often_dark = ctx.seasonal[SEASON_MONTHS.index(day.month)]
+        out[flood & ctx.cropland & often_dark] = CLASSES["seasonal"]
     out[ctx.permanent] = CLASSES["permanent"]
     out[~valid] = CLASSES["nodata"]
     return out
