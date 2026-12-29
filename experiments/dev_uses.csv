@@ -8,3 +8,4 @@ opened_at,commit,purpose
 2026-12-29T04:17:09Z,local,"Task 0.4 criterion 1: backscatter offset on 10 tiles, no label, no score"
 2026-12-29T04:20:09Z,local,"Task 0.4 criterion 1: backscatter offset on 10 tiles, no label, no score"
 2026-12-29T04:26:19Z,3f1d6a1234f65a00933dcbb98e4a9b3cf55e2ea0,"criterion 5 of Phase 0, ADJUST: gate for INT8 per_channel"
+2026-12-29T05:16:43Z,f6ac2e677d0ae55b955c505e3dbdc9bae3bfe079,"build the vn_dev tiles in the data notebook, no score computed"
