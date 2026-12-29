@@ -1,3 +1,4 @@
 opened_at,commit,purpose
 2026-12-29T01:06:00Z,local,"read grid, tags and label class counts of 3 tiles (EMSR754-1-0, 4-4, 11-6) while writing kaggle/src/data.py; no score computed (row added by hand, time approximate)"
 2026-12-29T01:19:52Z,local,"smoke test of the data notebook on 2 tiles (EMSR754-1-0, 1-1): built them, label class counts printed, no score computed"
+2026-12-29T01:47:23Z,44363f449949e2c0986e273f57b3eff51be505ef,"build the vn_dev tiles in the data notebook, no score computed"
