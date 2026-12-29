@@ -13,6 +13,7 @@ dependencies = ["numpy", "onnxruntime", "pystac-client", "rasterio"]
 train = [
     "matplotlib",
     "onnx",
+    "pyarrow",
     "segmentation-models-pytorch==0.6.0",
     "timm==1.0.32",
     "torch",

@@ -1,3 +1,4 @@
+import hashlib
 import json
 
 import evaluate
@@ -84,6 +85,46 @@ def test_summary_has_paired_intervals_against_the_baseline():
     json.dumps(s)
 
 
+def cm(tp, fp, fn):
+    c = np.zeros((4, 4), "int64")
+    c[2, 2], c[0, 2], c[2, 0] = tp, fp, fn
+    return c
+
+
+def test_model_gate_resamples_whole_events_not_tiles():
+    # one event has 30 tiles where the new model wins; four small events where it loses a little
+    old = {f"EMSR1-1-{k}": cm(50, 0, 50) for k in range(30)}
+    new = {f"EMSR1-1-{k}": cm(60, 0, 40) for k in range(30)}
+    for e in range(2, 6):
+        old[f"EMSR{e}-1-0"], new[f"EMSR{e}-1-0"] = cm(500, 0, 500), cm(480, 0, 520)
+    gate = evaluate.model_gate(new, old)
+    assert gate["events"] == 5 and gate["tiles"] == 34
+    assert gate["difference"]["value"] > 0
+    lo, hi = gate["difference"]["ci95"]
+    assert lo < 0 < hi and not gate["passed"]  # by tile the lower bound would be above 0
+    by_tile = evaluate.paired_bootstrap_ci(list(new.values()), list(old.values()))
+    assert by_tile is not None and by_tile[0] > 0
+
+    better = {t: cm(c[2, 2] + 10, 0, c[2, 0] - 10) for t, c in old.items()}
+    assert evaluate.model_gate(better, old)["passed"]
+    assert not evaluate.model_gate(old, old)["passed"]  # equal is not better
+    with pytest.raises(ValueError):
+        evaluate.model_gate(new, dict(list(old.items())[1:]))
+
+
+def test_the_old_model_is_the_released_probe_and_its_hash_is_checked(tmp_path, monkeypatch):
+    assert evaluate.OLD_FP32["sha256"].startswith("4218ec27")
+    assert evaluate.OLD_FP32["url"].endswith("/model-probe-v0/model-fp32.onnx")
+    good = tmp_path / "old.onnx"
+    good.write_bytes(b"model")
+    entry = {"url": good.as_uri(), "sha256": hashlib.sha256(b"model").hexdigest()}
+    monkeypatch.setattr(evaluate, "OLD_FP32", entry)
+    assert evaluate.old_model(tmp_path / "x").read_bytes() == b"model"
+    entry["sha256"] = "0" * 64
+    with pytest.raises(RuntimeError, match="SHA-256"):
+        evaluate.old_model(tmp_path / "y")
+
+
 @pytest.mark.parametrize(
     "val, dev, opened, passed",
     [
@@ -147,10 +188,18 @@ def test_main_refuses_a_baseline_that_is_not_the_one_from_the_sweep(tmp_path):
         evaluate.main(tmp_path / "out", tmp_path / "data", tmp_path / "train")
 
 
-@pytest.mark.parametrize("limit", [1.0, -1.0])
-def test_main_end_to_end(model, tmp_path, monkeypatch, limit):
+@pytest.mark.parametrize("limit, better", [(1.0, True), (-1.0, True), (1.0, False)])
+def test_main_end_to_end(model, tmp_path, monkeypatch, limit, better):
     monkeypatch.setattr(data, "DEV_LOG", tmp_path / "dev_uses.csv")
     monkeypatch.setattr(evaluate, "CALIBRATION", 2)
+    torch.manual_seed(1)
+    old = evaluate.export(train.build_model(None), tmp_path / "old.onnx")
+    monkeypatch.setattr(evaluate, "old_model", lambda folder: old)
+    real_gate = evaluate.model_gate
+    # two untrained models: the verdict is set here, the numbers are real
+    monkeypatch.setattr(
+        evaluate, "model_gate", lambda new, old: real_gate(new, old) | {"passed": better}
+    )
     vn_dev_limit = limit  # -1: every rung passes val and fails on vn_dev
     monkeypatch.setattr(evaluate, "passes", lambda loss, where: where == "val" or vn_dev_limit > 0)
     folder, trained = tmp_path / "data", tmp_path / "train"
@@ -171,6 +220,16 @@ def test_main_end_to_end(model, tmp_path, monkeypatch, limit):
     assert result == json.loads((out / "evaluation.json").read_text())
     assert result["commits"]["data"] == "data-commit"
     assert result["commits"]["train"] == "train-commit" and "evaluate" in result["commits"]
+    assert result["model_gate"]["passed"] is better and result["model_gate"]["tiles"] == 1
+    val_raw = json.loads((out / "val_per_tile.json").read_text())
+    assert set(val_raw) >= {"fp32", "old_fp32"} and (out / "model-fp32.onnx").exists()
+    assert json.loads((out / "progress.json").read_text())["finished"]
+    if not better:
+        assert not data.DEV_LOG.exists()  # vn_dev stays closed
+        assert result["vn_dev"] == {"tiles": 0, "scores": {}}
+        assert result["int8_ladder"]["passed"] is None
+        assert not (out / "model-int8.onnx").exists()
+        return
     assert result["vn_dev"]["tiles"] == 2
     tried = ["per_channel"] if limit > 0 else ["per_channel", "head_fp32"]
     names = {f"int8_{v}" for v in tried}
@@ -188,5 +247,6 @@ def test_main_end_to_end(model, tmp_path, monkeypatch, limit):
     assert (out / "model-int8.onnx").exists() == (limit > 0)
     assert (out / "model-int8-head_fp32.onnx").exists() and (out / "sample_input.bin").exists()
     log = data.DEV_LOG.read_text().splitlines()[1:]
-    assert len(log) == len(tried) and all(v in line for v, line in zip(tried, log, strict=True))
-    assert json.loads((out / "progress.json").read_text())["finished"]
+    assert "criterion 2" in log[0]
+    assert len(log) == 1 + len(tried)
+    assert all(v in line for v, line in zip(tried, log[1:], strict=True))

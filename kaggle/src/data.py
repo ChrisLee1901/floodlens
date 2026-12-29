@@ -1,7 +1,8 @@
 """Build the training tiles (CPU notebook) and the only way to open them.
 
-GEOID-Flood tiles for `train` and `val`; for `vn_dev` GEOID labels with the Planetary Computer
-pair that a live run would use. `vn_test` cannot be selected, downloaded, read or loaded here.
+Labels are GEOID-Flood's, pixels are Planetary Computer's, as in a live run (ADR 0010): GEOID's own
+two passes for `train` and `val`, the pair a live run would pick for `vn_dev`.
+`vn_test` cannot be selected, downloaded, read or loaded here.
 """
 
 import csv
@@ -11,30 +12,40 @@ import subprocess
 import time
 import urllib.request
 import zipfile
+from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
+from functools import cache
 from pathlib import Path
 
 import fetch_gfm
 import numpy as np
+import pyarrow.parquet as pq
 import rasterio
 from rasterio.errors import RasterioError
-from session import COMMIT, INPUT, ON_KAGGLE, Session, work_dir
+from session import COMMIT, INPUT, ON_KAGGLE, STOP, Session, find, session_age, work_dir
 
 from floodlens import sentinel
 from floodlens.baselines import darkened, smooth_vh_db
 from floodlens.metrics import confusion, flood_iou
 from floodlens.preprocess import dequantize, quantize
-from floodlens.types import CLASSES, Area
+from floodlens.types import CLASSES, Area, Scene
 
 ALLOWED = ("train", "val", "vn_dev")  # never add vn_test: it is locked until Task 3.2
 SPLITS = Path("data/splits.csv")
 DEV_LOG = INPUT.parent / "working/dev_uses.csv" if ON_KAGGLE else Path("experiments/dev_uses.csv")
 GEOID = Path("/tmp/geoid") if ON_KAGGLE else Path("runs/cache/geoid")
 REVISION = "5952ee373f64fdb2a8f45705d78e78d44a62afcd"  # GEOID-Flood v1.1
-GET_DATA = f"https://huggingface.co/datasets/links-ads/geoid-flood/resolve/{REVISION}/get_data.py"
+HUB = f"https://huggingface.co/datasets/links-ads/geoid-flood/resolve/{REVISION}"
+GET_DATA = f"{HUB}/get_data.py"
 GET_DATA_SHA256 = "bd42a1c844a6aedfb494dcbb12ebf196b8dcc134a105869965916ace4373f839"
+CATALOG = f"{HUB}/geoid-flood/tile_catalog.parquet"
+CATALOG_SHA256 = "8599287a1a8cffc73014938a72698acd360414e47fbc54cdaa953b4ce3ab0e6d"
+WORKERS = 8  # tiles read at once
+CHUNK = 64  # tiles between two looks at the clock
+WAITS = (60, 300, 300, 300)  # seconds before reading the tiles with network errors again
+LAST_READ = STOP - 30 * 60  # leaves time to write the output; the next session goes on
 SIZE = 1024
 IGNORE = CLASSES["nodata"]
 BANDS = ("pre_vv", "pre_vh", "post_vv", "post_vh", "label")
@@ -110,24 +121,31 @@ def load_split(split: str, folder: Path, purpose: str | None = None) -> dict[str
 # --- reading
 
 
-def download(tiles: list[str]) -> None:
+def fetch(url: str, sha256: str) -> bytes:
+    def get() -> bytes:
+        with urllib.request.urlopen(url, timeout=120) as r:
+            return r.read()
+
+    body = sentinel._retry(get)
+    if hashlib.sha256(body).hexdigest() != sha256:
+        raise RuntimeError(f"{url} differs from the pinned SHA-256")
+    return body
+
+
+def download(tiles: list[str], layers: tuple[str, ...] = ("s1rtc", "label", "validity")) -> None:
     """GEOID-Flood's own get_data.py: byte ranges of the wanted tiles, SHA-256 checked."""
     _check(tiles)
     GEOID.mkdir(parents=True, exist_ok=True)
     script = GEOID / "get_data.py"
-    with urllib.request.urlopen(GET_DATA, timeout=60) as r:
-        source = r.read()
-    if hashlib.sha256(source).hexdigest() != GET_DATA_SHA256:
-        raise RuntimeError("get_data.py differs from the pinned copy")
-    script.write_bytes(source)
+    script.write_bytes(fetch(GET_DATA, GET_DATA_SHA256))
     # an environment of its own: it needs a newer huggingface_hub than Kaggle's
     tools = ["huggingface_hub==1.33.0", "httpx", "tqdm"]
     cmd = ["uv", "run", "--no-project", *(a for t in tools for a in ("--with", t))]
     cmd += ["python", "-I", str(script), "--dest", str(GEOID), "--tree", "geoid-flood"]
     cmd += ["--revision", REVISION, "--workers", "16"]
-    cmd += ["--layer", "s1rtc", "label", "validity", "--tile", *tiles]
-    # anonymous Hugging Face access allows 3,000 requests per 5 minutes, about what one full
-    # selection needs; each attempt skips the files it already has
+    cmd += ["--layer", *layers, "--tile", *tiles]
+    # anonymous Hugging Face access allows 3,000 requests per 5 minutes; each attempt skips the
+    # files it already has
     for wait in (300, 300, 300, 300, None):
         if subprocess.run(cmd).returncode == 0:
             return
@@ -150,65 +168,104 @@ def _open(tile: str, layer: str) -> tuple[np.ndarray, dict]:
     return array, info
 
 
-def read_geoid(tile: str) -> np.ndarray:
-    """(5, H, W) in BANDS order; the label is 255 where either image is missing."""
-    _check([tile])
-    label, validity = _open(tile, "label")[0][0], _open(tile, "validity")[0][0]
-    images = np.concatenate([_open(tile, "s1rtc_pre")[0], _open(tile, "s1rtc_post")[0]])
-    codes = quantize(images)
-    label = np.where((validity == 1) & (codes > 0).all(axis=0), label, IGNORE).astype("uint8")
-    if (label == IGNORE).all():
+@cache
+def _catalog() -> dict[str, dict[str, list[str]]]:
+    """tile -> {"pre", "post"}: the GRD products GEOID made its two images from."""
+    path = GEOID / "tile_catalog.parquet"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(fetch(CATALOG, CATALOG_SHA256))
+    names = ["event_id", "tile_id", "bbox_id", "s1_pre_products", "s1_post_products"]
+    return {
+        f"{r['event_id']}-{r['tile_id']}-{r['bbox_id']}": {
+            "pre": r["s1_pre_products"],
+            "post": r["s1_post_products"],
+        }
+        for r in pq.read_table(path, columns=names).to_pylist()
+    }
+
+
+def _place(tile: str) -> tuple[np.ndarray, Area, tuple]:
+    """(label, area, cut): the label is 255 where GEOID did not map; image[cut] fits it."""
+    (label, info), (validity, _) = _open(tile, "label"), _open(tile, "validity")
+    label = np.where(validity[0] == 1, label[0], IGNORE).astype("uint8")
+    row = _rows()[tile]
+    west, south, east, north = (float(row[k]) for k in ("minx", "miny", "maxx", "maxy"))
+    area = Area(tile, tile, tile, (west, south, east, north), info["crs"].to_epsg())
+    # the area grid contains the tile and shares its 10 m lattice: cut the tile out
+    x, y = ~sentinel.grid(area)[0] @ (info["transform"].c, info["transform"].f)
+    col, line = round(x), round(y)
+    if abs(x - col) > 0.01 or abs(y - line) > 0.01 or col < 0 or line < 0:
+        raise BadTile("grid_mismatch")
+    return label, area, (..., slice(line, line + SIZE), slice(col, col + SIZE))
+
+
+def _day(product: str) -> date:
+    return datetime.strptime(product.split("_")[4][:8], "%Y%m%d").date()
+
+
+def _same_pass(area: Area, image: str, back: int = 0) -> tuple[Scene, list[Scene]]:
+    """The Planetary Computer pass of GEOID's image, and all passes from `back` days before."""
+    products = _catalog()[area.id][image]
+    if len({p.split("_")[6] for p in products}) > 1:  # absolute orbit
+        raise BadTile(f"{image}_mixes_passes")
+    # GRD product name -> id of the RTC item made from it: the tail differs
+    wanted = {p.rsplit("_", 2)[0] + "_rtc" for p in products}
+    days = [_day(p) for p in products]  # a pass can run over midnight
+    scenes = sentinel.find_scenes(area, min(days) - timedelta(days=back), max(days))
+    # a slice missing from the catalog is a gap: code 0, scored by no method (ADR 0008)
+    if found := next((s for s in scenes if wanted & set(s.items)), None):
+        return found, scenes
+    raise BadTile(f"{image}_not_in_catalog")
+
+
+def _read_pair(pre: Scene, post: Scene, area: Area, cut: tuple, label: np.ndarray) -> np.ndarray:
+    """(4, H, W) codes of both passes on the tile."""
+    pair = np.concatenate([quantize(sentinel.read_scene(s, area)[cut]) for s in (pre, post)])
+    if not ((label != IGNORE) & (pair > 0).all(axis=0)).any():
         raise BadTile("no labelled pixel with both images")
-    return np.concatenate([codes, label[None]])
+    return pair
+
+
+def _forget(tile: str) -> None:
+    """Drop the cached reads of a finished tile: thousands of them would fill Kaggle's disk."""
+    if ON_KAGGLE:
+        for path in sentinel.CACHE.glob(f"{tile}_*"):
+            path.unlink()
+
+
+def pc_tile(tile: str) -> np.ndarray:
+    """(5, H, W) in BANDS order: GEOID's own two passes, read from Planetary Computer."""
+    _check([tile], "train", "val")
+    label, area, cut = _place(tile)
+    pre, post = (_same_pass(area, image)[0] for image in ("pre", "post"))
+    pair = _read_pair(pre, post, area, cut, label)
+    _forget(tile)
+    label = np.where((pair > 0).all(axis=0), label, IGNORE).astype("uint8")
+    return np.concatenate([pair, label[None]])
 
 
 def dev_tile(tile: str) -> np.ndarray:
     """(10, H, W) in DEV_BANDS order: the live-run pair, read from Planetary Computer."""
     _check([tile], "vn_dev")
-    geoid = read_geoid(tile)
-    info = _open(tile, "s1rtc_post")[1]
-    label, validity = _open(tile, "label")[0][0], _open(tile, "validity")[0][0]
-    label = np.where(validity == 1, label, IGNORE).astype("uint8")
-
-    row = _rows()[tile]
-    west, south, east, north = (float(row[k]) for k in ("minx", "miny", "maxx", "maxy"))
-    area = Area(tile, tile, tile, (west, south, east, north), info["crs"].to_epsg())
-    # GRD product name -> id of the RTC item made from it: the tail differs
-    products = json.loads(info["tags"]["SOURCE_PRODUCTS"])
-    if len({p.split("_")[6] for p in products}) > 1:  # absolute orbit
-        raise BadTile("post_mixes_passes")
-    wanted = {p.rsplit("_", 2)[0] + "_rtc" for p in products}
-    day = datetime.strptime(products[0].split("_")[4][:8], "%Y%m%d").date()
-    scenes = sentinel.find_scenes(area, day - timedelta(days=60), day)
-    post = next((s for s in scenes if wanted & set(s.items)), None)
-    if post is None:
-        raise BadTile("post_not_in_catalog")
-    # a slice missing from the catalog is a gap: code 0, scored by no method (ADR 0008)
+    label, area, cut = _place(tile)
+    post, scenes = _same_pass(area, "post", back=60)
     reference = sentinel.pick_reference(post, scenes, area)
     if reference is None:
         raise BadTile("no_reference")
-
-    # the area grid contains the tile and shares its 10 m lattice: cut the tile out
-    transform = sentinel.grid(area)[0]
-    x, y = ~transform @ (info["transform"].c, info["transform"].f)
-    col, line = round(x), round(y)
-    if abs(x - col) > 0.01 or abs(y - line) > 0.01 or col < 0 or line < 0:
-        raise BadTile("grid_mismatch")
-    cut = (..., slice(line, line + SIZE), slice(col, col + SIZE))
-    pair = [quantize(sentinel.read_scene(s, area)[cut]) for s in (reference, post)]
+    pair = _read_pair(reference, post, area, cut, label)
+    geoid = [quantize(_open(tile, f"s1rtc_{image}")[0]) for image in ("pre", "post")]
     try:
         gfm = fetch_gfm.fetch(post, area)[0][cut]
     except fetch_gfm.NoGfmItem as e:
         print(f"{tile}: no GFM layer ({e})")
         gfm = np.full((SIZE, SIZE), IGNORE, "uint8")
-    if not (label != IGNORE)[(np.concatenate(pair) > 0).all(axis=0)].any():
-        raise BadTile("no labelled pixel with both images")
     DEV_PAIRS[tile] = (post.id, reference.id)
-    return np.concatenate([*pair, label[None], geoid[:4], gfm[None]])
+    _forget(tile)
+    return np.concatenate([pair, label[None], *geoid, gfm[None]])
 
 
 def read_all(
-    tiles: list[str], read: Callable[[str], np.ndarray], workers: int = 4
+    tiles: list[str], read: Callable[[str], np.ndarray], workers: int = WORKERS
 ) -> tuple[dict[str, np.ndarray], dict[str, str]]:
     """(good tiles in order, {broken tile: reason})."""
 
@@ -222,6 +279,39 @@ def read_all(
         got = dict(zip(tiles, pool.map(one, tiles), strict=True))
     good = {t: a for t, a in got.items() if isinstance(a, np.ndarray)}
     return good, {t: a for t, a in got.items() if isinstance(a, str)}
+
+
+def read_split(
+    wanted: list[str],
+    read: Callable[[str], np.ndarray],
+    session: Session,
+    good: dict[str, np.ndarray],
+    broken: dict[str, str],
+) -> dict[str, str]:
+    """Fill `good` and `broken` with the tiles that are in neither yet.
+
+    Returns the tiles left over, with the reason: a network error that outlasted every wait, or no
+    time. They are never counted as broken.
+    """
+    left = {t: "not read yet" for t in wanted if t not in good and t not in broken}
+    for wait in (0, *WAITS):
+        if not left or session.elapsed() + wait > LAST_READ:
+            break
+        if wait:
+            print(f"{len(left)} tiles with network errors, again in {wait} s: {left}", flush=True)
+            time.sleep(wait)
+        todo = list(left)
+        for i in range(0, len(todo), CHUNK):
+            if session.elapsed() > LAST_READ:
+                break
+            got, bad = read_all(todo[i : i + CHUNK], read)
+            network = {t: why for t, why in bad.items() if why.startswith("ReadFailed")}
+            good |= got
+            broken |= {t: why for t, why in bad.items() if t not in network}
+            left = {t: why for t, why in left.items() if t not in got and t not in broken}
+            left |= network
+            print(f"{len(good)} tiles read, {session.elapsed():.0f} s", flush=True)
+    return left
 
 
 # --- the official change_rule baseline
@@ -252,7 +342,8 @@ def best(table: list[dict[str, float]]) -> dict[str, float]:
 def baseline_toml(row: dict[str, float], n_tiles: int) -> str:
     return (
         "# Official change_rule baseline, thresholds in dB. Written by kaggle/src/data.py from a\n"
-        f"# sweep on {n_tiles} `val` tiles (pooled flood IoU {row['flood_iou']:.4f}); "
+        f"# sweep on {n_tiles} `val` tiles, Planetary Computer pixels\n"
+        f"# (pooled flood IoU {row['flood_iou']:.4f}); "
         "do not edit by hand.\n"
         f"[change_rule]\nvh_max = {row['vh_max']}\ndrop_min = {row['drop_min']}\n"
     )
@@ -266,52 +357,68 @@ def _csv(path: Path, rows: list[dict]) -> None:
 
 
 def main(
-    work: Path | None = None, n_train: int = 500, n_val: int = 100, n_dev: int | None = None
+    work: Path | None = None,
+    n_train: int = 500,
+    n_val: int = 100,
+    n_dev: int | None = None,
+    previous: Path | None = None,
 ) -> dict:
     work = work or work_dir("data")
     work.mkdir(parents=True, exist_ok=True)
-    session = Session(work, "data")
+    previous = previous or find("data")
+    before = json.loads((previous / "progress.json").read_text("utf-8")) if previous else {}
+    if before.get("finished", True):
+        previous = None  # nothing to go on from
+    number = before["session"] + 1 if previous else 1
+    session = Session(work, "data", elapsed0=session_age(), number=number)
     names = {"train": n_train, "val": n_val, "vn_dev": n_dev}
     names = {split: split_tiles(split, n) for split, n in names.items()}
     log_dev("build the vn_dev tiles in the data notebook, no score computed")
-    download([t for tiles in names.values() for t in tiles])
-    print(f"download finished after {session.elapsed():.0f} s")
+    download([*names["train"], *names["val"]], layers=("label", "validity"))
+    download(names["vn_dev"])
+    print(f"download finished after {session.elapsed():.0f} s", flush=True)
 
-    report: dict = {"commit": COMMIT, "geoid_revision": REVISION, "splits": {}}
-    report["splits_sha256"] = hashlib.sha256(SPLITS.read_bytes()).hexdigest()
+    report: dict = {"commit": COMMIT, "geoid_revision": REVISION, "pixels": "planetary computer"}
+    report |= {"splits_sha256": hashlib.sha256(SPLITS.read_bytes()).hexdigest(), "splits": {}}
+    old = json.loads((previous / "data_report.json").read_text("utf-8")) if previous else {}
+    DEV_PAIRS.update(old.get("vn_dev_pairs", {}))
+    left: dict[str, str] = {}
     for split, wanted in names.items():
-        good, broken = read_all(wanted, dev_tile if split == "vn_dev" else read_geoid)
-        if network := [t for t, why in broken.items() if why.startswith("ReadFailed")]:
-            time.sleep(60)
-            again, still = read_all(network, dev_tile, workers=1)
-            if lost := {t: why for t, why in still.items() if why.startswith("ReadFailed")}:
-                raise RuntimeError(f"network errors, run this notebook again: {lost}")
-            broken = {t: why for t, why in broken.items() if t not in network} | still
-            good = {t: (good | again)[t] for t in wanted if t in good or t in again}
+        good, broken = {}, {}
+        if previous and split in old["splits"]:
+            good = load_split(split, previous, purpose="go on building, no score computed")
+            broken = old["splits"][split]["broken"]
+        if not left:  # after a lasting failure only pass on what earlier sessions had
+            left = read_split(
+                wanted, dev_tile if split == "vn_dev" else pc_tile, session, good, broken
+            )
+        good = {t: good[t] for t in wanted if t in good}
         write_split(split, good, work)
         labels = [np.bincount(a[4].ravel(), minlength=256) for a in good.values()]
         pixels = np.sum(labels, axis=0) if labels else np.zeros(256, int)
         report["splits"][split] = {
             "wanted": len(wanted),
             "tiles": len(good),
+            "dropped": Counter(why.split(": ", 1)[1] for why in broken.values()),
             "broken": broken,
             "label_pixels": {k: int(pixels[v]) for k, v in CLASSES.items() if k != "seasonal"},
         }
-        print(f"{split}: {len(good)}/{len(wanted)} tiles, broken {broken}, "
-              f"{session.elapsed():.0f} s")  # fmt: skip
-        if split == "val":
+        print(f"{split}: {len(good)}/{len(wanted)} tiles, {session.elapsed():.0f} s, dropped "
+              f"{dict(report['splits'][split]['dropped'])}", flush=True)  # fmt: skip
+        if split == "val" and not left:
             table = sweep(good)
             _csv(work / "sweep.csv", table)
             (work / "baseline.toml").write_text(baseline_toml(best(table), len(good)), "utf-8")
             print("change_rule:", best(table))
         if split == "vn_dev":
             report["vn_dev_pairs"] = DEV_PAIRS
-            gfm = [t for t, a in good.items() if (a[9] != IGNORE).any()]
-            report["vn_dev_with_gfm"] = len(gfm)
+            report["vn_dev_with_gfm"] = sum(bool((a[9] != IGNORE).any()) for a in good.values())
     report["hours"] = round(session.elapsed() / 3600, 3)
     text = json.dumps(report, indent=1)
     (work / "data_report.json").write_text(text, "utf-8")
-    session.write(finished=True)
+    if left:
+        print(f"UNFINISHED, the next session goes on: {left}", flush=True)
+    session.write(finished=not left, left=left)
     return json.loads(text)
 
 

@@ -6,6 +6,7 @@ that exist only for the live areas.
 
 import hashlib
 import json
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -31,6 +32,13 @@ MAX_LOSS = 0.01  # flood IoU, criterion 5
 # rungs left after per_tensor failed on vn_dev, in the order of Task 0.5 (ADR 0009)
 INT8 = ("per_channel", "head_fp32")
 EARLIER = Path("experiments/int8-per-tensor/evaluation.json")
+# the probe trained on GEOID pixels, which a new model must beat before vn_dev is opened (ADR 0010).
+# Pinned here: configs/probe_model.toml will move on to the new model.
+OLD_FP32 = {
+    "url": "https://github.com/ChrisLee1901/floodlens/releases/download/"
+    "model-probe-v0/model-fp32.onnx",
+    "sha256": "4218ec276426340e0cf171aa514ea8d589c98ea5861f95d4195aca5710844e86",
+}
 
 
 def export(model: torch.nn.Module, path: Path) -> Path:
@@ -166,13 +174,48 @@ def summarise(per_tile: dict[str, dict]) -> dict:
     return out
 
 
-def val_iou(session: Any, tiles: dict[str, np.ndarray], flood_threshold: float) -> float:
-    total = np.zeros((4, 4), "int64")
-    for tile in tiles.values():
+def score_val(
+    session: Any, tiles: dict[str, np.ndarray], flood_threshold: float
+) -> dict[str, np.ndarray]:
+    """4x4 confusion of every val tile."""
+    out = {}
+    for name, tile in tiles.items():
         linear = dequantize(tile[:4])
         prob = predict(session, make_input(linear[:2], linear[2:]))
-        total += confusion(classify(prob, flood_threshold), tile[4])
-    return flood_iou(total) or 0.0
+        out[name] = confusion(classify(prob, flood_threshold), tile[4])
+    return out
+
+
+def pooled_iou(per_tile: dict[str, np.ndarray]) -> float:
+    return flood_iou(np.stack(list(per_tile.values())).sum(axis=0)) or 0.0
+
+
+def model_gate(new: dict[str, np.ndarray], old: dict[str, np.ndarray]) -> dict:
+    """New minus old flood IoU on the same val tiles, resampling whole events (ADR 0010)."""
+    if set(new) != set(old):
+        raise ValueError("the gate needs both models on the same tiles")
+    events = sorted({t.split("-")[0] for t in new})
+    a, b = (
+        [np.sum([c for t, c in m.items() if t.split("-")[0] == e], axis=0) for e in events]
+        for m in (new, old)
+    )
+    diff = difference(a, b)
+    return {
+        "new_flood_iou": pooled_iou(new),
+        "old_flood_iou": pooled_iou(old),
+        "difference": diff,
+        "resampled_by": "event",
+        "events": len(events),
+        "tiles": len(new),
+        "passed": bool(diff["ci95"]) and diff["ci95"][0] > 0,
+    }
+
+
+def old_model(folder: Path) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "old-fp32.onnx"
+    path.write_bytes(data.fetch(OLD_FP32["url"], OLD_FP32["sha256"]))
+    return path
 
 
 def _describe(path: Path) -> dict:
@@ -214,31 +257,44 @@ def main(
         raise RuntimeError(f"ONNX differs from PyTorch by {gap}")
 
     val = data.load_split("val", tiles_dir)
-    fp32_iou = val_iou(s, val, limit)
-    print(f"val flood IoU, FP32: {fp32_iou:.4f} ({session.elapsed():.0f} s)", flush=True)
+    on_val = {"fp32": score_val(s, val, limit)}
+    old = ort.InferenceSession(old_model(Path(tempfile.gettempdir()) / "floodlens-old"))
+    on_val["old_fp32"] = score_val(old, val, limit)
+    gate = model_gate(on_val["fp32"], on_val["old_fp32"])
+    fp32_iou = pooled_iou(on_val["fp32"])
+    print(f"model gate on val: {json.dumps(gate)} ({session.elapsed():.0f} s)", flush=True)
     paths = {v: quantise(fp32, work / f"model-int8-{v}.onnx", v, batches) for v in INT8}
     sessions = {v: ort.InferenceSession(p) for v, p in paths.items()}
-    val_ious = {v: val_iou(m, val, limit) for v, m in sessions.items()}
+    on_val |= {f"int8_{v}": score_val(m, val, limit) for v, m in sessions.items()}
+    val_ious = {v: pooled_iou(on_val[f"int8_{v}"]) for v in INT8}
     val_loss = {v: fp32_iou - iou for v, iou in val_ious.items()}
     print(f"INT8 loss on val: {val_loss} ({session.elapsed():.0f} s)", flush=True)
+    raw_val = {m: {t: c.tolist() for t, c in by.items()} for m, by in on_val.items()}
+    (work / "val_per_tile.json").write_text(json.dumps(raw_val), "utf-8")
 
     per_tile: dict[str, dict] = {}
     dev_loss: dict[str, dict] = {}
 
-    def gate(variant: str) -> float:
-        purpose = f"criterion 5 of Phase 0, ADJUST: gate for INT8 {variant}"
-        models = {f"int8_{variant}": sessions[variant]} | ({} if per_tile else {"fp32": s})
+    def score_dev(models: dict[str, Any], purpose: str) -> None:
         for name, tile in data.load_split("vn_dev", tiles_dir, purpose=purpose).items():
-            scores = score_tile(tile, models, thresholds, limit)
-            for pixels, by in scores.items():
+            for pixels, by in score_tile(tile, models, thresholds, limit).items():
                 per_tile.setdefault(name, {}).setdefault(pixels, {}).update(by)
+
+    def int8_gate(variant: str) -> float:
+        purpose = f"criterion 5 of Phase 0, model on PC pixels: gate for INT8 {variant}"
+        score_dev({f"int8_{variant}": sessions[variant]}, purpose)
         dev_loss[variant] = difference(
             [t["all"]["fp32"] for t in per_tile.values()],
             [t["all"][f"int8_{variant}"] for t in per_tile.values()],
         )
         return dev_loss[variant]["value"]
 
-    passed, _ = walk_ladder(val_loss, gate)
+    passed = None
+    if gate["passed"]:
+        score_dev({"fp32": s}, "criterion 2 of Phase 0, second look: model trained on PC pixels")
+        passed, _ = walk_ladder(val_loss, int8_gate)
+    else:
+        print("the new model does not beat the old one on val: vn_dev stays closed", flush=True)
     models = {"fp32": _describe(fp32)} | {f"int8_{v}": _describe(p) for v, p in paths.items()}
     if passed:
         paths[passed].replace(work / "model-int8.onnx")
@@ -259,6 +315,7 @@ def main(
         "onnx_vs_torch_max_logit_gap": gap,
         "change_rule": {"vh_max": thresholds[0], "drop_min": thresholds[1]},
         "val": {"tiles": len(val), "fp32_flood_iou": fp32_iou},
+        "model_gate": gate,
         "int8_ladder": {
             "passed": passed,
             "limit": MAX_LOSS,
@@ -266,6 +323,7 @@ def main(
             "vn_dev_loss": dev_loss,
             "earlier": {
                 "per_tensor": {
+                    "model": "model-probe-v0, trained on GEOID pixels",
                     **earlier["val"]["int8"]["per_tensor"],
                     "vn_dev_loss": earlier["int8_loss_vn_dev"],
                     "commit": earlier["commits"]["evaluate"],
