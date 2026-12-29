@@ -11,6 +11,12 @@ import data
 from floodlens.preprocess import dequantize, make_input
 
 
+@pytest.fixture(autouse=True)
+def no_real_runs(monkeypatch):
+    """Do not resume from Kaggle results downloaded to runs/ on this machine."""
+    monkeypatch.setattr(train, "find", lambda job: None)
+
+
 def fake_tile(seed, size=1024):
     """Flood is a dark square in the post image that was bright before; river dark in both."""
     rng = np.random.default_rng(seed)
