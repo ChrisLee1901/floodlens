@@ -45,6 +45,8 @@ Nguồn: `tile_catalog.parquet` của GEOID-Flood v1.1. Mã tile: `<event_id>-<t
 
 Test phải báo lỗi khi: `train` và `val` chung `event_id` hoặc có tile giao nhau; tile Việt Nam lọt vào `train`/`val`.
 
+**Ảnh của `train` và `val`:** điểm ảnh đọc từ Planetary Computer, đúng hai lượt bay ghi trong `s1_pre_products` và `s1_post_products`, nhãn GEOID (ADR 0010). Dò ngưỡng `change_rule` cũng trên ảnh này. Điểm thiếu ảnh ở một trong hai lượt có nhãn 255. Tile thiếu lượt hoặc ghép nhiều quỹ đạo thì bỏ và ghi số lượng, nên số tile thật ít hơn bảng trên. Không lấy điểm ảnh GEOID thay vào.
+
 **Cặp ảnh khi chấm (`vn_dev`, `vn_test`):** đọc từ Planetary Computer đúng như chạy thật: ảnh sau là lượt ghi trong `s1_post_products`, ảnh trước do `pick_reference` chọn; nhãn vẫn của GEOID. Lý do: 0/33 dòng `vn_test` có ảnh trước của GEOID cách 12-60 ngày cùng quỹ đạo (thực tế 114-366 ngày). Model và mọi baseline dùng cùng cặp ảnh. Cặp ảnh gốc của GEOID chỉ báo ở cột phụ. Ô không có ảnh trước hợp lệ thì loại và ghi số lượng. Độ phủ và tỉ lệ tối tính trên điểm hợp lệ của ảnh sau; lượt phủ dưới 0,9 lần lượt phủ tốt nhất bị bỏ (ADR 0003).
 
 **Tile là 1024 x 1024:** train cắt ngẫu nhiên 512, đánh giá đủ bốn phần tư.

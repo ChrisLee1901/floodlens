@@ -34,7 +34,7 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 
 **Files:** Modify `kaggle/src/data.py`; Create `kaggle/src/dry_tiles.py`; Test `kaggle/tests/test_data.py`
 
-- [ ] Notebook `data` (CPU) tải hết `train` và `val` theo `data/splits.csv`; từ chối chạy nếu danh sách có tile `vn_test`, hoặc nếu có tile `dry_train` giao về không gian với `vn_test`.
+- [ ] Notebook `data` (CPU) dựng hết `train` và `val` theo `data/splits.csv`: nhãn GEOID, điểm ảnh đọc từ Planetary Computer bằng `pc_tile` (ADR 0010), không dùng điểm ảnh GEOID. Tile thiếu lượt bay hoặc ghép nhiều quỹ đạo thì bỏ và ghi số lượng (Phase 0 ước tính bỏ khoảng 10-20%); lỗi mạng thì đọc lại hoặc chạy tiếp phiên sau, không bỏ. Khoảng 3.700 tile, mỗi tile 5 MB: ghi theo từng phần, không giữ hết trong RAM. Từ chối chạy nếu danh sách có tile `vn_test`, hoặc nếu có tile `dry_train` giao về không gian với `vn_test`.
 - [ ] Thêm tile `dry_train` đọc từ Planetary Computer bằng `floodlens.dry`, dùng `floodlens.preprocess`, không viết lại.
 - [ ] Test đổi uint8 rồi đổi lại: sai số tối đa 0,1 dB; NaN giữ nguyên là không dữ liệu.
 - [ ] Ghi `data_report.json`: số tile, tỉ lệ điểm ảnh mỗi lớp, số tile bị loại và lý do. Output dưới 20 GB.

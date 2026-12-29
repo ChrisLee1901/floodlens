@@ -80,6 +80,8 @@ Ngưỡng chốt ngày 2026-12-29, **không sửa sau khi thấy kết quả**.
 | 4 | Đọc và chạy 4 vùng trên runner | mục tiêu ≤ 20 phút, 5/5 | chậm hơn: chia job, cache, tối ưu (ADR 0004) | chỉ khi không chạy xong được dù đã nâng timeout và chia job |
 | 5 | INT8 mất điểm; tốc độ trình duyệt | ≤ 0,01; mục tiêu ≤ 3 giây/tile (chậm hơn thì tối ưu, không tính là trượt) | không đạt: INT8 theo kênh → INT8 trừ đầu ra decoder → encoder nhỏ hơn. Không dùng FP16 (khoảng 28,6 MB, vượt trần 25 MB) | không cách nào chạy |
 
+Tiêu chí 1 ra ADJUST. Thay cho "cộng hiệu chỉnh cố định": dựng lại `train` và `val` từ điểm ảnh Planetary Computer rồi train lại; quyết định sau khi thấy kết quả (ADR 0010). Tiêu chí 1 giữ nguyên là ADJUST, không đo lại được. Model mới phải hơn model cũ trên `val` (cận dưới bootstrap theo sự kiện > 0) thì mới mở `vn_dev`.
+
 - [ ] Một subagent `opus` tính lại bảng từ dữ liệu thô.
 - [ ] Ghi ADR 0001: bảng số, phần cứng, ngày, số tile, giờ GPU đã dùng.
 - [ ] GO hoặc ADJUST thành công (tiêu chí 2 sau ADJUST nằm trong 0 tới +0,03 cũng đi tiếp): tự sang Phase 1.
