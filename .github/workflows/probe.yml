@@ -1,0 +1,48 @@
+# Phase 0, criterion 4: read and infer the four areas on a standard runner, 5 times.
+# 20 minutes per run is a target, not a limit (docs/adr/0004): the timeout only stops a hang.
+name: probe
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Asset of the release model-probe-v0
+        type: choice
+        options: [fp32, int8]
+        default: fp32
+
+permissions:
+  contents: read
+
+jobs:
+  time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      max-parallel: 1 # one at a time, like the scheduled run
+      matrix:
+        repetition: [1, 2, 3, 4, 5]
+    env:
+      MODEL: ${{ inputs.model }}
+      TIMING: runs/probe/timing-${{ inputs.model }}-${{ matrix.repetition }}.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --no-dev --locked
+      - run: uv run --no-sync python scripts/probe_live.py --model "$MODEL" --out "$TIMING"
+      - name: Show the timings
+        if: always()
+        run: |
+          if [ -f "$TIMING" ]; then
+            { echo '```json'; cat "$TIMING"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: timing-${{ inputs.model }}-${{ matrix.repetition }}
+          path: ${{ env.TIMING }}
+          retention-days: 3
