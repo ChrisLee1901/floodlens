@@ -42,9 +42,9 @@ class FakeKaggle:
         return 0, "Kernel version 3 successfully pushed.  Please check progress at ..."
 
 
-def progress(job, finished, session=1, commit=COMMIT):
-    body = {"job": job, "finished": finished, "session": session, "commit": commit, "epoch": 7}
-    return {"progress.json": json.dumps(body)}
+def progress(job, finished, session=1, commit=COMMIT, at="2026-12-29T10:00:00Z", **extra):
+    body = {"job": job, "finished": finished, "session": session, "commit": commit, "at": at}
+    return {"progress.json": json.dumps(body | extra)}
 
 
 @pytest.fixture
@@ -52,6 +52,7 @@ def fake(monkeypatch, tmp_path):
     fake = FakeKaggle()
     monkeypatch.setattr(kaggle_run, "kaggle", fake)
     monkeypatch.setattr(kaggle_run, "pushed_commit", lambda: COMMIT)
+    monkeypatch.setattr(kaggle_run, "same_code", lambda name, a, b: a == b)
     monkeypatch.setattr(kaggle_run.time, "sleep", lambda s: None)
     book = json.dumps({"cells": [{"source": 'COMMIT = ""'}, {"source": "code"}]})
     monkeypatch.setattr(kaggle_run, "notebook", lambda name, commit: book)
@@ -131,7 +132,7 @@ def test_an_interrupted_script_follows_the_running_session(fake):
 
 
 def test_an_unfinished_run_is_continued_at_its_own_commit(fake):
-    done("floodlens-data", fake, progress("data", True))
+    done("floodlens-data", fake, progress("data", True, commit="b" * 40))
     done("floodlens-train-a", fake, progress("train", False, commit="b" * 40))
     fake.plan = [(["COMPLETE"], progress("train", True, session=2, commit="b" * 40))]
     kaggle_run.run("train")
@@ -162,3 +163,99 @@ def test_a_missing_login_stops_at_once(monkeypatch):
     monkeypatch.setattr(kaggle_run, "kaggle", lambda *a: (1, "Authentication required to call"))
     with pytest.raises(SystemExit, match="auth login"):
         kaggle_run.status("someone/floodlens-data")
+
+
+OLD, LATER = "b" * 40, "2026-12-30T10:00:00Z"
+
+
+def test_evaluate_takes_the_training_of_this_code_not_the_highest_session(fake):
+    done("floodlens-data", fake, progress("data", True))
+    done("floodlens-train-a", fake, progress("train", True))
+    done("floodlens-train-b", fake, progress("train", True, session=2, commit=OLD))
+    fake.plan = [(["COMPLETE"], progress("evaluate", True))]
+    kaggle_run.run("evaluate")
+    assert fake.pushed[0][0]["kernel_sources"][1] == "someone/floodlens-train-a"
+
+
+def test_inputs_from_other_code_need_an_explicit_commit(fake):
+    done("floodlens-data", fake, progress("data", True))
+    done("floodlens-train-a", fake, progress("train", True, commit=OLD))
+    with pytest.raises(SystemExit, match="--input-commit bbbbbbb"):
+        kaggle_run.run("evaluate")
+    assert not fake.pushed
+    fake.plan = [(["COMPLETE"], progress("evaluate", True))]
+    kaggle_run.run("evaluate", input_commit=OLD[:7])
+    assert fake.pushed[0][0]["kernel_sources"][1] == "someone/floodlens-train-a"
+
+
+def test_the_latest_unfinished_run_is_found_by_time_not_session_number(fake):
+    done("floodlens-data", fake, progress("data", True, commit=OLD))
+    done("floodlens-train-a", fake, progress("train", False, commit=OLD, at=LATER))
+    done("floodlens-train-b", fake, progress("train", True, session=2, commit="c" * 40))
+    fake.plan = [(["COMPLETE"], progress("train", True, session=2, commit=OLD, at=LATER + "1"))]
+    kaggle_run.run("train")
+    assert fake.pushed[0][0]["kernel_sources"][-1] == "someone/floodlens-train-a"
+
+
+def test_over_budget_stops_and_resumes_only_with_changed_code(fake, monkeypatch):
+    fake.plan = [(["COMPLETE"], progress("train", False, commit=OLD, error="projected 9 h"))]
+    fake_head = [OLD]
+    monkeypatch.setattr(kaggle_run, "pushed_commit", lambda: fake_head[0])
+    done("floodlens-data", fake, progress("data", True, commit=OLD))
+    for _ in range(2):  # the run itself, then a rerun without any change
+        with pytest.raises(SystemExit, match="projected 9 h"):
+            kaggle_run.run("train")
+    assert len(fake.pushed) == 1
+    fake_head[0] = COMMIT
+    done("floodlens-data", fake, progress("data", True))
+    fake.plan = [(["COMPLETE"], progress("train", True, session=2, at=LATER))]
+    kaggle_run.run("train")
+    meta, book, _ = fake.pushed[1]
+    assert meta["kernel_sources"][-1] == "someone/floodlens-train-a"
+    assert book["cells"][0]["source"] == f"COMMIT = {COMMIT!r}"
+
+
+def test_only_files_a_notebook_uses_make_its_run_old(tmp_path, monkeypatch):
+    monkeypatch.setattr(kaggle_run, "ROOT", tmp_path)
+
+    def commit(path):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(path + str(len(list(tmp_path.rglob("*")))))
+        kaggle_run.git("add", ".")
+        who = ("-c", "user.name=t", "-c", "user.email=t")
+        kaggle_run.git(*who, "commit", "-qm", path)
+        return kaggle_run.git("rev-parse", "HEAD").strip()
+
+    kaggle_run.git("init", "-q")
+    first = commit("kaggle/data.ipynb")
+    docs = commit("docs/x.md")
+    baseline = commit("configs/baseline.toml")
+    assert kaggle_run.same_code("data", first, docs)
+    assert kaggle_run.same_code("train", first, baseline)
+    assert not kaggle_run.same_code("evaluate", first, baseline)
+    trained = commit("kaggle/src/train.py")
+    assert kaggle_run.same_code("data", first, trained)
+    assert not kaggle_run.same_code("train", first, trained)
+    assert not kaggle_run.same_code("data", "f" * 40, first)  # unknown commit
+
+
+def test_the_listed_files_exist():
+    for paths in kaggle_run.USES.values():
+        for path in paths:
+            assert kaggle_run.Path(path).exists(), path
+
+
+def test_following_a_session_does_not_start_another_when_the_code_has_moved_on(fake):
+    fake.kernels["floodlens-train-a"] = {
+        "states": ["RUNNING", "COMPLETE"],
+        "files": progress("train", True, commit=OLD),
+    }
+    kaggle_run.run("train")
+    assert not fake.pushed
+
+
+def test_a_run_without_progress_is_not_repeated(fake):
+    fake.plan = [(["COMPLETE"], {})]
+    with pytest.raises(SystemExit, match="progress.json"):
+        kaggle_run.run("data")
+    assert len(fake.pushed) == 1

@@ -1,16 +1,19 @@
 """Run a notebook on Kaggle until it is finished: python scripts/kaggle_run.py data|train|evaluate
 
+A run counts as current while the files it uses (USES) are unchanged. To feed a notebook from an
+older run on purpose, add: --input-commit <sha of that run>
+
 Checks the quota, pushes kaggle/<name>.ipynb at the current public commit, waits, and downloads
 the small results to runs/kaggle/<name>/. Training that runs out of time goes on in a second
 notebook: train-a and train-b take turns, each mounting the other's output. All state is on
 Kaggle, so running this again follows the session in progress.
 """
 
+import argparse
 import json
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import time
 from pathlib import Path
@@ -21,6 +24,17 @@ MAX_SESSIONS = 4
 MIN_QUOTA = 3.5  # GPU hours left before a training session may start
 SLOTS = {"data": ["data"], "train": ["train-a", "train-b"], "evaluate": ["evaluate"]}
 INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"]}
+_ALWAYS = ["pyproject.toml", "data/splits.csv", "kaggle/src/session.py", "kaggle/src/data.py"]
+_ALWAYS += [f"src/floodlens/{m}.py" for m in ("types", "preprocess", "metrics", "baselines")]
+_ALWAYS += ["src/floodlens/sentinel.py", "scripts/fetch_gfm.py"]
+_TRAIN = [f"src/floodlens/{m}.py" for m in ("infer", "postprocess", "context")]
+_TRAIN += ["kaggle/src/train.py", "configs/postprocess.toml"]
+# the files whose change makes a notebook's finished run old; the notebooks contain the setup cell
+USES = {
+    "data": [*_ALWAYS, "kaggle/data.ipynb"],
+    "train": [*_ALWAYS, *_TRAIN, "kaggle/train.ipynb"],
+    "evaluate": [*_ALWAYS, *_TRAIN, "kaggle/evaluate.ipynb", "configs/baseline.toml"],
+}
 ACTIVE = ("QUEUED", "RUNNING", "NEW_SCRIPT", "CANCEL_REQUESTED")
 # everything but the tiles and the checkpoints, which stay on Kaggle
 WANTED = r"^[^/]*\.(json|csv|toml|png|onnx|bin)$"
@@ -55,6 +69,16 @@ def pushed_commit() -> str:
     if not git("branch", "-r", "--contains", commit).strip():
         raise SystemExit(f"{commit[:7]} is not on GitHub: git push first")
     return commit
+
+
+def same_code(name: str, a: str, b: str) -> bool:
+    """Do two commits hold the same files for this notebook? An unknown commit does not."""
+    cmd = ["git", "diff", "--quiet", a, b, "--", *USES[name]]
+    return a == b or subprocess.run(cmd, cwd=ROOT, capture_output=True).returncode == 0
+
+
+def newest(runs: dict[str, dict]) -> str | None:
+    return max(runs, key=lambda s: (runs[s]["at"], runs[s]["session"]), default=None)
 
 
 def notebook(name: str, commit: str) -> str:
@@ -100,16 +124,24 @@ def fetch(kernel: str, slot: str) -> dict | None:
     return json.loads(path.read_text("utf-8")) if path.exists() else None
 
 
-def finished_input(owner: str, name: str) -> str:
-    """The kernel with the newest finished output of an earlier notebook."""
-    found = {}
+def finished_input(owner: str, name: str, commit: str, input_commit: str | None) -> str:
+    """The kernel with an earlier notebook's finished run of this code, or of `input_commit`."""
+    found, others = {}, []
     for slot in SLOTS[name]:
         kernel = f"{owner}/floodlens-{slot}"
         if status(kernel) == "COMPLETE" and (p := fetch(kernel, slot)) and p["finished"]:
-            found[kernel] = p["session"]
-    if not found:
-        raise SystemExit(f"no finished '{name}' run yet: python scripts/kaggle_run.py {name}")
-    return max(found, key=lambda k: found[k])
+            if input_commit and p["commit"].startswith(input_commit):
+                return kernel
+            if same_code(name, p["commit"], commit):
+                found[kernel] = p
+            else:
+                others.append(p["commit"][:7])
+    if kernel := newest(found):
+        return kernel
+    hint = f"; to use an older one add --input-commit {' or '.join(others)}" if others else ""
+    raise SystemExit(
+        f"no finished '{name}' run of this code: python scripts/kaggle_run.py {name}{hint}"
+    )
 
 
 def check_quota() -> None:
@@ -148,7 +180,7 @@ def push(name: str, slot: str, owner: str, sources: list[str], commit: str) -> N
         raise SystemExit(f"push failed or lost an input: {out}")
 
 
-def run(name: str) -> None:
+def run(name: str, input_commit: str | None = None) -> None:
     owner = must("config", "view")
     owner = re.search(r"username: (\S+)", owner)[1]  # pyright: ignore[reportOptionalSubscript]
     kernels = {slot: f"{owner}/floodlens-{slot}" for slot in SLOTS[name]}
@@ -160,23 +192,24 @@ def run(name: str) -> None:
             done = {s: fetch(kernels[s], s) for s, x in states.items() if x == "COMPLETE"}
             ends = {s: p for s, p in done.items() if p}
             here = commit or pushed_commit()
-            # an unfinished run comes first; it goes on with the code it started with
-            of_run = {s: p for s, p in ends.items() if p["commit"] == here}
-            if not of_run:
-                newest = max(ends, key=lambda s: ends[s]["session"], default=None)
-                if newest and not ends[newest]["finished"]:
-                    of_run = {newest: ends[newest]}
-            latest = max(of_run, key=lambda s: of_run[s]["session"], default=None)
-            if latest and of_run[latest]["finished"]:
+            latest = newest({s: p for s, p in ends.items() if same_code(name, p["commit"], here)})
+            last = newest(ends)
+            if latest is None and last and not ends[last]["finished"]:
+                latest = last  # other code, but there is a checkpoint to go on from
+            if latest and ends[latest]["finished"]:
                 folder = ROOT / "runs" / "kaggle" / latest
                 if name == "data":
                     shutil.copy(folder / "baseline.toml", ROOT / "configs" / "baseline.toml")
                     print("configs/baseline.toml updated: commit and push it before `evaluate`")
                 print(f"finished: {folder}")
                 return
-            commit = of_run[latest]["commit"] if latest else here
+            error = ends[latest].get("error") if latest else None
+            if latest and error and same_code(name, ends[latest]["commit"], here):
+                raise SystemExit(f"{kernels[latest]} stopped: {error}")
+            # out of time: go on with the code it started with. Stopped by an error: with the fix
+            commit = ends[latest]["commit"] if latest and not error else here
             current = next(s for s in SLOTS[name] if s != latest or len(SLOTS[name]) == 1)
-            sources = [finished_input(owner, i) for i in INPUTS[name]]
+            sources = [finished_input(owner, i, commit, input_commit) for i in INPUTS[name]]
             if name == "train":
                 check_quota()
             push(name, current, owner, sources + ([kernels[latest]] if latest else []), commit)
@@ -192,11 +225,17 @@ def run(name: str) -> None:
             log = folder / "error.log"
             log.write_text(kaggle("kernels", "logs", kernels[current])[1], "utf-8")
             raise SystemExit(f"{kernels[current]} ended with {state}, log: {log}")
+        progress = fetch(kernels[current], current)
+        if progress is None:
+            raise SystemExit(f"{kernels[current]} left no progress.json, not running it again")
+        commit = progress["commit"]  # a followed session may have started from older code
         states[current], current = state, None
     raise SystemExit(f"{MAX_SESSIONS} sessions and still not finished; stopping")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in SLOTS:
-        raise SystemExit(__doc__)
-    run(sys.argv[1])
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("name", choices=SLOTS)
+    parser.add_argument("--input-commit", help="use the input run of this commit")
+    args = parser.parse_args()
+    run(args.name, args.input_commit)
