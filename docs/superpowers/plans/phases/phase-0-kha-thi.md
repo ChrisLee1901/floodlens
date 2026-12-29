@@ -64,9 +64,9 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 
 **Files:** Create `scripts/{probe_offset,probe_rice}.py`, `.github/workflows/probe.yml`
 
-- [ ] So Planetary Computer với GEOID `s1rtc` trên 20 tile lấy từ `vn_dev` và `vn_agree` (không lấy `vn_test`), cùng lượt bay: trung vị độ lệch dB mỗi kênh. **Tiêu chí 1.**
-- [ ] Đo `dry_fp_raw` và `dry_fp_final` cho model và `change_rule` trên `dry_eval`. **Tiêu chí 3.**
-- [ ] Merge `probe.yml` vào `main`, rồi đọc và suy luận đủ 4 vùng trên runner thật, 5 lần, ghi thời gian. **Tiêu chí 4.**
+- [x] So Planetary Computer với GEOID `s1rtc` trên 20 tile lấy từ `vn_dev` và `vn_agree` (không lấy `vn_test`), cùng lượt bay: trung vị độ lệch dB mỗi kênh. **Tiêu chí 1.**
+- [x] Đo `dry_fp_raw` và `dry_fp_final` cho model và `change_rule` trên `dry_eval`. **Tiêu chí 3.**
+- [x] Merge `probe.yml` vào `main`, rồi đọc và suy luận đủ 4 vùng trên runner thật, 5 lần, ghi thời gian. **Tiêu chí 4.**
 
 ### Task 0.5: Kết luận 🤖
 
