@@ -4,6 +4,8 @@
 **Phụ thuộc:** 5.1 cần Phase 1; 5.2 cần 4.2; 5.3 cần 2.4 (làm bằng v1), đổi sang v2 sau 2B.7; 5.4-5.5 cần Phase 3, 4. **Song song:** 5.1 ∥ Phase 2; 5.2 ∥ 5.3.
 **Xong khi:** trang Pages chạy, kiểm tra tiếp cận qua, tag `v0.1.0` đã phát hành.
 
+> **Giới hạn thời gian (ADR 0004):** quá mốc thì không đánh fail và không loại chỉ vì chậm. Nâng mức, ghi số đo thật, rồi tối ưu. Xem mục "Giới hạn thời gian" trong `00-shared.md`.
+
 ## Cách chạy phase này bằng Sonnet
 
 **Trước khi chạy:** Phase 3 và 4 đã merge (riêng Task 5.1 chỉ cần Phase 1). 👤 nên có 10 phút để chọn thiết kế bằng `/design`, hoặc trả lời "bỏ qua".
@@ -54,6 +56,7 @@ Cảm giác: bản đồ khoa học, yên tĩnh, chính xác. Tránh gradient t�
 - [ ] `build_replay.py` chạy bản chạy thật cho 4 vùng, mọi lượt từ 15/10 tới 30/11/2025, đăng dữ liệu vào Release `replay-2025`; `pages.yml` tải về khi build.
 - [ ] `base: "/floodlens/"`, điều hướng bằng hash. Bản đồ nền miễn phí, không cần khóa, kiểm điều khoản trước; nền không tải được thì lớp nước vẫn hiện.
 - [ ] Lượt `no_data` hiện chữ "không có dữ liệu", không hiện bản đồ trống. Hiện giờ Việt Nam kèm UTC.
+- [ ] Web và README luôn hiện `seasonal_km2` cạnh `flood_km2`, ghi rõ: lũ trên ruộng hay ngập trong 20/12-31/8 có thể hiện thành "nước theo mùa".
 - [ ] Nhãn "Phát lại 2025" luôn thấy, không để người xem tưởng là hiện tại.
 - [ ] Bảng số thay thế cho bản đồ, dùng được bằng bàn phím và trình đọc màn hình.
 

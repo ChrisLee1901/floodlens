@@ -1,0 +1,25 @@
+# Four live areas, about 40 x 40 km each. bbox = [west, south, east, north] in EPSG:4326.
+
+[hue]
+name_vi = "Đồng bằng Huế"
+name_en = "Hue plain"
+bbox = [107.37, 16.29, 107.77, 16.65]
+epsg = 32648
+
+[quang-nam]
+name_vi = "Hạ lưu Vu Gia - Thu Bồn"
+name_en = "Lower Vu Gia - Thu Bon"
+bbox = [108.05, 15.70, 108.42, 16.06]
+epsg = 32649
+
+[quang-ngai]
+name_vi = "Hạ lưu Trà Khúc"
+name_en = "Lower Tra Khuc"
+bbox = [108.60, 14.95, 108.97, 15.31]
+epsg = 32649
+
+[le-thuy]
+name_vi = "Lệ Thủy, sông Kiến Giang"
+name_en = "Le Thuy, Kien Giang river"
+bbox = [106.60, 17.04, 106.98, 17.40]
+epsg = 32648

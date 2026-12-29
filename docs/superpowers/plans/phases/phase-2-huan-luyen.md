@@ -4,6 +4,8 @@
 **Phụ thuộc:** 1.3. **Song song:** cả phase ∥ Phase 4 và Task 5.1.
 **Xong khi:** Release `model-unet-r18-v1` có ONNX, SHA-256 và model card; notebook Kaggle xem được công khai.
 
+> **Giới hạn thời gian (ADR 0004):** quá mốc thì không đánh fail và không loại chỉ vì chậm. Nâng mức, ghi số đo thật, rồi tối ưu. Xem mục "Giới hạn thời gian" trong `00-shared.md`.
+
 ## Cách chạy phase này bằng Sonnet
 
 **Trước khi chạy:** Task 1.1 và 1.3 đã merge vào `main`; còn quota GPU.
@@ -49,7 +51,7 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 
 ### Task 2.3: Các lượt so sánh 🤖
 
-Tối đa 12 giờ GPU cho cả Phase 2. Hết thì bỏ từ dưới lên. Mục đích: chọn baseline v1 trong ba bản; cải thiện model là việc của Phase 2B.
+Tối đa 12 giờ GPU cho cả Phase 2. Hết thì không bỏ: nâng mức, chạy tiếp ở quota sau và tìm cách rút ngắn (ADR 0004). Mục đích: chọn baseline v1 trong ba bản; cải thiện model là việc của Phase 2B.
 
 | Lượt | Đổi gì | Trả lời câu hỏi |
 |---|---|---|

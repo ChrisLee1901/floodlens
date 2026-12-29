@@ -1,0 +1,4 @@
+# TEMPORARY thresholds in dB. Task 0.3 sweeps vh_max and drop_min on `val` and rewrites this file.
+[change_rule]
+vh_max = -19
+drop_min = 3

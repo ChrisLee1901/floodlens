@@ -4,6 +4,8 @@
 **Phụ thuộc:** v0.1. **Song song:** ∥ Task 7.1.
 **Xong khi:** 5 lượt thật liên tiếp được xử lý tự động, có link lần chạy.
 
+> **Giới hạn thời gian (ADR 0004):** quá mốc thì không đánh fail và không loại chỉ vì chậm. Nâng mức, ghi số đo thật, rồi tối ưu. Xem mục "Giới hạn thời gian" trong `00-shared.md`.
+
 ## Cách chạy phase này bằng Sonnet
 
 **Trước khi chạy:** đã phát hành `v0.1.0`.

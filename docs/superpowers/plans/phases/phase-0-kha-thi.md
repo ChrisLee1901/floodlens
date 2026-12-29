@@ -4,6 +4,8 @@
 **Phụ thuộc:** không. **Thứ tự:** 0.1 → 0.2 → 0.3 → 0.4 → 0.5. Trong 0.2, phần đọc ảnh ∥ phần baseline.
 **Xong khi:** `docs/adr/0001-kha-thi.md` có số thật và kết luận GO, ADJUST hoặc NO-GO.
 
+> **Giới hạn thời gian (ADR 0004):** quá mốc thì không đánh fail và không loại chỉ vì chậm. Nâng mức, ghi số đo thật, rồi tối ưu. Xem mục "Giới hạn thời gian" trong `00-shared.md`.
+
 ## Cách chạy phase này bằng Sonnet
 
 **Trước khi chạy:** không cần gì thêm. `uvx kaggle quota` đang đăng nhập được; hết hạn thì 👤 gõ `uvx kaggle auth login`.
@@ -35,15 +37,15 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 
 **Files:** Create `scripts/make_splits.py`, `data/splits.csv`, `data/README.md`; Test `tests/test_splits.py`
 
-- [ ] Tải `tile_catalog.parquet` và `data_tiles_s256_st128.csv` (357 MB, không commit) từ GEOID-Flood, ghim revision `v1.1`, ghi SHA-256 vào `data/README.md`.
-- [ ] Viết test trước: `vn_test` 33 dòng thành 25 ô riêng, `vn_dev` 51, `vn_agree` 280 trước khi bỏ ô chồng; không `event_id` nào của Việt Nam nằm trong `train`/`val`; `train` và `val` không chung `event_id`, không có tile giao nhau; chạy lại ra file giống từng byte.
-- [ ] Viết `make_splits.py` theo bảng ở `00-shared.md`. Catalog thật khác số trong bảng thì dừng, tìm nguyên nhân, không sửa test cho khớp.
-- [ ] Commit và push để có dấu thời gian công khai **trước** khi train: tạo repo GitHub `floodlens` ở bước này, gồm `LICENSE` (MIT) và README hai dòng.
+- [x] Tải `tile_catalog.parquet` và `data_tiles_s256_st128.csv` (357 MB, không commit) từ GEOID-Flood, ghim revision `v1.1`, ghi SHA-256 vào `data/README.md`.
+- [x] Viết test trước: `vn_test` 33 dòng thành 25 ô riêng, `vn_dev` 51, `vn_agree` 280 trước khi bỏ ô chồng; không `event_id` nào của Việt Nam nằm trong `train`/`val`; `train` và `val` không chung `event_id`, không có tile giao nhau; chạy lại ra file giống từng byte.
+- [x] Viết `make_splits.py` theo bảng ở `00-shared.md`. Catalog thật khác số trong bảng thì dừng, tìm nguyên nhân, không sửa test cho khớp.
+- [x] Commit và push để có dấu thời gian công khai **trước** khi train: tạo repo GitHub `floodlens` ở bước này, gồm `LICENSE` (MIT) và README hai dòng.
 
 ### Task 0.2: Phần lõi tối thiểu 🤖
 
-- [ ] Làm trọn Task 1.1, 1.2, 1.3 trong `phase-1-nen-tang.md`, và phần `context.py`, `postprocess.py` của Task 1.4. Đánh dấu `[x]` ngay ở file đó. Ngưỡng `change_rule` tạm để -19/3 tới khi dò xong ở 0.3.
-- [ ] Create `scripts/fetch_gfm.py`: lấy lớp lũ GFM cùng lượt bay, đưa về lưới 10 m; đọc và ghi điều khoản sử dụng vào `data/README.md`. Create `src/floodlens/dry.py`: chọn lượt mùa khô, bỏ lượt GFM báo lũ, ghi `data/dry_passes.csv`.
+- [x] Làm trọn Task 1.1, 1.2, 1.3 trong `phase-1-nen-tang.md`, và phần `context.py`, `postprocess.py` của Task 1.4. Đánh dấu `[x]` ngay ở file đó. Ngưỡng `change_rule` tạm để -19/3 tới khi dò xong ở 0.3.
+- [x] Create `scripts/fetch_gfm.py`: lấy lớp lũ GFM cùng lượt bay, đưa về lưới 10 m; đọc và ghi điều khoản sử dụng vào `data/README.md`. Create `src/floodlens/dry.py`: chọn lượt mùa khô, bỏ lượt GFM báo lũ, ghi `data/dry_passes.csv`.
 - [ ] Merge phần này vào `main` qua PR: `workflow_dispatch` chỉ chạy được khi file workflow đã ở nhánh mặc định.
 
 ### Task 0.3: Model thử 🤖
@@ -75,8 +77,8 @@ Ngưỡng chốt ngày 2026-12-29, **không sửa sau khi thấy kết quả**.
 | 1 | Lệch trung vị Planetary Computer - GEOID | ≤ 0,7 dB | 0,7-2 dB: cộng hiệu chỉnh cố định, đo lại | > 2 dB |
 | 2 | Flood IoU model trừ `change_rule` trên `vn_dev` | ≥ +0,03 | dưới +0,03: train lại một lần với 1.500 tile + `dry_train` | sau ADJUST vẫn < 0 |
 | 3 | `dry_fp_raw` của model | ≤ 5% | 5-15%: thêm `dry_train` | > 15% sau ADJUST: chỉ tính lũ trong 1/9-19/12 (không dừng dự án) |
-| 4 | Đọc và chạy 4 vùng trên runner | ≤ 20 phút, 5/5 | 20-45 phút hoặc 4/5: chia job theo vùng | tệ hơn |
-| 5 | INT8 mất điểm; tốc độ trình duyệt | ≤ 0,01; ≤ 3 giây/tile | không đạt: INT8 theo kênh → INT8 trừ đầu ra decoder → encoder nhỏ hơn. Không dùng FP16 (khoảng 28,6 MB, vượt trần 25 MB) | không cách nào chạy |
+| 4 | Đọc và chạy 4 vùng trên runner | mục tiêu ≤ 20 phút, 5/5 | chậm hơn: chia job, cache, tối ưu (ADR 0004) | chỉ khi không chạy xong được dù đã nâng timeout và chia job |
+| 5 | INT8 mất điểm; tốc độ trình duyệt | ≤ 0,01; mục tiêu ≤ 3 giây/tile (chậm hơn thì tối ưu, không tính là trượt) | không đạt: INT8 theo kênh → INT8 trừ đầu ra decoder → encoder nhỏ hơn. Không dùng FP16 (khoảng 28,6 MB, vượt trần 25 MB) | không cách nào chạy |
 
 - [ ] Một subagent `opus` tính lại bảng từ dữ liệu thô.
 - [ ] Ghi ADR 0001: bảng số, phần cứng, ngày, số tile, giờ GPU đã dùng.

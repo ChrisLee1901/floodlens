@@ -10,6 +10,15 @@
 - Trang Pages dưới 300 MB (trần của GitHub là 1 GB).
 - Ghi nguồn ở README và web: "Contains modified Copernicus Sentinel data", "Copernicus EMS © European Union", "GEOID-Flood CC BY 4.0", "EC JRC/Google", "ESA WorldCover CC BY 4.0", nguồn bản đồ nền.
 
+## Giới hạn thời gian (ADR 0004, người dùng chốt 2026-12-29)
+
+Áp dụng cho mọi mốc thời gian trong plan (runner, trình duyệt, giờ GPU, timeout job và mạng):
+
+- Quá mốc thì **không** đánh fail, không NO-GO, không loại ý hay model chỉ vì chậm. Nâng timeout hoặc mức cho chạy xong, rồi tìm cách tối ưu (cache, chia job, chạy song song, đọc ít dữ liệu hơn).
+- Mốc cũ giữ làm **mục tiêu**. Luôn công bố số đo thật và ghi rõ đạt hay chưa đạt mục tiêu.
+- Không nâng được giới hạn cứng của nền tảng: Kaggle 30 giờ GPU mỗi tuần và 12 giờ mỗi phiên (hết thì chạy tiếp phiên sau hoặc tuần sau), GitHub Actions 6 giờ mỗi job (chia job).
+- Luật 0 USD và ngưỡng chất lượng (IoU, `dry_fp`, độ mất điểm INT8) không đổi theo mục này.
+
 ## Tự làm và khi nào hỏi
 
 Người dùng cho phép (2026-12-29), chỉ cho repo này: tạo repo GitHub public `floodlens`, commit, push, PR, merge `main`, bật Pages và bảo vệ nhánh, gắn tag, phát hành, đăng ảnh GHCR, chạy Kaggle. Không hỏi lại.
@@ -32,17 +41,19 @@ Nguồn: `tile_catalog.parquet` của GEOID-Flood v1.1. Mã tile: `<event_id>-<t
 | `vn_dev` | `EMSR754` | 51 |
 | `dropped` | sự kiện VN còn lại (`EMSR399`, `EMSR450`, `EMSR844`), và activation khác có tile cách Việt Nam dưới 200 km trong vòng 30 ngày của EMSR754 hoặc EMSR848 | ≥ 19 |
 | `val` | Gộp các activation có tile giao nhau thành nhóm; xếp nhóm theo SHA-256 của `event_id` nhỏ nhất; lấy lần lượt tới khi ≥ 12% số activation. Tối đa 60 tile mỗi activation | khoảng 600-800, số thật ghi ở Task 0.1 |
-| `train` | phần còn lại (5.458 ứng viên với trần 60 tile mỗi activation, trước khi trừ `dropped`). Trong mỗi activation: xếp theo `positive_proportion` trung bình giảm dần (`data_tiles_s256_st128.csv`, chỉ dòng `s1rtc` ảnh sau; bằng nhau thì theo mã tile), rồi lấy xen kẽ cao nhất, thấp nhất, cao nhì, thấp nhì... để có cả tile gần như khô. Sau đó lấy xoay vòng mỗi activation một tile, activation xếp theo SHA-256 của `event_id`, tới khi đủ | 3.000 |
+| `train` | phần còn lại (5.458 ứng viên với trần 60 tile mỗi activation, trước khi trừ `dropped`). Chỉ lấy tile có `valid_proportion` trung bình trên 16 chip không chồng nhau (`s1rtc` ảnh sau) ≥ 0,10; tile còn lại ghi `dropped`, lý do `low_valid_label` (ADR 0002). Trong mỗi activation: xếp theo `positive_proportion` trung bình (tổng nước, gồm cả nước thường xuyên và lũ) giảm dần (`data_tiles_s256_st128.csv`, chỉ dòng `s1rtc` ảnh sau; bằng nhau thì theo mã tile), rồi lấy xen kẽ cao nhất, thấp nhất, cao nhì, thấp nhì... để có cả tile gần như khô. Sau đó lấy xoay vòng mỗi activation một tile, activation xếp theo SHA-256 của `event_id`, tới khi đủ | 3.000 |
 
 Test phải báo lỗi khi: `train` và `val` chung `event_id` hoặc có tile giao nhau; tile Việt Nam lọt vào `train`/`val`.
 
-**Cặp ảnh khi chấm (`vn_dev`, `vn_test`):** đọc từ Planetary Computer đúng như chạy thật: ảnh sau là lượt ghi trong `s1_post_products`, ảnh trước do `pick_reference` chọn; nhãn vẫn của GEOID. Lý do: 0/33 dòng `vn_test` có ảnh trước của GEOID cách 12-60 ngày cùng quỹ đạo (thực tế 114-366 ngày). Model và mọi baseline dùng cùng cặp ảnh. Cặp ảnh gốc của GEOID chỉ báo ở cột phụ. Ô không có ảnh trước hợp lệ thì loại và ghi số lượng.
+**Cặp ảnh khi chấm (`vn_dev`, `vn_test`):** đọc từ Planetary Computer đúng như chạy thật: ảnh sau là lượt ghi trong `s1_post_products`, ảnh trước do `pick_reference` chọn; nhãn vẫn của GEOID. Lý do: 0/33 dòng `vn_test` có ảnh trước của GEOID cách 12-60 ngày cùng quỹ đạo (thực tế 114-366 ngày). Model và mọi baseline dùng cùng cặp ảnh. Cặp ảnh gốc của GEOID chỉ báo ở cột phụ. Ô không có ảnh trước hợp lệ thì loại và ghi số lượng. Độ phủ và tỉ lệ tối tính trên điểm hợp lệ của ảnh sau; lượt phủ dưới 0,9 lần lượt phủ tốt nhất bị bỏ (ADR 0003).
 
 **Tile là 1024 x 1024:** train cắt ngẫu nhiên 512, đánh giá đủ bốn phần tư.
 
 `dry_train`: 8 lượt tháng 1, 2, 6 năm 2025 ở `quang-nam` (3), `quang-ngai` (3), `le-thuy` (2). **Không lấy `hue`:** 15/25 ô `vn_test` nằm trong vùng đó. Bỏ mọi tile giao về không gian với `vn_test`, bất kể ngày chụp; test chặn việc này. `dry_train` có chồng vị trí với `vn_agree` (khác ngày, không có nhãn lũ): chấp nhận, và ghi cạnh số `vn_agree`. Với `dry_train`, nhãn là nước thường xuyên theo JRC, còn lại là nền. `dry_eval`: 8 lượt tổng cộng, 2 lượt mỗi vùng, cùng tháng năm 2026. Trước khi dùng phải bỏ lượt mà GFM báo lũ. Ngày các lượt ghi vào `data/dry_passes.csv` **trước** khi chạy bất kỳ dự đoán nào.
 
 **Tỉ lệ báo nhầm `dry_fp`** = điểm ảnh đất trồng bị đoán lớp 2 ÷ điểm ảnh đất trồng hợp lệ, bỏ nước thường xuyên, gộp toàn bộ `dry_eval`. `dry_fp_raw` đo trước luật "nước theo mùa"; `dry_fp_final` đo sau. `dry_eval` dùng cho cổng chặn ở Phase 2B nên không còn là tập hoàn toàn mới: ghi rõ khi công bố. Chọn model và cổng duyệt dùng `raw`; quyết định bản chạy thật dùng `final`. Luôn báo cả hai.
+
+`dry_fp_raw` đo sau luật dốc và lọc cụm 0,5 ha, trước luật "nước theo mùa"; luật theo mùa chạy sau lọc cụm. GFM vừa lọc ngày vừa là baseline nên `dry_fp` (nhất là của GFM) nhiều khả năng lạc quan: ghi cạnh số (ADR 0005). Nhãn `dry_train`: điểm GFM báo lũ là 255 (bỏ qua), không phải nền. Web và README luôn hiện `seasonal_km2` cạnh `flood_km2` và ghi rõ: lũ trên ruộng hay ngập trong 20/12-31/8 có thể hiện thành "nước theo mùa".
 
 ## Bốn vùng chạy thật (`configs/areas.toml`)
 
@@ -92,10 +103,11 @@ Mã lý do: `no_reference`, `low_coverage`, `read_failed`, `drift_vv`, `drift_vh
 | Hàm | File |
 |---|---|
 | `to_db(linear) -> ndarray`, `normalize(db) -> ndarray`, `make_input(pre, post, aux=None) -> ndarray (4+K,H,W)` | `preprocess.py` |
-| `find_scenes(area, start, end) -> list[Scene]`, `pick_reference(scene, candidates) -> Scene \| None`, `read_scene(scene, area) -> ndarray (2,H,W)` tuyến tính, NaN ngoài vùng ảnh | `sentinel.py` |
+| `find_scenes(area, start, end) -> list[Scene]`, `pick_reference(scene, candidates, area=None) -> Scene \| None` (`area` cho tile không có trong `areas.toml`), `read_scene(scene, area) -> ndarray (2,H,W)` tuyến tính, NaN ngoài vùng ảnh | `sentinel.py` |
 | `otsu(post) -> mask`, `change_rule(pre, post, vh_max, drop_min) -> mask` | `baselines.py` |
 | `predict(session, x) -> ndarray (3,H,W)` xác suất, cửa sổ 512 chồng 64, trộn mép | `infer.py` |
-| `postprocess(prob, ctx) -> ndarray uint8` | `postprocess.py` |
+| `context.load(area, year=None) -> Context` (year của lượt bay; mặc định năm hiện tại): chỉ tải file dựng sẵn theo `configs/prebuilt.toml`, kiểm SHA-256, thiếu thì `MissingAux`. `seasonal` là `(9, H, W)` theo tháng 12, 1-8; dựng bằng `scripts/build_aux.py` (ADR 0006) | `context.py` |
+| `postprocess(prob, ctx, day, valid, cfg=None, seasonal_rule=True) -> ndarray uint8` (`day` ngày chụp; ngoài `valid` là 255) | `postprocess.py` |
 | `confusion(pred, label, ignore=255)`, `flood_iou(c)`, `bootstrap_ci(per_tile, n=2000, seed=0)` | `metrics.py` |
 | `run_pass(area, scene, model) -> PassResult` | `pipeline.py` |
 
