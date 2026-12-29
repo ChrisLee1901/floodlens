@@ -291,7 +291,9 @@ def main(
 
     passed = None
     if gate["passed"]:
-        score_dev({"fp32": s}, "criterion 2 of Phase 0, second look: model trained on PC pixels")
+        score_dev(
+            {"fp32": s}, "criterion 2 of Phase 0, third look (ADR 0011): 1,500 tiles and dry_train"
+        )
         passed, _ = walk_ladder(val_loss, int8_gate)
     else:
         print("the new model does not beat the old one on val: vn_dev stays closed", flush=True)

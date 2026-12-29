@@ -237,6 +237,8 @@ def test_only_files_a_notebook_uses_make_its_run_old(tmp_path, monkeypatch):
     assert kaggle_run.same_code("data", first, trained)
     assert not kaggle_run.same_code("train", first, trained)
     assert not kaggle_run.same_code("data", "f" * 40, first)  # unknown commit
+    locked = commit("data/dry_passes.csv")
+    assert not kaggle_run.same_code("data", trained, locked)
 
 
 def test_the_listed_files_exist():

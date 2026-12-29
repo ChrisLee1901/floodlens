@@ -88,13 +88,19 @@ def _slope(dem: np.ndarray) -> np.ndarray:
     return np.ceil(np.degrees(np.arctan(np.hypot(dx, dy)))).astype("uint8")
 
 
+def permanent_water(area: Area) -> np.ndarray:
+    """JRC permanent water; raises MissingAux rather than say "no water"."""
+    occurrence = _layer(area, "jrc-gsw", "occurrence", Resampling.nearest, src_nodata=255)
+    return occurrence > PERMANENT_OCCURRENCE
+
+
 def _static(area: Area) -> dict[str, np.ndarray]:
     key = hashlib.sha256(json.dumps([area.bbox, area.epsg, RULE]).encode()).hexdigest()[:12]
     path = sentinel.CACHE / f"context-{area.id}-static-{key}.npz"
     if path.exists():
         with np.load(path) as f:
             return dict(f)
-    occurrence = _layer(area, "jrc-gsw", "occurrence", Resampling.nearest, src_nodata=255)
+    permanent = permanent_water(area)
     worldcover = _layer(
         area,
         "esa-worldcover",
@@ -104,7 +110,7 @@ def _static(area: Area) -> dict[str, np.ndarray]:
         keep=lambda item_id: "2021" in item_id,
     )
     layers = {
-        "permanent": occurrence > PERMANENT_OCCURRENCE,
+        "permanent": permanent,
         "cropland": worldcover == CROPLAND,
         "slope": _slope(_layer(area, "cop-dem-glo-30", "data", Resampling.bilinear)),
     }

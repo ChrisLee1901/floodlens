@@ -87,12 +87,14 @@ def test_loss_ignores_255_and_survives_a_batch_without_labels():
 
 @pytest.fixture
 def folder(tmp_path):
-    """The output of the data notebook, with 2 train tiles and 1 val tile."""
+    """The output of the data notebook: 2 train tiles, 1 dry_train tile and 1 val tile."""
     out = tmp_path / "data"
     out.mkdir()
     for split, n in (("train", 2), ("val", 1)):
         names = data.split_tiles(split, n)
         data.write_split(split, {t: fake_tile(k) for k, t in enumerate(names)}, out)
+    name = next(iter(data._dry_passes().values())).names[0]
+    data.write_split("dry_train", {name: fake_tile(2)}, out)
     Session(out, "data", elapsed0=0).write(finished=True)
     return out
 
@@ -127,7 +129,8 @@ def test_train_then_resume_gives_the_same_model_as_one_run(folder, tmp_path):
     for name in ("curves.png", "samples.png", "env.json", "checkpoint.pt"):
         assert (tmp_path / "s2" / name).stat().st_size > 0
     env = json.loads((tmp_path / "s2/env.json").read_text())
-    assert env["packages"]["timm"] == "1.0.32" and env["train_tiles"] == 2
+    assert env["packages"]["timm"] == "1.0.32" and env["train_tiles"] == 3
+    assert env["dry_train_tiles"] == 1
 
 
 def test_loss_falls_in_20_steps():

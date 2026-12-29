@@ -1,5 +1,6 @@
 import csv
 import hashlib
+import inspect
 import io
 import json
 from datetime import UTC, datetime
@@ -12,7 +13,7 @@ import rasterio
 from rasterio.transform import from_origin
 
 import data
-from floodlens import sentinel
+from floodlens import context, dry, sentinel
 from floodlens.baselines import load_thresholds
 from floodlens.types import Scene
 
@@ -295,6 +296,100 @@ def test_only_a_missing_gfm_item_may_be_skipped(monkeypatch):
         data.dev_tile(tile)
 
 
+# --- dry_train
+
+
+def test_dry_train_is_every_window_of_the_eight_locked_passes():
+    passes = data._dry_passes()
+    assert len(passes) == 8 and {p.area.id for p in passes.values()} == set(dry.TRAIN)
+    assert sum(len(p.names) for p in passes.values()) == 8 * 16
+    assert len({n for p in passes.values() for n in p.names}) == 8 * 16
+
+
+def test_a_window_touching_vn_test_cannot_be_written_or_loaded(monkeypatch, tmp_path):
+    allowed = [p for p in data._dry_passes().values() if p.area.id == "le-thuy"][0]
+    name = allowed.names[0]
+    tile = codes(np.zeros((8, 8), "uint8"))
+    data.write_split("dry_train", {name: tile}, tmp_path)
+    assert list(data.load_split("dry_train", tmp_path)) == [name]
+    # as if a vn_test tile lay on that area
+    monkeypatch.setattr(dry, "vn_test_bounds", lambda path: [allowed.area.bbox])
+    assert not [n for p in data._dry_passes().values() if p.area.id == "le-thuy" for n in p.names]
+    with pytest.raises(PermissionError):
+        data.write_split("dry_train", {name: tile}, tmp_path)
+    with pytest.raises(PermissionError):
+        data.load_split("dry_train", tmp_path)
+
+
+def test_dry_train_takes_no_other_tile(tmp_path):
+    for split in ("train", "vn_dev", "vn_test"):
+        with pytest.raises(PermissionError):
+            data.write_split(
+                "dry_train", {ROWS[split][0]["tile"]: codes(np.zeros((8, 8)))}, tmp_path
+            )
+
+
+@pytest.fixture
+def dry_world(monkeypatch):
+    """A le-thuy pass whose layers are made up: returns its id and what the fakes answer."""
+    pass_id, p = next((k, p) for k, p in data._dry_passes().items() if p.area.id == "le-thuy")
+    shape = sentinel.grid(p.area)[1]
+    before = scene("le-thuy", "20250101")
+    image = np.full((2, *shape), 0.005, "float32")
+    image[:, :, :3] = np.nan
+    gfm = np.zeros(shape, "uint8")
+    gfm[0, 5] = 1
+    permanent = np.zeros(shape, bool)
+    permanent[0, 6] = True
+    world = {"gfm": (gfm, np.ones(shape, bool)), "reference": before}
+
+    def read_scene(s, area):
+        return np.full((2, *shape), 0.05, "float32") if s is before else image
+
+    def fetch(s, area):
+        if isinstance(world["gfm"], Exception):
+            raise world["gfm"]
+        return world["gfm"]
+
+    monkeypatch.setattr(sentinel, "find_scenes", lambda *a: [before, p.scene])
+    monkeypatch.setattr(sentinel, "pick_reference", lambda *a: world["reference"])
+    monkeypatch.setattr(sentinel, "read_scene", read_scene)
+    monkeypatch.setattr(data.fetch_gfm, "fetch", fetch)
+    monkeypatch.setattr(context, "permanent_water", lambda area: permanent)
+    return pass_id, world
+
+
+def test_dry_tiles_pair_the_locked_pass_with_its_reference_and_ignore_gfm_flood(dry_world):
+    pass_id, _ = dry_world
+    out = data.dry_pass(pass_id)
+    assert out.shape == (16, 5, *SHAPE) and out.dtype == np.uint8
+    first = out[0]  # window (0, 0)
+    assert data.dequantize(first[:4])[:, 9, 9] == pytest.approx(
+        [0.05, 0.05, 0.005, 0.005], rel=0.03
+    )
+    assert first[4, 0, :8].tolist() == [255, 255, 255, 0, 0, 255, 1, 0]
+    assert data.DRY_PAIRS[pass_id] == scene("le-thuy", "20250101").id
+
+
+def test_a_missing_or_partial_gfm_layer_is_a_read_to_repeat_not_dry_land(dry_world):
+    pass_id, world = dry_world
+    flood, footprint = world["gfm"]
+    half = footprint.copy()
+    half[: len(half) // 2] = False
+    for answer in (data.fetch_gfm.NoGfmItem("read_failed: no GFM item"), (flood, half)):
+        world["gfm"] = answer
+        good, broken = data.read_all([pass_id], data.dry_pass)
+        # read_split only repeats reasons that start like this, anything else is dropped
+        assert not good and broken[pass_id].startswith("ReadFailed")
+
+
+def test_a_dry_pass_without_reference_is_dropped_with_a_reason(dry_world):
+    pass_id, world = dry_world
+    world["reference"] = None
+    good, broken = data.read_all([pass_id], data.dry_pass)
+    assert not good and "no_reference" in broken[pass_id]
+
+
 # --- change_rule sweep
 
 
@@ -324,6 +419,7 @@ def offline(monkeypatch):
 
     def reader(array):
         def read(tile):
+            order.append("read")
             calls.append(tile)
             if fail.get(tile):
                 raise fail[tile].pop()
@@ -331,12 +427,26 @@ def offline(monkeypatch):
 
         return read
 
-    asked = []
+    asked, order = [], []
+    monkeypatch.setattr(data, "_catalog", lambda: order.append("catalog") or CATALOG)
+    passes = data._dry_passes()
+
+    def dry_pass(pass_id):
+        out = np.stack([five] * len(passes[pass_id].names))
+        if pass_id == next(iter(passes)):
+            out[0, 4] = 255
+        return reader(out)(pass_id)
+
+    monkeypatch.setattr(data, "dry_pass", dry_pass)
     monkeypatch.setattr(data, "download", lambda tiles, layers=(): asked.append((tiles, layers)))
     monkeypatch.setattr(data, "pc_tile", reader(five))
     monkeypatch.setattr(data, "dev_tile", reader(np.concatenate([five, five])))
     monkeypatch.setattr(data.time, "sleep", waits.append)
-    return type("Offline", (), {"fail": fail, "calls": calls, "waits": waits, "asked": asked})
+    return type(
+        "Offline",
+        (),
+        {"fail": fail, "calls": calls, "waits": waits, "asked": asked, "order": order},
+    )
 
 
 SIZES: Any = {"n_train": 3, "n_val": 1, "n_dev": 2}
@@ -357,6 +467,29 @@ def test_main_builds_everything_offline(tmp_path, offline):
     # train and val need no GEOID image, only labels
     assert offline.asked[0] == ([*train, *data.split_tiles("val", 1)], ("label", "validity"))
     assert offline.asked[1] == (dev, ())  # the default: every layer
+    assert offline.order[0] == "catalog"  # filled before the threads that share it
+    entry = report["splits"]["dry_train"]
+    assert (entry["passes"], entry["wanted"], entry["tiles"]) == (8, 128, 127)
+    assert entry["dropped"] == {"no labelled pixel with both images": 1}
+    assert entry["label_pixels"]["flood"] == 127 * 64 * 32
+    assert len(data.load_split("dry_train", tmp_path / "out")) == 127
+
+
+def test_a_dry_pass_that_keeps_failing_leaves_the_build_unfinished(tmp_path, offline):
+    first = next(iter(data._dry_passes()))
+    offline.fail[first] = [timeout() for _ in range(20)]
+    report = data.main(tmp_path / "s1", **SIZES)
+    p = json.loads((tmp_path / "s1/progress.json").read_text())
+    assert not p["finished"] and list(p["left"]) == [first]
+    assert report["splits"]["dry_train"]["broken"] == {}
+    offline.fail.clear()
+    report = data.main(tmp_path / "s2", previous=tmp_path / "s1", **SIZES)
+    assert report["splits"]["dry_train"]["tiles"] == 127
+    assert json.loads((tmp_path / "s2/progress.json").read_text())["finished"]
+
+
+def test_the_default_build_asks_for_1500_train_tiles():
+    assert inspect.signature(data.main).parameters["n_train"].default == 1500
 
 
 def timeout():

@@ -2,6 +2,7 @@
 
 Labels are GEOID-Flood's, pixels are Planetary Computer's, as in a live run (ADR 0010): GEOID's own
 two passes for `train` and `val`, the pair a live run would pick for `vn_dev`.
+`dry_train` (ADR 0011) is every allowed window of the locked dry passes, labelled by floodlens.dry.
 `vn_test` cannot be selected, downloaded, read or loaded here.
 """
 
@@ -26,7 +27,7 @@ import rasterio
 from rasterio.errors import RasterioError
 from session import COMMIT, INPUT, ON_KAGGLE, STOP, Session, find, session_age, work_dir
 
-from floodlens import sentinel
+from floodlens import context, dry, sentinel
 from floodlens.baselines import darkened, smooth_vh_db
 from floodlens.metrics import confusion, flood_iou
 from floodlens.preprocess import dequantize, quantize
@@ -34,6 +35,7 @@ from floodlens.types import CLASSES, Area, Scene
 
 ALLOWED = ("train", "val", "vn_dev")  # never add vn_test: it is locked until Task 3.2
 SPLITS = Path("data/splits.csv")
+DRY_PASSES = Path("data/dry_passes.csv")
 DEV_LOG = INPUT.parent / "working/dev_uses.csv" if ON_KAGGLE else Path("experiments/dev_uses.csv")
 GEOID = Path("/tmp/geoid") if ON_KAGGLE else Path("runs/cache/geoid")
 REVISION = "5952ee373f64fdb2a8f45705d78e78d44a62afcd"  # GEOID-Flood v1.1
@@ -52,6 +54,7 @@ BANDS = ("pre_vv", "pre_vh", "post_vv", "post_vh", "label")
 # vn_dev also keeps GEOID's own pair (a side column only) and the GFM layer (255 = not judged)
 DEV_BANDS = (*BANDS, "geoid_pre_vv", "geoid_pre_vh", "geoid_post_vv", "geoid_post_vh", "gfm")
 DEV_PAIRS: dict[str, tuple[str, str]] = {}  # tile -> (post, reference) scene ids
+DRY_PAIRS: dict[str, str] = {}  # dry_train pass -> reference scene id
 
 
 class BadTile(Exception):
@@ -67,7 +70,16 @@ def _rows() -> dict[str, dict[str, str]]:
         return {r["tile"]: r for r in csv.DictReader(f) if r["split"] in ALLOWED}
 
 
+def _dry_passes() -> dict[str, dry.DryPass]:
+    return dry.train_passes(DRY_PASSES, SPLITS)
+
+
 def _check(tiles: Iterable[str], *splits: str) -> None:
+    if splits == ("dry_train",):  # not in splits.csv: the allowed windows are the list
+        known = {n for p in _dry_passes().values() for n in p.names}
+        if bad := [t for t in tiles if t not in known]:
+            raise PermissionError(f"tiles outside dry_train: {bad[:5]}")
+        return
     rows = _rows()
     if not set(splits) <= set(ALLOWED):
         raise PermissionError(f"locked or unknown split: {splits}")
@@ -233,6 +245,12 @@ def _forget(tile: str) -> None:
             path.unlink()
 
 
+def _stack(pair: np.ndarray, label: np.ndarray) -> np.ndarray:
+    """A stored tile in BANDS order; pixels without both images are not labelled."""
+    label = np.where((pair > 0).all(axis=0), label, IGNORE).astype("uint8")
+    return np.concatenate([pair, label[None]])
+
+
 def pc_tile(tile: str) -> np.ndarray:
     """(5, H, W) in BANDS order: GEOID's own two passes, read from Planetary Computer."""
     _check([tile], "train", "val")
@@ -240,8 +258,7 @@ def pc_tile(tile: str) -> np.ndarray:
     pre, post = (_same_pass(area, image)[0] for image in ("pre", "post"))
     pair = _read_pair(pre, post, area, cut, label)
     _forget(tile)
-    label = np.where((pair > 0).all(axis=0), label, IGNORE).astype("uint8")
-    return np.concatenate([pair, label[None]])
+    return _stack(pair, label)
 
 
 def dev_tile(tile: str) -> np.ndarray:
@@ -262,6 +279,34 @@ def dev_tile(tile: str) -> np.ndarray:
     DEV_PAIRS[tile] = (post.id, reference.id)
     _forget(tile)
     return np.concatenate([pair, label[None], *geoid, gfm[None]])
+
+
+def dry_pass(pass_id: str) -> np.ndarray:
+    """(windows, 5, H, W): the dry_train tiles of one pass, in the order of its `names`."""
+    p = _dry_passes()[pass_id]
+    area, post = p.area, p.scene
+    day = post.acquired.date()
+    scenes = sentinel.find_scenes(area, day - timedelta(days=60), day)
+    reference = sentinel.pick_reference(post, scenes, area)
+    if reference is None:
+        raise BadTile("no_reference")
+    try:
+        flood, footprint = fetch_gfm.fetch(post, area)
+    except fetch_gfm.NoGfmItem as e:  # it had one when the date was locked: ask again
+        raise sentinel.ReadFailed(str(e)) from e
+    if footprint.mean() < p.gfm_footprint_share - 0.001:  # one of GFM's tiles did not come
+        sentinel._cache_path(post, area, "gfm.npz", *fetch_gfm.ASSETS).unlink(missing_ok=True)
+        raise sentinel.ReadFailed(
+            f"read_failed: GFM covers only {footprint.mean():.3f} of {pass_id}"
+        )
+    label = dry.label(context.permanent_water(area), flood)
+    images = [sentinel.read_scene(s, area) for s in (reference, post)]
+    out = []
+    for row, col in p.windows:
+        cut = (..., slice(row, row + SIZE), slice(col, col + SIZE))
+        out.append(_stack(np.concatenate([quantize(i[cut]) for i in images]), label[cut]))
+    DRY_PAIRS[pass_id] = reference.id
+    return np.stack(out)
 
 
 def read_all(
@@ -287,6 +332,7 @@ def read_split(
     session: Session,
     good: dict[str, np.ndarray],
     broken: dict[str, str],
+    workers: int = WORKERS,
 ) -> dict[str, str]:
     """Fill `good` and `broken` with the tiles that are in neither yet.
 
@@ -304,7 +350,7 @@ def read_split(
         for i in range(0, len(todo), CHUNK):
             if session.elapsed() > LAST_READ:
                 break
-            got, bad = read_all(todo[i : i + CHUNK], read)
+            got, bad = read_all(todo[i : i + CHUNK], read, workers)
             network = {t: why for t, why in bad.items() if why.startswith("ReadFailed")}
             good |= got
             broken |= {t: why for t, why in bad.items() if t not in network}
@@ -312,6 +358,35 @@ def read_split(
             left |= network
             print(f"{len(good)} tiles read, {session.elapsed():.0f} s", flush=True)
     return left
+
+
+def _entry(wanted: int, good: dict[str, np.ndarray], broken: dict[str, str]) -> dict:
+    """One split's part of data_report.json."""
+    labels = [np.bincount(a[4].ravel(), minlength=256) for a in good.values()]
+    pixels = np.sum(labels, axis=0) if labels else np.zeros(256, int)
+    return {
+        "wanted": wanted,
+        "tiles": len(good),
+        "dropped": Counter(why.split(": ", 1)[1] for why in broken.values()),
+        "broken": broken,
+        "label_pixels": {k: int(pixels[v]) for k, v in CLASSES.items() if k != "seasonal"},
+    }
+
+
+def build_dry(work: Path, session: Session) -> tuple[dict[str, str], dict]:
+    """Write dry_train.npz. Every session that gets here builds it anew: 8 passes, minutes."""
+    passes = _dry_passes()
+    good: dict[str, np.ndarray] = {}
+    broken: dict[str, str] = {}
+    # one pass at a time: two of them may write the same cached read, and each holds a whole area
+    left = read_split(list(passes), dry_pass, session, good, broken, workers=1)
+    tiles = {n: a for p in good for n, a in zip(passes[p].names, good[p], strict=True)}
+    for name in [n for n, a in tiles.items() if (a[4] == IGNORE).all()]:
+        broken[name] = "BadTile: no labelled pixel with both images"
+        del tiles[name]
+    write_split("dry_train", tiles, work)
+    wanted = sum(len(p.windows) for p in passes.values())
+    return left, _entry(wanted, tiles, broken) | {"passes": len(passes), "references": DRY_PAIRS}
 
 
 # --- the official change_rule baseline
@@ -358,7 +433,7 @@ def _csv(path: Path, rows: list[dict]) -> None:
 
 def main(
     work: Path | None = None,
-    n_train: int = 500,
+    n_train: int = 1500,
     n_val: int = 100,
     n_dev: int | None = None,
     previous: Path | None = None,
@@ -377,6 +452,7 @@ def main(
     download([*names["train"], *names["val"]], layers=("label", "validity"))
     download(names["vn_dev"])
     print(f"download finished after {session.elapsed():.0f} s", flush=True)
+    _catalog()  # fill the cache once: the reading threads must not all write the file
 
     report: dict = {"commit": COMMIT, "geoid_revision": REVISION, "pixels": "planetary computer"}
     report |= {"splits_sha256": hashlib.sha256(SPLITS.read_bytes()).hexdigest(), "splits": {}}
@@ -394,15 +470,7 @@ def main(
             )
         good = {t: good[t] for t in wanted if t in good}
         write_split(split, good, work)
-        labels = [np.bincount(a[4].ravel(), minlength=256) for a in good.values()]
-        pixels = np.sum(labels, axis=0) if labels else np.zeros(256, int)
-        report["splits"][split] = {
-            "wanted": len(wanted),
-            "tiles": len(good),
-            "dropped": Counter(why.split(": ", 1)[1] for why in broken.values()),
-            "broken": broken,
-            "label_pixels": {k: int(pixels[v]) for k, v in CLASSES.items() if k != "seasonal"},
-        }
+        report["splits"][split] = _entry(len(wanted), good, broken)
         print(f"{split}: {len(good)}/{len(wanted)} tiles, {session.elapsed():.0f} s, dropped "
               f"{dict(report['splits'][split]['dropped'])}", flush=True)  # fmt: skip
         if split == "val" and not left:
@@ -413,6 +481,11 @@ def main(
         if split == "vn_dev":
             report["vn_dev_pairs"] = DEV_PAIRS
             report["vn_dev_with_gfm"] = sum(bool((a[9] != IGNORE).any()) for a in good.values())
+    if not left:
+        left, report["splits"]["dry_train"] = build_dry(work, session)
+        entry = report["splits"]["dry_train"]
+        print(f"dry_train: {entry['tiles']}/{entry['wanted']} tiles, {session.elapsed():.0f} s, "
+              f"dropped {dict(entry['dropped'])}", flush=True)  # fmt: skip
     report["hours"] = round(session.elapsed() / 3600, 3)
     text = json.dumps(report, indent=1)
     (work / "data_report.json").write_text(text, "utf-8")

@@ -27,7 +27,9 @@ INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"]}
 _ALWAYS = ["pyproject.toml", "data/splits.csv", "kaggle/src/session.py", "kaggle/src/data.py"]
 _ALWAYS += [f"src/floodlens/{m}.py" for m in ("types", "preprocess", "metrics", "baselines")]
 _ALWAYS += ["src/floodlens/sentinel.py", "scripts/fetch_gfm.py"]
-_TRAIN = [f"src/floodlens/{m}.py" for m in ("infer", "postprocess", "context")]
+_ALWAYS += ["src/floodlens/dry.py", "src/floodlens/context.py"]  # dry_train
+_ALWAYS += ["data/dry_passes.csv", "configs/areas.toml"]
+_TRAIN = [f"src/floodlens/{m}.py" for m in ("infer", "postprocess")]
 _TRAIN += ["kaggle/src/train.py", "configs/postprocess.toml"]
 # the files whose change makes a notebook's finished run old; the notebooks contain the setup cell
 USES = {
