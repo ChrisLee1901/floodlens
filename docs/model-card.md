@@ -9,7 +9,7 @@ Water segmentation from a pair of Sentinel-1 images, before and after. It is a r
 
 ## Data
 
-- 2,555 `train` tiles and 128 dry-season tiles; 620 `val` tiles. **No Vietnamese flood event is in `train` or `val`.** The 128 dry-season tiles are Vietnamese: images of quang-nam, quang-ngai and le-thuy from 2025, outside any flood, labelled from JRC permanent water and screened with GFM.
+- 2,555 `train` tiles and 128 dry-season tiles; 620 `val` tiles. **No Vietnamese flood event is in `train` or `val`.** The 128 dry-season tiles are Vietnamese: images of quang-nam, quang-ngai and le-thuy from 2025, screened as dry with GFM (which judges only part of each swath) and labelled from JRC permanent water.
 - Labels: [GEOID-Flood](https://huggingface.co/datasets/links-ads/geoid-flood) (CC BY 4.0), from Copernicus EMS `observedEvent` polygons. Where a label was drawn from the same Sentinel-1 image, a score means agreement with the analyst, not accuracy.
 - Images: Sentinel-1 RTC from Microsoft Planetary Computer. Contains modified Copernicus Sentinel data. Copernicus EMS © European Union. Permanent water from EC JRC/Google; cropland from ESA WorldCover (CC BY 4.0).
 - Splits: `data/splits.csv`.
