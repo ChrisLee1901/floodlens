@@ -8,3 +8,7 @@ On 2026-12-30 the `change_rule` baseline thresholds were replaced after the old 
 ## Model
 
 The current model, its scores beside the baselines and its limits: [docs/model-card.md](docs/model-card.md).
+
+## Data
+
+Contains modified Copernicus Sentinel data. Copernicus EMS © European Union. GEOID-Flood CC BY 4.0. EC JRC/Google. ESA WorldCover CC BY 4.0.

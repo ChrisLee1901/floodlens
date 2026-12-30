@@ -16,7 +16,7 @@ Baseline trên cùng ảnh mùa khô:
 | Otsu | 29,56% | 5,16% |
 | GFM (chỉ trên pixel GFM có đánh giá) | 0,21% | 0,05% |
 
-Trên đúng tập pixel của GFM: `full` 0,61% / 0,07%, `post_only` 2,98% / 0,37%, `no_dry` 5,02% / 0,69%. **GFM báo nhầm ít hơn cả ba model.**
+Trên đúng tập pixel của GFM: `full` 0,61% / 0,07%, `post_only` 2,98% / 0,37%, `no_dry` 5,02% / 0,69%. **Gộp cả 8 lượt, GFM báo nhầm ít hơn cả ba model.** Riêng Huế thì `full` thấp hơn GFM (0,052% so với 0,226%).
 
 `dry_fp` là tỉ lệ pixel ruộng bị báo ngập trên 8 lượt ảnh mùa khô của `dry_eval`, đã trừ nước thường xuyên; `raw` là sau luật độ dốc và 0,5 ha, `final` là thêm luật mùa vụ. Số chi tiết: [`experiments/dry_fp-v1-candidates.json`](../experiments/dry_fp-v1-candidates.json).
 
@@ -30,6 +30,9 @@ Luật chốt 2026-12-29, trước khi có số:
 
 ## Đọc số này thế nào
 
+- Đây không phải phép thử sạch: `dry_train` lấy ở `quang-nam`, `quang-ngai`, `le-thuy` năm 2025, và 6 trên 8 lượt `dry_eval` là chính ba vùng đó năm 2026. Ở Huế (không train) `dry_fp_raw` là: `full` 0,047%, `no_dry` 0,492%, `post_only` 2,449%, nên kết luận vẫn giữ.
+- `dry_fp_raw` này cũng là số đã dùng để gỡ hoà giữa `full` và `no_dry`.
+- GFM vừa lọc ngày mùa khô vừa là baseline, nên `dry_fp` (nhất là của GFM) nhiều khả năng lạc quan (ADR 0005).
 - Ảnh "trước" đáng giá: bỏ đi thì `val_macro` giảm 0,064 và `dry_fp_raw` gấp 5 lần.
 - `dry_train` (128 tile) không đổi `val_macro` đáng kể nhưng giảm `dry_fp_raw` khoảng 8 lần.
 - Mỗi cấu hình chỉ chạy một seed. Chênh lệch nhỏ (như 0,005 giữa A và C) có thể chỉ do seed.
