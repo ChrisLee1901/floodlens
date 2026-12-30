@@ -193,7 +193,8 @@ def main(
     saved = torch.load(trained / "best.pt", map_location="cpu", weights_only=True)
     model.load_state_dict(saved["model"])
     fp32 = export(model, work / "model-fp32.onnx")
-    crops = train.Crops(data.load_split("train", tiles_dir), WINDOW, 1, seed=1)
+    tiles = data.load_split("train", tiles_dir)
+    crops = train.Crops(tiles, WINDOW, 1, seed=1, noise=False)
     step = max(1, len(crops) // CALIBRATION)
     batches = [crops[i][0].numpy()[None] for i in range(0, len(crops), step)][:CALIBRATION]
     gap = check_gap(model, fp32, batches[0])

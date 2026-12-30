@@ -1,14 +1,16 @@
 import csv
 import json
+from collections import Counter
 
 import numpy as np
+import onnxruntime as ort
 import pytest
 import torch
 import train
 from session import Session
 
 import data
-from floodlens.preprocess import dequantize, make_input
+from floodlens.preprocess import STD, dequantize, make_input
 
 
 @pytest.fixture(autouse=True)
@@ -55,7 +57,7 @@ def test_crops_flip_image_and_label_together_and_change_per_epoch():
     rng = np.random.default_rng(0)
     tile = rng.integers(1, 256, (5, 1024, 1024)).astype("uint8")
     tile[4] = tile[3]  # the label copies post_vh, so any misalignment shows
-    crops = train.Crops({"a": tile}, size=64, per_tile=30, seed=0)
+    crops = train.Crops({"a": tile}, size=64, per_tile=30, seed=0, noise=False)
     lut = make_input(*(dequantize(np.tile(np.arange(256, dtype="uint8"), (2, 1, 1))),) * 2)[3, 0]
     seen = set()
     for i in range(len(crops)):
@@ -67,6 +69,77 @@ def test_crops_flip_image_and_label_together_and_change_per_epoch():
     assert torch.equal(first, crops[0][1])  # reproducible within an epoch
     crops.epoch = 1
     assert not torch.equal(first, crops[0][1])
+
+
+def test_the_lookup_table_is_bit_identical_to_make_input():
+    codes = np.random.default_rng(0).integers(0, 256, (4, 64, 64)).astype("uint8")
+    codes[:, 0, :4] = 0, 1, 254, 255
+    linear = dequantize(codes)
+    want = make_input(linear[:2], linear[2:])
+    got = train._normalised(codes)
+    assert got.dtype == want.dtype and np.array_equal(got, want)
+
+
+def test_noise_is_one_offset_per_date_and_speckle_in_half_of_the_crops():
+    tile = np.full((5, 64, 64), 100, "uint8")
+    tile[4] = 0
+    tile[:4, :8, :8] = 0  # no data
+    clean, noisy = (
+        train.Crops({"a": tile}, size=64, per_tile=200, seed=0, noise=n) for n in (False, True)
+    )
+    std = np.tile(STD, (2, 1, 1))
+    speckled, offsets = 0, []
+    for i in range(200):
+        (x, y), (z, w) = clean[i], noisy[i]
+        assert torch.equal(y, w)
+        db = (z - x).numpy() * std
+        hole = x.numpy() == make_input(*np.full((2, 2, 1, 1), np.nan))[0, 0, 0]
+        assert hole.sum() == 4 * 64 and (db[hole] == 0).all()
+        values = [db[c][~hole[c]] for c in range(4)]
+        if values[0].std() > 0.5:
+            speckled += 1
+            assert all(0.9 < v.std() < 1.1 for v in values)
+        else:
+            assert all(v.std() < 1e-4 for v in values)
+            d = [v.mean() for v in values]
+            assert d[0] == pytest.approx(d[1], abs=1e-4) and d[2] == pytest.approx(d[3], abs=1e-4)
+            offsets.append((d[0], d[2]))
+    assert 70 < speckled < 130
+    offsets = np.array(offsets)
+    assert np.abs(offsets).max() <= 1.001 and offsets.min() < -0.8 and offsets.max() > 0.8
+    assert np.abs(offsets[:, 0] - offsets[:, 1]).max() > 0.5  # the dates are drawn apart
+
+
+def test_draws_follow_the_shares_of_the_groups():
+    groups = ["flood"] * 2 + ["no_flood"] * 6 + ["dry"] * 2
+    shares = {"flood": 0.5, "no_flood": 0.4, "dry": 0.1}
+    weights = train.tile_weights(groups, shares)
+    assert weights.sum() == pytest.approx(1) and weights[0] == pytest.approx(0.25)
+    without_dry = train.tile_weights(groups[:8], shares)
+    assert without_dry[:2].sum() == pytest.approx(5 / 9)  # still 5 : 4
+
+    tiles = {str(k): np.full((5, 8, 8), k, "uint8") for k in range(10)}
+    crops = train.Crops(tiles, size=8, per_tile=400, seed=0, weights=weights, noise=False)
+    assert len(crops) == 4000
+    first = [int(crops[i][1][0, 0]) for i in range(len(crops))]
+    drawn = Counter(groups[k] for k in first)
+    for group, share in shares.items():
+        assert drawn[group] / 4000 == pytest.approx(share, abs=0.03)
+    crops.epoch = 1
+    assert [int(crops[i][1][0, 0]) for i in range(50)] != first[:50]
+    crops.epoch = 0
+    assert [int(crops[i][1][0, 0]) for i in range(50)] == first[:50]
+
+
+def test_post_only_does_not_see_the_image_before():
+    full, post = train.build_model(None).eval(), train.build_model(None, pre=False).eval()
+    assert isinstance(post, train.PostOnly) and full.state_dict().keys() == post.state_dict().keys()
+    x = torch.randn(1, 4, 64, 64)
+    other = x.clone()
+    other[:, :2] = torch.randn(1, 2, 64, 64)
+    with torch.no_grad():
+        assert torch.equal(post(x), post(other))
+        assert not torch.equal(full(x), full(other))
 
 
 def test_loss_ignores_255_and_survives_a_batch_without_labels():
@@ -85,13 +158,18 @@ def test_loss_ignores_255_and_survives_a_batch_without_labels():
     assert train.loss_fn(perfect, label).item() < 1e-3
 
 
-@pytest.fixture
-def folder(tmp_path):
-    """The output of the data notebook: 2 train tiles, 1 dry_train tile and 1 val tile."""
-    out = tmp_path / "data"
+def event_tiles(split, n):
+    """n tiles of one event of the split: val_macro needs three of them."""
+    names = data.split_tiles(split)
+    event = next(e for e, k in Counter(t.split("-")[0] for t in names).items() if k >= n)
+    return [t for t in names if t.split("-")[0] == event][:n]
+
+
+def data_folder(out, n_val=3):
+    """The output of the data notebook: 2 train tiles, 1 dry_train tile and n_val val tiles."""
     out.mkdir()
-    for split, n in (("train", 2), ("val", 1)):
-        names = data.split_tiles(split, n)
+    for split, names in (("train", data.split_tiles("train", 2)), ("val", event_tiles("val", 3))):
+        names = names if split == "train" else names[:n_val]
         data.write_split(split, {t: fake_tile(k) for k, t in enumerate(names)}, out)
     name = next(iter(data._dry_passes().values())).names[0]
     data.write_split("dry_train", {name: fake_tile(2)}, out)
@@ -99,7 +177,16 @@ def folder(tmp_path):
     return out
 
 
+@pytest.fixture
+def folder(tmp_path):
+    return data_folder(tmp_path / "data")
+
+
 SMALL = {"weights": None, "per_tile": 4, "batch": 4, "workers": 0, "crop": 64}
+
+
+def load(path):
+    return torch.load(path, weights_only=True)
 
 
 def test_train_then_resume_gives_the_same_model_as_one_run(folder, tmp_path):
@@ -119,18 +206,50 @@ def test_train_then_resume_gives_the_same_model_as_one_run(folder, tmp_path):
     rest = train.main(tmp_path / "s2", folder, previous=first, epochs=2, **SMALL)
     assert rest["finished"] and rest["epoch"] == 2 and rest["session"] == 2
 
-    a, b = (
-        torch.load(tmp_path / d / "best.pt", weights_only=True)["model"] for d in ("whole", "s2")
-    )
-    for key in a:
-        torch.testing.assert_close(a[key], b[key])
+    for name, key in (("best.pt", "model"), ("checkpoint.pt", "ema"), ("checkpoint.pt", "model")):
+        a, b = (load(tmp_path / d / name)[key] for d in ("whole", "s2"))
+        for k in a:
+            torch.testing.assert_close(a[k], b[k])
     rows = list(csv.DictReader((tmp_path / "s2/metrics.csv").open()))
-    assert [r["epoch"] for r in rows] == ["1", "2"]
-    for name in ("curves.png", "samples.png", "env.json", "checkpoint.pt"):
+    assert [r["epoch"] for r in rows] == ["1", "2"] and "val_flood_iou" in rows[0]
+    for name in ("curves.png", "samples.png", "env.json", "checkpoint.pt", "model-fp32.onnx"):
         assert (tmp_path / "s2" / name).stat().st_size > 0
     env = json.loads((tmp_path / "s2/env.json").read_text())
     assert env["packages"]["timm"] == "1.0.32" and env["train_tiles"] == 3
-    assert env["dry_train_tiles"] == 1
+    assert env["dry_train_tiles"] == 1 and len(env["splits_sha256"]) == 64
+    assert env["onnx_vs_torch_max_logit_gap"] <= 1e-3
+
+    # val_per_tile.json is that of the best epoch
+    per_tile = json.loads((tmp_path / "s2/val_per_tile.json").read_text())
+    assert set(per_tile) == set(event_tiles("val", 3))
+    macro = train.macro_flood_iou({"e": np.array(list(per_tile.values()))})
+    assert max(float(r["val_macro"]) for r in rows) == pytest.approx(macro, abs=1e-5)
+
+
+def test_the_saved_model_is_the_moving_average(folder, tmp_path):
+    train.main(tmp_path / "out", folder, epochs=1, **SMALL)
+    best, state = load(tmp_path / "out/best.pt")["model"], load(tmp_path / "out/checkpoint.pt")
+    assert all(torch.equal(v, state["ema"][f"module.{k}"]) for k, v in best.items())
+    assert not all(torch.equal(v, state["model"][k]) for k, v in best.items())
+
+
+@pytest.mark.parametrize("run, dry", [("post_only", 1), ("no_dry", 0)])
+def test_the_other_runs(folder, tmp_path, run, dry):
+    assert train.main(tmp_path / run, folder, run=run, epochs=1, **SMALL)["finished"]
+    env = json.loads((tmp_path / run / "env.json").read_text())
+    assert env["run"] == run and env["dry_train_tiles"] == dry and env["train_tiles"] == 2 + dry
+    session = ort.InferenceSession(tmp_path / run / "model-fp32.onnx")
+    x = np.random.default_rng(0).normal(size=(1, 4, 512, 512)).astype("float32")
+    other = x.copy()
+    other[:, :2] += 1
+    a, b = (np.asarray(session.run(None, {"input": v})[0]) for v in (x, other))
+    assert np.array_equal(a, b) == (run == "post_only")
+
+
+def test_a_val_split_that_cannot_be_scored_is_an_error(tmp_path):
+    folder = data_folder(tmp_path / "data", n_val=2)
+    with pytest.raises(RuntimeError, match="val_macro"):
+        train.main(tmp_path / "out", folder, epochs=1, **SMALL)
 
 
 def test_loss_falls_in_20_steps():
@@ -149,15 +268,18 @@ def test_loss_falls_in_20_steps():
     assert losses[-1] < 0.6 * losses[0]
 
 
-def test_validation_scores_all_four_quarters():
+def test_validation_scores_all_four_quarters_of_each_tile_by_argmax():
     class Threshold(torch.nn.Module):
         def forward(self, x):  # flood where post_vh is dark and pre_vh was not
             flood = (x[:, 3] < -0.3) & (x[:, 1] > 0)
             river = (x[:, 3] < -0.3) & (x[:, 1] < -0.3)
-            return torch.stack([~flood & ~river, river, flood], 1).float() * 50
+            # flood wins the argmax with a probability under the 0.5 threshold of the live rule
+            return torch.stack([~river * 1.0, river * 50.0, flood * 1.1], 1)
 
     tile = fake_tile(0)
-    c = train.validate(Threshold(), {"a": tile}, torch.device("cpu"))
+    out = train.validate(Threshold(), {"a": tile, "b": tile}, torch.device("cpu"))
+    assert list(out) == ["a", "b"] and np.array_equal(out["a"], out["b"])
+    c = out["a"]
     assert c.sum() == (tile[4] != 255).sum()  # every labelled pixel of the 1024 tile, once
     assert np.trace(c) / c.sum() > 0.99
 
