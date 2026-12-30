@@ -1,4 +1,5 @@
 import json
+import re
 
 import kaggle_run
 import pytest
@@ -27,7 +28,9 @@ class FakeKaggle:
         if verb == "output":
             folder = kaggle_run.Path(args[args.index("-p") + 1])
             for name, text in self.kernels[args[2].split("/")[1]]["files"].items():
-                (folder / name).write_text(text, "utf-8")
+                if re.search(args[args.index("--file-pattern") + 1], name):
+                    (folder / name).parent.mkdir(exist_ok=True)
+                    (folder / name).write_text(text, "utf-8")
             return 0, ""
         if verb == "logs":
             return 0, "Traceback"
@@ -100,6 +103,15 @@ def test_train_is_public_and_a_second_session_mounts_the_first(fake):
     assert second["kernel_sources"] == ["someone/floodlens-data", "someone/floodlens-train-a"]
 
 
+def test_the_small_files_of_each_run_are_downloaded(fake, tmp_path):
+    done("floodlens-data", fake, progress("data", True))
+    names = ["full/metrics.csv", "no_dry/model-fp32.onnx", "full/checkpoint.pt", "a/b/deep.json"]
+    fake.plan = [(["COMPLETE"], progress("train", True) | dict.fromkeys(names, "x"))]
+    kaggle_run.run("train")
+    folder = tmp_path / "runs/kaggle/train-a"
+    assert [(folder / n).exists() for n in names] == [True, True, False, False]
+
+
 def test_evaluate_mounts_the_newest_finished_training(fake):
     done("floodlens-data", fake, progress("data", True))
     done("floodlens-train-a", fake, progress("train", False))
@@ -115,7 +127,7 @@ def test_nothing_is_pushed_without_quota_or_inputs(fake):
     with pytest.raises(SystemExit, match="data"):
         kaggle_run.run("train")
     done("floodlens-data", fake, progress("data", True))
-    fake.quota = 0.5
+    fake.quota = 5.9
     with pytest.raises(SystemExit, match="quota"):
         kaggle_run.run("train")
     assert not fake.pushed
@@ -236,6 +248,12 @@ def test_only_files_a_notebook_uses_make_its_run_old(tmp_path, monkeypatch):
     trained = commit("kaggle/src/train.py")
     assert kaggle_run.same_code("data", first, trained)
     assert not kaggle_run.same_code("train", first, trained)
+    for path in ("configs/train.toml", "kaggle/src/export.py"):
+        before, after = trained, commit(path)
+        assert kaggle_run.same_code("data", before, after)
+        assert not kaggle_run.same_code("train", before, after)
+        assert not kaggle_run.same_code("evaluate", before, after)
+        trained = after
     assert not kaggle_run.same_code("data", "f" * 40, first)  # unknown commit
     locked = commit("data/dry_passes.csv")
     assert not kaggle_run.same_code("data", trained, locked)

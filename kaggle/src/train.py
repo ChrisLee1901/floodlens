@@ -1,29 +1,40 @@
-"""Train one run of configs/train.toml: U-Net ResNet18, 4 channels (pre VV, VH, post VV, VH),
+"""Train the runs of configs/train.toml: U-Net ResNet18, 4 channels (pre VV, VH, post VV, VH),
 3 classes. The moving average of the weights is scored by val_macro, kept and exported to ONNX.
 
 Checkpoint after every epoch; a session that runs out of time is continued by the next one.
+The notebook runs launch(): it trains one run after the other, each in its own folder, by starting
+this file once per GPU (main).
 """
 
+import contextlib
 import csv
 import hashlib
 import json
 import math
 import os
 import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
 import time
 import tomllib
 import traceback
 from collections import Counter
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 
 import matplotlib
 import numpy as np
 import segmentation_models_pytorch as smp
 import torch
+import torch.distributed as dist
 from export import check_gap, export
-from session import COMMIT, Session, find, need, work_dir
+from session import COMMIT, Session, find, need, session_age, work_dir
 from torch.nn import functional as F
+from torch.nn.parallel import DistributedDataParallel
 from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torch.utils.data import DataLoader, Dataset
 
@@ -41,6 +52,7 @@ SEED = 0
 # a guard for the weekly quota, not a verdict on the model (ADR 0004): speed the run up or raise
 # this, push, and the next run goes on from the checkpoint
 MAX_GPU_HOURS = 4.0  # per run: 12 h of Phase 2 over three runs
+SILENCE = 30 * 60  # seconds without a line of output: hung, an epoch takes a few minutes
 MIN_VALID = 0.10  # redraw a crop with less valid label than this (ADR 0002)
 SHIFT_DB = 1.0  # one offset per date, uniform
 SPECKLE_DB = 1.0  # sd, in half of the crops; the tiles already carry speckle
@@ -135,6 +147,40 @@ class Crops(Dataset):
             lo, hi = (np.tile(_LUT[:, k], 2)[:, None, None] for k in (1, 255))  # DB_RANGE
             x = np.where(crop[:4] > 0, np.clip(x + add / std, lo, hi), x)  # no data stays 0
         return torch.from_numpy(x), torch.from_numpy(crop[4].astype("int64"))
+
+
+def batches(crops: Crops, batch: int, workers: int, rank: int = 0, world: int = 1) -> DataLoader:
+    """This rank's part of every batch; the ranks' parts make up the batches of one process.
+
+    Not shuffled: the draws are random already, and the same after a resume.
+    """
+    size = len(crops) // batch * batch  # whole batches, so that every rank has as many
+    return DataLoader(
+        crops,
+        batch // world,
+        sampler=range(rank, size, world),
+        num_workers=workers,
+        # a forked worker shares the tiles, any other kind would be sent a copy of them all
+        multiprocessing_context="fork" if workers else None,
+    )
+
+
+def _agreed(value: float) -> float:
+    """Rank 0's value on every rank. All of them must make the call, or the others wait."""
+    if not dist.is_initialized():
+        return value
+    box = [value]
+    dist.broadcast_object_list(box)
+    return box[0]
+
+
+def _gathered(value: Any) -> list[Any]:
+    """The value of every rank, on every rank."""
+    if not dist.is_initialized():
+        return [value]
+    out: list[Any] = [None] * dist.get_world_size()
+    dist.all_gather_object(out, value)
+    return out
 
 
 class PostOnly(smp.Unet):
@@ -275,8 +321,8 @@ def environment() -> dict:
 
 
 def main(
-    work: Path | None = None,
-    tiles_dir: Path | None = None,
+    work: Path,
+    tiles_dir: Path,
     previous: Path | None = None,
     run: str = "full",
     epochs: int | None = None,
@@ -288,20 +334,37 @@ def main(
     session_class: type[Session] = Session,
     max_hours: float | None = None,
 ) -> dict:
+    """Train one run. With RANK and WORLD_SIZE set, as one of that many processes: `batch` is then
+    the batch of all of them together, and only rank 0 writes to `work`.
+    """
+    rank, world = int(os.environ.get("RANK", 0)), int(os.environ.get("WORLD_SIZE", 1))
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if device.type == "cuda":
+        torch.cuda.set_device(int(os.environ.get("LOCAL_RANK", 0)))  # what "cuda" means from here
+    if world > 1:
+        dist.init_process_group("nccl" if device.type == "cuda" else "gloo")
     config = tomllib.loads(CONFIG.read_text("utf-8"))
     flags = config["runs"][run]
     epochs = int(epochs or config["epochs"])
     per_tile, batch = int(per_tile or config["per_tile"]), int(batch or config["batch"])
     env = environment()
     print(json.dumps(env, indent=1))
-    work = work or work_dir("train")
+    if rank:  # it does the same as rank 0, and nobody reads what it writes
+        work = Path(tempfile.mkdtemp())
     work.mkdir(parents=True, exist_ok=True)
-    tiles_dir = tiles_dir or need("data")
-    previous = previous or find("train")
     number = 1
     if previous:
         number += json.loads((previous / "progress.json").read_text("utf-8"))["session"]
-    session = session_class(work, "train", number=number)
+    # One clock, or a rank could stop while the others wait for it. Until the process group is
+    # closed every rank must therefore call elapsed() and write() equally often.
+    session = session_class(
+        work,
+        run,
+        clock=lambda: _agreed(time.monotonic()),
+        elapsed0=_agreed(session_age()),
+        number=number,
+    )
+    opened = session.elapsed()
 
     train_tiles, val_tiles = (data.load_split(s, tiles_dir) for s in ("train", "val"))
     dry_tiles = data.load_split("dry_train", tiles_dir) if flags["dry"] else {}
@@ -315,13 +378,13 @@ def main(
     print(f"run {run}: train tiles {dict(Counter(groups))}, {len(val_tiles)} val tiles")
     crops = Crops(train_tiles, crop, per_tile, SEED, tile_weights(groups, config["shares"]))
 
-    # shortcut: one GPU of the two; use DDP when an epoch gets too slow (Phase 2)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if max_hours is None:
         max_hours = MAX_GPU_HOURS if device.type == "cuda" else math.inf
     torch.manual_seed(SEED)
     checkpoint = next(previous.glob("checkpoint.pt"), None) if previous else None
     model = build_model(None if checkpoint else weights, flags["pre"]).to(device)
+    if world > 1 and device.type == "cuda":
+        model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model)  # GPU only
     average = get_ema_multi_avg_fn(config["ema"])
     ema = AveragedModel(model, multi_avg_fn=average, use_buffers=True)
     opt = torch.optim.AdamW(model.parameters(), config["lr"], weight_decay=1e-2)
@@ -340,39 +403,42 @@ def main(
         _write_metrics(work, history)
         print(f"resuming after epoch {len(history)}")
 
+    net = DistributedDataParallel(model) if world > 1 else model
     first = len(history)
 
     def step(epoch: int) -> None:
-        began = time.monotonic()
+        began = session.elapsed()
         crops.epoch = epoch
-        # not shuffled: the draws are random already, and the same after a resume
-        loader = DataLoader(crops, batch, num_workers=workers, drop_last=True)
         lr = config["lr"] * (1 + math.cos(math.pi * epoch / epochs)) / 2
         for group in opt.param_groups:
             group["lr"] = lr
         model.train()
         losses = []
-        for x, y in loader:
+        for x, y in batches(crops, batch, workers // world, rank, world):
             opt.zero_grad(set_to_none=True)
             with torch.autocast(device.type, enabled=device.type == "cuda"):
-                logits = model(x.to(device))
+                logits = net(x.to(device))
             loss = loss_fn(logits, y.to(device))
             scaler.scale(loss).backward()
             scaler.step(opt)
             scaler.update()
             ema.update_parameters(model)
             losses.append(loss.detach())
-        per_tile_val = validate(ema.module, val_tiles, device)
+        mine = dict(list(val_tiles.items())[rank::world])
+        loss = torch.stack(losses).mean().item()
+        parts = _gathered((loss, validate(ema.module, mine, device)))
+        scored = {n: c for _, part in parts for n, c in part.items()}
+        per_tile_val = {n: scored[n] for n in val_tiles}
         macro, pooled = scores(per_tile_val)
         best = max((h["val_macro"] for h in history), default=-1.0)
         history.append(
             {
                 "epoch": epoch + 1,
-                "loss": round(torch.stack(losses).mean().item(), 5),
+                "loss": round(sum(loss for loss, _ in parts) / world, 5),
                 "val_macro": round(macro, 5),
                 "val_flood_iou": round(pooled, 5),
                 "lr": round(lr, 7),
-                "seconds": round(time.monotonic() - began, 1),
+                "seconds": round(session.elapsed() - began, 1),
             }
         )
         print(" | ".join(f"{k} {v}" for k, v in history[-1].items()), flush=True)
@@ -393,16 +459,25 @@ def main(
                     "MAX_GPU_HOURS in kaggle/src/train.py, push, and run again to resume"
                 )
 
+    done, over = False, ""
     try:
         done = session.run_epochs(first, epochs, step)
-    except OverBudget as e:
-        print(f"STOPPED: {e}", flush=True)
-        session.write(finished=False, epoch=len(history), error=str(e))
-        return json.loads((work / "progress.json").read_text("utf-8"))
-
+    except OverBudget as e:  # on every rank: they share the clock
+        over = str(e)
     # finished only once the export is there: run_epochs has said True after the last epoch
     session.write(finished=False, epoch=len(history))
+    if world > 1:  # not in a `finally`: after an error on one rank it would wait for the others
+        dist.destroy_process_group()
+    if rank:
+        return {}
+    if over:
+        print(f"STOPPED: {over}", flush=True)
+        session.write(finished=False, epoch=len(history), error=over)
+    if over or not history:  # no history: the session was over before the first epoch
+        return json.loads((work / "progress.json").read_text("utf-8"))
+
     try:
+        model = build_model(None, flags["pre"]).to(device)  # without the training wrappers
         model.load_state_dict(torch.load(work / "best.pt", weights_only=True)["model"])
         _curves(work, history)
         _samples(work, model, val_tiles, device)
@@ -415,7 +490,8 @@ def main(
             "val_tiles": len(val_tiles),
             "splits_sha256": hashlib.sha256(data.SPLITS.read_bytes()).hexdigest(),
             "epochs": len(history),
-            "gpu_hours_this_session": round(session.elapsed() / 3600, 3),
+            "processes": world,
+            "gpu_hours_this_session": round((session.elapsed() - opened) / 3600, 3),
             "settings": {"batch": batch, "crop": crop, "crops_per_tile": per_tile}
             | {k: config[k] for k in ("lr", "ema", "shares")},
             "seed": SEED,
@@ -431,5 +507,84 @@ def main(
     return json.loads((work / "progress.json").read_text("utf-8"))
 
 
+def follow(cmd: list[str], silence: float = SILENCE) -> int:
+    """Run cmd, print its output as it comes (the public log), return its exit code.
+
+    Stops it after `silence` seconds without a line: a hang would eat the week's GPU quota.
+    """
+    env = os.environ | {"PYTHONPATH": os.pathsep.join(sys.path), "PYTHONUNBUFFERED": "1"}
+    pipe = subprocess.PIPE
+    p = subprocess.Popen(
+        cmd, stdout=pipe, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", env=env
+    )
+    heard = time.monotonic()
+
+    def watch() -> None:
+        while p.poll() is None:
+            if time.monotonic() - heard > silence:
+                print(f"STOPPED: no output for {silence:.0f} s", flush=True)
+                p.terminate()  # torch.distributed.run then stops its own children
+                return
+            time.sleep(min(silence, 5))
+
+    threading.Thread(target=watch, daemon=True).start()
+    assert p.stdout
+    for line in p.stdout:
+        heard = time.monotonic()
+        print(line, end="", flush=True)
+    return p.wait()
+
+
+def launch(
+    work: Path | None = None, previous: Path | None = None, unpacked: Path = Path("/tmp/tiles")
+) -> dict:
+    """Train every run of configs/train.toml in work/<run>/, going on from an earlier session.
+
+    Stops at the first run that does not finish and still ends normally, which keeps the output:
+    the finished runs and the checkpoint. The next session goes on from there.
+    """
+    work = work or work_dir("train")
+    previous = previous or find("train")
+    runs = tomllib.loads(CONFIG.read_text("utf-8"))["runs"]
+    number = 1
+    if previous:
+        number += json.loads((previous / "progress.json").read_text("utf-8"))["session"]
+        # all of them first: the session after this one sees only this one's output
+        for run in runs:
+            if (previous / run).is_dir():
+                shutil.copytree(previous / run, work / run, copy_function=shutil.copyfile)
+    session = Session(work, "train", number=number)
+    data.unpack(need("data"), unpacked)
+    # with both of these it does not look up the host name, which can hang (--standalone does)
+    here = ["--master-addr=127.0.0.1", "--master-port=29511"]
+    ranks = f"--nproc-per-node={max(1, torch.cuda.device_count())}"
+    start = [sys.executable, "-m", "torch.distributed.run", *here, ranks]
+    for run in runs:
+        progress = work / run / "progress.json"
+        if progress.exists() and json.loads(progress.read_text("utf-8"))["finished"]:
+            print(f"run {run}: finished in an earlier session", flush=True)
+            continue
+        args = [run, str(work / run), str(unpacked)]
+        if previous and progress.exists():
+            args.append(str(previous / run))
+        code = follow([*start, "kaggle/src/train.py", *args])
+        ended = json.loads(progress.read_text("utf-8")) if progress.exists() else {}
+        if not ended.get("finished"):  # the exit code alone does not undo a finished run
+            error = f"exit code {code}, see the log" if code else ended.get("error")
+            info = {"error": f"{run}: {error}"} if error else {}
+            session.write(finished=False, run=run, **info)
+            break
+    else:
+        session.write(finished=True)
+    return json.loads((work / "progress.json").read_text("utf-8"))
+
+
 if __name__ == "__main__":
-    main()
+    if "RANK" in os.environ:  # started by launch()
+        name, *folders = sys.argv[1:]
+        with open(os.devnull, "w") as nowhere:
+            quiet = os.environ["RANK"] != "0"  # its errors still show
+            with contextlib.redirect_stdout(nowhere) if quiet else contextlib.nullcontext():
+                main(*map(Path, folders), run=name)
+    else:
+        launch()

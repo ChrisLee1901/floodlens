@@ -1,6 +1,11 @@
 import csv
 import json
+import os
+import socket
+import subprocess
+import sys
 from collections import Counter
+from pathlib import Path
 
 import numpy as np
 import onnxruntime as ort
@@ -11,12 +16,6 @@ from session import Session
 
 import data
 from floodlens.preprocess import STD, dequantize, make_input
-
-
-@pytest.fixture(autouse=True)
-def no_real_runs(monkeypatch):
-    """Do not resume from Kaggle results downloaded to runs/ on this machine."""
-    monkeypatch.setattr(train, "find", lambda job: None)
 
 
 def fake_tile(seed, size=1024):
@@ -290,6 +289,158 @@ def test_a_val_split_that_cannot_be_scored_is_an_error(tmp_path, monkeypatch):
     folder = data_folder(tmp_path / "data", n_val=2)
     with pytest.raises(RuntimeError, match="val_macro"):
         train.main(tmp_path / "out", folder, epochs=1, **SMALL)
+
+
+def test_the_batches_of_two_ranks_make_up_those_of_one_process():
+    tiles = {str(k): np.full((5, 8, 8), k, "uint8") for k in range(7)}
+    crops = train.Crops(tiles, size=8, per_tile=3, seed=0)
+    crops.epoch = 3
+    whole, *parts = (
+        [x for x, _ in train.batches(crops, 4, 0, rank, world)]
+        for rank, world in ((0, 1), (0, 2), (1, 2))
+    )
+    assert [len(x) for x in whole] == [4] * 5  # 21 crops: the last one is left out
+    assert [[len(x) for x in part] for part in parts] == [[2] * 5] * 2
+    for x, a, b in zip(whole, *parts, strict=True):
+        assert torch.equal(x[::2], a) and torch.equal(x[1::2], b)
+
+
+# session_age: the ranks would disagree about the time, and one would wait for the other for ever
+RANK = """
+import os, sys, train
+from pathlib import Path
+work, tiles, hours, *previous = sys.argv[1:]
+if os.environ["RANK"] == "1":
+    train.session_age = lambda: 1e6
+small = {"weights": None, "per_tile": 4, "batch": 4, "workers": 0, "crop": 64}
+train.main(Path(work), Path(tiles), *map(Path, previous), epochs=2, max_hours=float(hours), **small)
+"""
+
+
+def two_ranks(*args):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = os.environ | {"PYTHONPATH": os.pathsep.join(sys.path), "WORLD_SIZE": "2"}
+    env |= {"MASTER_ADDR": "127.0.0.1", "MASTER_PORT": str(port), "OMP_NUM_THREADS": "1"}
+    cmd = [sys.executable, "-c", RANK, *map(str, args)]
+    ranks = [subprocess.Popen(cmd, env=env | {"RANK": str(k)}) for k in range(2)]
+    try:
+        assert [p.wait(timeout=240) for p in ranks] == [0, 0]
+    finally:
+        for p in ranks:
+            p.kill()
+
+
+def test_two_ranks_stop_together_and_resume(folder, tmp_path):
+    two_ranks(tmp_path / "s1", folder, 0)
+    progress = json.loads((tmp_path / "s1/progress.json").read_text())
+    assert not progress["finished"] and progress["epoch"] == 1 and "projected" in progress["error"]
+
+    two_ranks(tmp_path / "s2", folder, 1000, tmp_path / "s1")
+    progress = json.loads((tmp_path / "s2/progress.json").read_text())
+    assert progress["finished"] and progress["epoch"] == 2 and progress["job"] == "full"
+    env = json.loads((tmp_path / "s2/env.json").read_text())
+    assert env["processes"] == 2 and env["settings"]["batch"] == 4
+    # every val tile was scored, by one rank or the other
+    assert list(json.loads((tmp_path / "s2/val_per_tile.json").read_text())) == sorted(
+        event_tiles("val", 3)
+    )
+    keys = load(tmp_path / "s2/best.pt")["model"].keys()
+    assert keys == train.build_model(None).state_dict().keys()  # no "module." prefix
+
+
+def test_a_session_that_is_over_before_the_first_epoch_is_no_error(folder, tmp_path, monkeypatch):
+    monkeypatch.setattr(train, "session_age", lambda: 1e6)
+    p = train.main(tmp_path / "out", folder, epochs=1, **SMALL)
+    assert not p["finished"] and p["epoch"] == 0 and "error" not in p
+
+
+# --- launch(): the notebook's side
+
+
+@pytest.fixture
+def children(monkeypatch, tmp_path):
+    """launch() with fake training processes. `plan`: {run: (exit code, progress or None)}."""
+    plan, calls = {}, []
+
+    def follow(cmd):
+        run, work, tiles, *previous = cmd[cmd.index("kaggle/src/train.py") + 1 :]
+        calls.append((run, *previous))
+        assert tiles == str(tmp_path / "tiles")
+        assert "--master-port=" in " ".join(cmd)  # without it torch looks up the host name
+        code, progress = plan.get(run, (0, {"finished": True}))
+        if progress is not None:
+            Path(work).mkdir(parents=True, exist_ok=True)
+            Session(Path(work), run, elapsed0=0).write(**progress)
+        return code
+
+    monkeypatch.setattr(train, "follow", follow)
+    monkeypatch.setattr(train, "need", lambda job: tmp_path / job)
+    monkeypatch.setattr(train, "find", lambda job: None)
+    monkeypatch.setattr(data, "unpack", lambda src, dst: None)
+    return plan, calls
+
+
+def test_launch_trains_the_three_runs_in_their_own_folders(children, tmp_path):
+    children[0]["full"] = 1, {"finished": True}  # died on its way out, with all its files written
+    (tmp_path / "out").mkdir()
+    p = train.launch(tmp_path / "out", unpacked=tmp_path / "tiles")
+    assert p["finished"] and p["job"] == "train"
+    assert children[1] == [("full",), ("post_only",), ("no_dry",)]
+    # find("train") must not mistake a run's folder for the whole training
+    jobs = {
+        f.parent.name: json.loads(f.read_text())["job"] for f in tmp_path.rglob("progress.json")
+    }
+    assert jobs == {"out": "train", "full": "full", "post_only": "post_only", "no_dry": "no_dry"}
+
+
+@pytest.mark.parametrize(
+    "code, progress, error",
+    [
+        (1, None, "post_only: exit code 1"),
+        (1, {"finished": False}, "post_only: exit code 1"),
+        (0, {"finished": False, "error": "projected 9 h"}, "post_only: projected 9 h"),
+        (0, {"finished": False}, None),  # out of time: the next session just goes on
+    ],
+)
+def test_launch_keeps_what_is_done_and_the_next_session_goes_on(
+    children, tmp_path, code, progress, error
+):
+    plan, calls = children
+    plan["post_only"] = code, progress
+    one, two, three = (tmp_path / f"s{k}" for k in (1, 2, 3))
+    for folder in (one, two, three):
+        folder.mkdir()
+    p = train.launch(one, unpacked=tmp_path / "tiles")
+    assert not p["finished"] and calls == [("full",), ("post_only",)]
+    assert (error in p["error"]) if error else "error" not in p
+
+    # the second session dies before it writes anything: the checkpoint must still be passed on
+    (one / "post_only").mkdir(exist_ok=True)
+    (one / "post_only/checkpoint.pt").write_text("epoch 7")
+    Session(one / "post_only", "post_only", elapsed0=0).write(finished=False)
+    plan["post_only"] = 1, None
+    calls.clear()
+    p = train.launch(two, one, unpacked=tmp_path / "tiles")
+    assert not p["finished"] and p["session"] == 2
+    assert calls == [("post_only", str(one / "post_only"))]
+    assert (two / "post_only/checkpoint.pt").read_text() == "epoch 7"
+
+    plan.clear()
+    calls.clear()
+    p = train.launch(three, two, unpacked=tmp_path / "tiles")
+    assert p["finished"] and p["session"] == 3
+    assert calls == [("post_only", str(two / "post_only")), ("no_dry",)]
+
+
+def test_follow_passes_the_output_on_and_stops_a_silent_process(capfd):
+    assert train.follow([sys.executable, "-c", "print('epoch 1'); raise SystemExit(3)"]) == 3
+    assert "epoch 1" in capfd.readouterr().out
+    hang = "import time; print('epoch 1', flush=True); time.sleep(600)"
+    assert train.follow([sys.executable, "-c", hang], silence=3) != 0
+    out = capfd.readouterr().out
+    assert "epoch 1" in out and "no output for 3 s" in out
 
 
 def test_loss_falls_in_20_steps():
