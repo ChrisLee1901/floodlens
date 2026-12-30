@@ -15,3 +15,5 @@ Repo: https://github.com/ChrisLee1901/floodlens
 
 - Khóa cache reference JSON thiếu `DARK_VH`; `evaluate.py` log tiêu chí 5 chưa nhắc ADR 0011.
 - Chưa đo tốc độ INT8 trên trình duyệt thật.
+- `kaggle/src/evaluate.py` ghi cứng mục đích mở `vn_dev` là "third look (ADR 0011)": sửa trước lần chạy `evaluate` kế tiếp, nếu không `experiments/dev_uses.csv` ghi sai.
+- `kaggle/src/train.py` có `MAX_GPU_HOURS = 3.7` là trần của Phase 0: đặt lại khi bắt đầu Phase 2.

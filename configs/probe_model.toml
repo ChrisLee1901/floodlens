@@ -1,5 +1,5 @@
 # Phase 0 probe model, assets of the GitHub Release `model-probe-v2`. Used by scripts/probe_live.py.
-# Add an [int8] entry once a rung of the INT8 ladder passes (ADR 0009); int8 is refused until then.
+# [int8] is the per_channel rung that passed the gate (ADR 0009).
 
 [fp32]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/model-probe-v2/model-fp32.onnx"
