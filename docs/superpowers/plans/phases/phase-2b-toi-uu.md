@@ -61,7 +61,7 @@ Gọi U là số giờ phiên của một lượt v1, đọc từ `metrics.csv`.
 
 **Files:** Create `src/floodlens/experiments.py`, `kaggle/src/{sweep,diagnose}.py`, `experiments/runs.csv`, `docs/experiments.md`; Modify `src/floodlens/metrics.py`, `experiments/dev_uses.csv`; Test `tests/test_experiments.py`
 
-**Interfaces** (`macro_flood_iou` đã có từ Task 2.3): `macro_flood_iou(per_event: dict[str, Confusion], min_flood_px=10_000, min_tiles=3) -> float`; `paired_event_ci(a, b, n=2000, seed=0, level=0.90) -> tuple[float, float]`; `verdict(diff, ci, dry_fp_new, dry_fp_old) -> Literal["keep", "drop"]`.
+**Interfaces** (`macro_flood_iou` đã có từ Task 2.3): `macro_flood_iou(per_event: dict[str, ndarray (n_tiles, 4, 4)], min_flood_px=10_000, min_tiles=3) -> float`; `paired_event_ci(a, b, n=2000, seed=0, level=0.90) -> tuple[float, float]`; `verdict(diff, ci, dry_fp_new, dry_fp_old) -> Literal["keep", "drop"]`.
 
 - [ ] Test: activation thiếu điểm lũ bị bỏ khỏi trung bình, không tính là 0; hai model giống hệt cho hiệu 0; tăng 0,009 thì `drop`; cận dưới bằng 0 thì `drop`; `dry_fp_raw` 4,9% → 5,1% thì `drop`, 8% → 7% thì qua, 8% → 8,1% thì `drop`.
 - [ ] `sweep.py` nhận danh sách cấu hình, xếp hàng cho hai GPU, tiếp tục được sau khi hết phiên.

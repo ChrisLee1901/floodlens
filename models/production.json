@@ -1,0 +1,47 @@
+{
+  "name": "unet-r18-v1",
+  "kind": "onnx",
+  "url": "https://github.com/ChrisLee1901/floodlens/releases/download/model-unet-r18-v1/model-int8.onnx",
+  "sha256": "4ccd00064f9fb20d0768dcf97580e5851fec4cd17d552bc3d1a19ec20361eb4a",
+  "precision": "int8",
+  "inputs": [
+    {
+      "name": "pre_vv",
+      "min": -35.0,
+      "max": 5.0
+    },
+    {
+      "name": "pre_vh",
+      "min": -35.0,
+      "max": 5.0
+    },
+    {
+      "name": "post_vv",
+      "min": -35.0,
+      "max": 5.0
+    },
+    {
+      "name": "post_vh",
+      "min": -35.0,
+      "max": 5.0
+    }
+  ],
+  "postprocess": {
+    "flood_threshold": 0.5,
+    "max_slope_deg": 5,
+    "min_area_ha": 0.5,
+    "seasonal_from": "12-20",
+    "seasonal_to": "08-31"
+  },
+  "trained_commit": "b5b20038a3c93519c15e9ca996ddede45cf9a2a7",
+  "splits_sha256": "f1b908e1b8c7847d90d54837eb2af76048c30273a17c46e23407207041f0d3b7",
+  "kaggle_url": "https://www.kaggle.com/code/danhthin/floodlens-train-a",
+  "metrics": {
+    "val_flood_iou": 0.4444,
+    "val_macro": 0.3779,
+    "vn_dev_flood_iou": 0.3587,
+    "dry_fp_raw": 0.00418,
+    "dry_fp_final": 0.00044,
+    "vn_test": null
+  }
+}

@@ -6,6 +6,13 @@ Repo: https://github.com/ChrisLee1901/floodlens
 
 **Phase 1 xong:** `floodlens run --area <vùng> --since <ngày> [--until <ngày>]` ra `runs/live/<lượt>/{mask.tif,pass.json}` bằng `change_rule`. Phase 0: `docs/adr/0001-kha-thi.md`. Hình chạy thật: `docs/images/phase1-quang-nam-20251102.png`.
 
+## Phase 2 đang dở (nhánh `phase-2`, 2026-12-31)
+
+- Code đã xong và review: ghi dữ liệu theo phần, train DDP ba lượt, `export.py`, `evaluate.py`, `production.py`. Ledger và thiết kế: `.superpowers/sdd/phase-2-huan-luyen/{progress,preflight}.md` (không commit).
+- Xong: `data`, `train` (3 lượt), đo `dry_fp`, chọn v1 = `full` (`docs/ablation.md`).
+- Xong: `evaluate` (INT8 đạt, `vn_dev` đã mở một lần), `models/production.json`, `docs/model-card.md`.
+- Còn: review toàn nhánh, PR, merge, rồi release `model-unet-r18-v1` (sau khi CI trên `main` xanh).
+
 ## Làm tiếp
 
 1. Phase 2: `docs/superpowers/plans/phases/phase-2-huan-luyen.md`. Phase 4 chạy song song được.

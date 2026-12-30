@@ -9,6 +9,8 @@ two passes for `train` and `val`, the pair a live run would pick for `vn_dev`.
 import csv
 import hashlib
 import json
+import math
+import shutil
 import subprocess
 import time
 import urllib.request
@@ -17,7 +19,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
-from functools import cache
+from functools import cache, partial
 from pathlib import Path
 
 import fetch_gfm
@@ -49,6 +51,8 @@ CHUNK = 64  # tiles between two looks at the clock
 WAITS = (60, 300, 300, 300)  # seconds before reading the tiles with network errors again
 LAST_READ = STOP - 30 * 60  # leaves time to write the output; the next session goes on
 SIZE = 1024
+MAX_OUTPUT = 19e9  # bytes of .npz; Kaggle keeps 20 GB of output
+UNPACKED = ("train", "val", "dry_train")  # not vn_dev: only its logged load_split reads it
 IGNORE = CLASSES["nodata"]
 BANDS = ("pre_vv", "pre_vh", "post_vv", "post_vh", "label")
 # vn_dev also keeps GEOID's own pair (a side column only) and the GFM layer (255 = not judged)
@@ -113,21 +117,64 @@ def log_dev(purpose: str | None) -> None:
 
 
 def write_split(split: str, tiles: dict[str, np.ndarray], folder: Path) -> None:
+    """Add tiles to <split>.npz, which is made if absent."""
     _check(tiles, split)
     path = folder / f"{split}.npz"
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+    with zipfile.ZipFile(path, "a", zipfile.ZIP_DEFLATED, compresslevel=1) as z:
+        if twice := {f"{n}.npy" for n in tiles} & set(z.namelist()):
+            raise ValueError(f"tiles twice in {path.name}: {sorted(twice)[:5]}")
         for name, array in tiles.items():
             with z.open(f"{name}.npy", "w") as f:
                 np.lib.format.write_array(f, array)
+    if (size := sum(p.stat().st_size for p in folder.glob("*.npz"))) > MAX_OUTPUT:
+        raise RuntimeError(
+            f"{size / 1e9:.1f} GB of tiles is over the {MAX_OUTPUT / 1e9:g} GB limit"
+        )
+
+
+def unpack(src: Path, dst: Path) -> None:
+    """One array file per split under `dst`, for load_split to memory-map.
+
+    All tiles are about 17 GB: the training processes share the pages instead of each holding them.
+    """
+    dst.mkdir(parents=True, exist_ok=True)
+    for split in UNPACKED:
+        target = dst / f"{split}.npy"
+        if target.exists():
+            continue
+        with np.load(src / f"{split}.npz") as z:
+            names = sorted(z.files)
+            _check(names, split)
+            if not names:
+                continue
+            shape = (len(names), *z[names[0]].shape)
+            need, free = math.prod(shape), shutil.disk_usage(dst).free
+            print(f"unpack {split}: {need / 1e9:.1f} GB, {free / 1e9:.1f} GB free", flush=True)
+            if need > free:
+                raise RuntimeError(f"not enough free space in {dst} to unpack {split}")
+            part = dst / f"{split}.part"
+            out = np.lib.format.open_memmap(part, "w+", np.uint8, shape)
+            for i, name in enumerate(names):
+                out[i] = z[name]
+            out.flush()
+            del out  # close the map before the rename
+        (dst / f"{split}.json").write_text(json.dumps(names), "utf-8")
+        part.replace(target)  # only a complete split has this name
 
 
 def load_split(split: str, folder: Path, purpose: str | None = None) -> dict[str, np.ndarray]:
+    """{tile: array} in name order. From an `unpack`ed folder the arrays are read-only maps."""
     _check([], split)
     if split == "vn_dev":
         log_dev(purpose)
+    if (path := folder / f"{split}.npy").exists():
+        names = json.loads((folder / f"{split}.json").read_text("utf-8"))
+        _check(names, split)
+        # one map for the whole split: a map per tile would run out of file handles
+        return dict(zip(names, map(np.asarray, np.load(path, mmap_mode="r")), strict=True))
     with np.load(folder / f"{split}.npz") as z:
         _check(z.files, split)
-        return {name: z[name] for name in z.files}
+        return {name: z[name] for name in sorted(z.files)}
 
 
 # --- reading
@@ -334,16 +381,17 @@ def read_split(
     wanted: list[str],
     read: Callable[[str], np.ndarray],
     session: Session,
-    good: dict[str, np.ndarray],
+    done: set[str],
     broken: dict[str, str],
+    keep: Callable[[dict[str, np.ndarray]], None],
     workers: int = WORKERS,
 ) -> dict[str, str]:
-    """Fill `good` and `broken` with the tiles that are in neither yet.
+    """Read the tiles that are neither `done` nor `broken`; each chunk of good ones goes to `keep`.
 
     Returns the tiles left over, with the reason: a network error that outlasted every wait, or no
     time. They are never counted as broken.
     """
-    left = {t: "not read yet" for t in wanted if t not in good and t not in broken}
+    left = {t: "not read yet" for t in wanted if t not in done and t not in broken}
     for wait in (0, *WAITS):
         if not left or session.elapsed() + wait > LAST_READ:
             break
@@ -356,41 +404,57 @@ def read_split(
                 break
             got, bad = read_all(todo[i : i + CHUNK], read, workers)
             network = {t: why for t, why in bad.items() if why.startswith("ReadFailed")}
-            good |= got
+            keep(got)
+            done.update(got)  # in place: the caller counts it
             broken |= {t: why for t, why in bad.items() if t not in network}
             left = {t: why for t, why in left.items() if t not in got and t not in broken}
             left |= network
-            print(f"{len(good)} tiles read, {session.elapsed():.0f} s", flush=True)
+            print(f"{len(done)} tiles read, {session.elapsed():.0f} s", flush=True)
     return left
 
 
-def _entry(wanted: int, good: dict[str, np.ndarray], broken: dict[str, str]) -> dict:
+def _count(pixels: np.ndarray, tiles: Iterable[np.ndarray]) -> None:
+    """Add the label values of stored tiles to `pixels` (256 bins)."""
+    for tile in tiles:
+        pixels += np.bincount(tile[4].ravel(), minlength=256)
+
+
+def _entry(wanted: int, tiles: int, pixels: np.ndarray, broken: dict[str, str]) -> dict:
     """One split's part of data_report.json."""
-    labels = [np.bincount(a[4].ravel(), minlength=256) for a in good.values()]
-    pixels = np.sum(labels, axis=0) if labels else np.zeros(256, int)
+    labels = {k: int(pixels[v]) for k, v in CLASSES.items() if k != "seasonal"}
+    total = max(sum(labels.values()), 1)
     return {
         "wanted": wanted,
-        "tiles": len(good),
+        "tiles": tiles,
         "dropped": Counter(why.split(": ", 1)[1] for why in broken.values()),
         "broken": broken,
-        "label_pixels": {k: int(pixels[v]) for k, v in CLASSES.items() if k != "seasonal"},
+        "label_pixels": labels,
+        "label_share": {k: round(v / total, 5) for k, v in labels.items()},
     }
 
 
 def build_dry(work: Path, session: Session) -> tuple[dict[str, str], dict]:
     """Write dry_train.npz. Every session that gets here builds it anew: 8 passes, minutes."""
     passes = _dry_passes()
-    good: dict[str, np.ndarray] = {}
     broken: dict[str, str] = {}
+    pixels, names = np.zeros(256, "int64"), []
+    (work / "dry_train.npz").unlink(missing_ok=True)
+    write_split("dry_train", {}, work)
+
+    def keep(got: dict[str, np.ndarray]) -> None:
+        tiles = {n: a for p in got for n, a in zip(passes[p].names, got[p], strict=True)}
+        for name in [n for n, a in tiles.items() if (a[4] == IGNORE).all()]:
+            broken[name] = "BadTile: no labelled pixel with both images"
+            del tiles[name]
+        write_split("dry_train", tiles, work)
+        _count(pixels, tiles.values())
+        names.extend(tiles)
+
     # one pass at a time: two of them may write the same cached read, and each holds a whole area
-    left = read_split(list(passes), dry_pass, session, good, broken, workers=1)
-    tiles = {n: a for p in good for n, a in zip(passes[p].names, good[p], strict=True)}
-    for name in [n for n, a in tiles.items() if (a[4] == IGNORE).all()]:
-        broken[name] = "BadTile: no labelled pixel with both images"
-        del tiles[name]
-    write_split("dry_train", tiles, work)
+    left = read_split(list(passes), dry_pass, session, set(), broken, keep, workers=1)
     wanted = sum(len(p.windows) for p in passes.values())
-    return left, _entry(wanted, tiles, broken) | {"passes": len(passes), "references": DRY_PAIRS}
+    entry = _entry(wanted, len(names), pixels, broken)
+    return left, entry | {"passes": len(passes), "references": DRY_PAIRS}
 
 
 # --- the official change_rule baseline
@@ -435,10 +499,19 @@ def _csv(path: Path, rows: list[dict]) -> None:
         out.writerows(rows)
 
 
+def _keep(
+    split: str, work: Path, pixels: np.ndarray, report: dict, tiles: dict[str, np.ndarray]
+) -> None:
+    write_split(split, tiles, work)
+    _count(pixels, tiles.values())
+    if split == "vn_dev":
+        report["vn_dev_with_gfm"] += sum(bool((a[9] != IGNORE).any()) for a in tiles.values())
+
+
 def main(
     work: Path | None = None,
-    n_train: int = 1500,
-    n_val: int = 100,
+    n_train: int | None = None,
+    n_val: int | None = None,
     n_dev: int | None = None,
     previous: Path | None = None,
 ) -> dict:
@@ -462,40 +535,64 @@ def main(
     report |= {"splits_sha256": hashlib.sha256(SPLITS.read_bytes()).hexdigest(), "splits": {}}
     old = json.loads((previous / "data_report.json").read_text("utf-8")) if previous else {}
     DEV_PAIRS.update(old.get("vn_dev_pairs", {}))
+    report["vn_dev_with_gfm"] = old.get("vn_dev_with_gfm", 0)
     left: dict[str, str] = {}
     for split, wanted in names.items():
-        good, broken = {}, {}
-        if previous and split in old["splits"]:
-            good = load_split(split, previous, purpose="go on building, no score computed")
+        path = work / f"{split}.npz"
+        broken: dict[str, str] = {}
+        pixels = np.zeros(256, "int64")
+        if previous != work:  # equal only in a local rerun, whose tiles are already there
+            path.unlink(missing_ok=True)
+            if previous:
+                shutil.copyfile(previous / path.name, path)
+        write_split(split, {}, work)
+        with zipfile.ZipFile(path) as z:
+            done = {n.removesuffix(".npy") for n in z.namelist()}
+        _check(done, split)
+        if previous:
             broken = old["splits"][split]["broken"]
-        if not left:  # after a lasting failure only pass on what earlier sessions had
-            left = read_split(
-                wanted, dev_tile if split == "vn_dev" else pc_tile, session, good, broken
-            )
-        good = {t: good[t] for t in wanted if t in good}
-        write_split(split, good, work)
-        report["splits"][split] = _entry(len(wanted), good, broken)
-        print(f"{split}: {len(good)}/{len(wanted)} tiles, {session.elapsed():.0f} s, dropped "
+            for name, n in old["splits"][split]["label_pixels"].items():
+                pixels[CLASSES[name]] = n
+        read = dev_tile if split == "vn_dev" else pc_tile
+        keep = partial(_keep, split, work, pixels, report)
+        # out of time, it reads nothing and returns what is missing
+        missing = read_split(wanted, read, session, done, broken, keep)
+        left |= missing
+        report["splits"][split] = _entry(len(wanted), len(done), pixels, broken)
+        print(f"{split}: {len(done)}/{len(wanted)} tiles, {path.stat().st_size / 1e9:.2f} GB, "
+              f"{session.elapsed():.0f} s, dropped "
               f"{dict(report['splits'][split]['dropped'])}", flush=True)  # fmt: skip
-        if split == "val" and not left:
-            table = sweep(good)
+        if split == "val" and not missing:
+            tiles = load_split("val", work)
+            table = sweep(tiles)
             _csv(work / "sweep.csv", table)
-            (work / "baseline.toml").write_text(baseline_toml(best(table), len(good)), "utf-8")
+            (work / "baseline.toml").write_text(baseline_toml(best(table), len(tiles)), "utf-8")
+            del tiles
             print("change_rule:", best(table))
         if split == "vn_dev":
             report["vn_dev_pairs"] = DEV_PAIRS
-            report["vn_dev_with_gfm"] = sum(bool((a[9] != IGNORE).any()) for a in good.values())
-    if not left:
-        left, report["splits"]["dry_train"] = build_dry(work, session)
-        entry = report["splits"]["dry_train"]
-        print(f"dry_train: {entry['tiles']}/{entry['wanted']} tiles, {session.elapsed():.0f} s, "
-              f"dropped {dict(entry['dropped'])}", flush=True)  # fmt: skip
+    missing, report["splits"]["dry_train"] = build_dry(work, session)
+    left |= missing
+    entry = report["splits"]["dry_train"]
+    size = (work / "dry_train.npz").stat().st_size / 1e9
+    print(f"dry_train: {entry['tiles']}/{entry['wanted']} tiles, {size:.2f} GB, "
+          f"{session.elapsed():.0f} s, "
+          f"dropped {dict(entry['dropped'])}", flush=True)  # fmt: skip
     report["hours"] = round(session.elapsed() / 3600, 3)
     text = json.dumps(report, indent=1)
     (work / "data_report.json").write_text(text, "utf-8")
     if left:
         print(f"UNFINISHED, the next session goes on: {left}", flush=True)
-    session.write(finished=not left, left=left)
+    # never dropped (Task 2.1), and resuming the same code would only fail again: an "error" makes
+    # scripts/kaggle_run.py stop, and go on from these tiles with the next commit
+    failed = before.get("left", {})
+    stuck = [
+        t
+        for t, why in left.items()
+        if why.startswith("ReadFailed") and failed.get(t, "").startswith("ReadFailed")
+    ]
+    error = {"error": f"unreadable in two sessions: {stuck}"} if stuck else {}
+    session.write(finished=not left, left=left, **error)
     return json.loads(text)
 
 

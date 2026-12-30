@@ -1,20 +1,21 @@
 import csv
 import json
+import os
+import socket
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
 
 import numpy as np
+import onnxruntime as ort
 import pytest
 import torch
 import train
 from session import Session
 
 import data
-from floodlens.preprocess import dequantize, make_input
-
-
-@pytest.fixture(autouse=True)
-def no_real_runs(monkeypatch):
-    """Do not resume from Kaggle results downloaded to runs/ on this machine."""
-    monkeypatch.setattr(train, "find", lambda job: None)
+from floodlens.preprocess import STD, dequantize, make_input
 
 
 def fake_tile(seed, size=1024):
@@ -55,7 +56,7 @@ def test_crops_flip_image_and_label_together_and_change_per_epoch():
     rng = np.random.default_rng(0)
     tile = rng.integers(1, 256, (5, 1024, 1024)).astype("uint8")
     tile[4] = tile[3]  # the label copies post_vh, so any misalignment shows
-    crops = train.Crops({"a": tile}, size=64, per_tile=30, seed=0)
+    crops = train.Crops({"a": tile}, size=64, per_tile=30, seed=0, noise=False)
     lut = make_input(*(dequantize(np.tile(np.arange(256, dtype="uint8"), (2, 1, 1))),) * 2)[3, 0]
     seen = set()
     for i in range(len(crops)):
@@ -67,6 +68,88 @@ def test_crops_flip_image_and_label_together_and_change_per_epoch():
     assert torch.equal(first, crops[0][1])  # reproducible within an epoch
     crops.epoch = 1
     assert not torch.equal(first, crops[0][1])
+
+
+def test_the_lookup_table_is_bit_identical_to_make_input():
+    codes = np.random.default_rng(0).integers(0, 256, (4, 64, 64)).astype("uint8")
+    codes[:, 0, :4] = 0, 1, 254, 255
+    linear = dequantize(codes)
+    want = make_input(linear[:2], linear[2:])
+    got = train._normalised(codes)
+    assert got.dtype == want.dtype and np.array_equal(got, want)
+
+
+def test_noise_is_one_offset_per_date_and_speckle_in_half_of_the_crops():
+    tile = np.full((5, 64, 64), 100, "uint8")
+    tile[4] = 0
+    tile[:4, :8, :8] = 0  # no data
+    clean, noisy = (
+        train.Crops({"a": tile}, size=64, per_tile=200, seed=0, noise=n) for n in (False, True)
+    )
+    std = np.tile(STD, (2, 1, 1))
+    speckled, offsets = 0, []
+    for i in range(200):
+        (x, y), (z, w) = clean[i], noisy[i]
+        assert torch.equal(y, w)
+        db = (z - x).numpy() * std
+        hole = x.numpy() == make_input(*np.full((2, 2, 1, 1), np.nan))[0, 0, 0]
+        assert hole.sum() == 4 * 64 and (db[hole] == 0).all()
+        values = [db[c][~hole[c]] for c in range(4)]
+        if values[0].std() > 0.5:
+            speckled += 1
+            assert all(0.9 < v.std() < 1.1 for v in values)
+        else:
+            assert all(v.std() < 1e-4 for v in values)
+            d = [v.mean() for v in values]
+            assert d[0] == pytest.approx(d[1], abs=1e-4) and d[2] == pytest.approx(d[3], abs=1e-4)
+            offsets.append((d[0], d[2]))
+    assert 70 < speckled < 130
+    offsets = np.array(offsets)
+    assert np.abs(offsets).max() <= 1.001 and offsets.min() < -0.8 and offsets.max() > 0.8
+    assert np.abs(offsets[:, 0] - offsets[:, 1]).max() > 0.5  # the dates are drawn apart
+
+
+def test_noise_never_leaves_the_range_of_the_codes():
+    tile = np.zeros((5, 64, 64), "uint8")
+    tile[:4, :32], tile[:4, 32:] = 1, 255
+    ends = train._normalised(tile[:4])
+    lo, hi = ends.min(axis=(1, 2)), ends.max(axis=(1, 2))
+    crops = train.Crops({"a": tile}, size=64, per_tile=20, seed=0)
+    for i in range(20):
+        x = crops[i][0].numpy()
+        assert (x.min(axis=(1, 2)) >= lo).all() and (x.max(axis=(1, 2)) <= hi).all()
+
+
+def test_draws_follow_the_shares_of_the_groups():
+    groups = ["flood"] * 2 + ["no_flood"] * 6 + ["dry"] * 2
+    shares = {"flood": 0.5, "no_flood": 0.4, "dry": 0.1}
+    weights = train.tile_weights(groups, shares)
+    assert weights.sum() == pytest.approx(1) and weights[0] == pytest.approx(0.25)
+    without_dry = train.tile_weights(groups[:8], shares)
+    assert without_dry[:2].sum() == pytest.approx(5 / 9)  # still 5 : 4
+
+    tiles = {str(k): np.full((5, 8, 8), k, "uint8") for k in range(10)}
+    crops = train.Crops(tiles, size=8, per_tile=400, seed=0, weights=weights, noise=False)
+    assert len(crops) == 4000
+    first = [int(crops[i][1][0, 0]) for i in range(len(crops))]
+    drawn = Counter(groups[k] for k in first)
+    for group, share in shares.items():
+        assert drawn[group] / 4000 == pytest.approx(share, abs=0.03)
+    crops.epoch = 1
+    assert [int(crops[i][1][0, 0]) for i in range(50)] != first[:50]
+    crops.epoch = 0
+    assert [int(crops[i][1][0, 0]) for i in range(50)] == first[:50]
+
+
+def test_post_only_does_not_see_the_image_before():
+    full, post = train.build_model(None).eval(), train.build_model(None, pre=False).eval()
+    assert isinstance(post, train.PostOnly) and full.state_dict().keys() == post.state_dict().keys()
+    x = torch.randn(1, 4, 64, 64)
+    other = x.clone()
+    other[:, :2] = torch.randn(1, 2, 64, 64)
+    with torch.no_grad():
+        assert torch.equal(post(x), post(other))
+        assert not torch.equal(full(x), full(other))
 
 
 def test_loss_ignores_255_and_survives_a_batch_without_labels():
@@ -85,13 +168,18 @@ def test_loss_ignores_255_and_survives_a_batch_without_labels():
     assert train.loss_fn(perfect, label).item() < 1e-3
 
 
-@pytest.fixture
-def folder(tmp_path):
-    """The output of the data notebook: 2 train tiles, 1 dry_train tile and 1 val tile."""
-    out = tmp_path / "data"
+def event_tiles(split, n):
+    """n tiles of one event of the split: val_macro needs three of them."""
+    names = data.split_tiles(split)
+    event = next(e for e, k in Counter(t.split("-")[0] for t in names).items() if k >= n)
+    return [t for t in names if t.split("-")[0] == event][:n]
+
+
+def data_folder(out, n_val=3):
+    """The output of the data notebook: 2 train tiles, 1 dry_train tile and n_val val tiles."""
     out.mkdir()
-    for split, n in (("train", 2), ("val", 1)):
-        names = data.split_tiles(split, n)
+    for split, names in (("train", data.split_tiles("train", 2)), ("val", event_tiles("val", 3))):
+        names = names if split == "train" else names[:n_val]
         data.write_split(split, {t: fake_tile(k) for k, t in enumerate(names)}, out)
     name = next(iter(data._dry_passes().values())).names[0]
     data.write_split("dry_train", {name: fake_tile(2)}, out)
@@ -99,7 +187,16 @@ def folder(tmp_path):
     return out
 
 
+@pytest.fixture
+def folder(tmp_path):
+    return data_folder(tmp_path / "data")
+
+
 SMALL = {"weights": None, "per_tile": 4, "batch": 4, "workers": 0, "crop": 64}
+
+
+def load(path):
+    return torch.load(path, weights_only=True)
 
 
 def test_train_then_resume_gives_the_same_model_as_one_run(folder, tmp_path):
@@ -119,18 +216,231 @@ def test_train_then_resume_gives_the_same_model_as_one_run(folder, tmp_path):
     rest = train.main(tmp_path / "s2", folder, previous=first, epochs=2, **SMALL)
     assert rest["finished"] and rest["epoch"] == 2 and rest["session"] == 2
 
-    a, b = (
-        torch.load(tmp_path / d / "best.pt", weights_only=True)["model"] for d in ("whole", "s2")
-    )
-    for key in a:
-        torch.testing.assert_close(a[key], b[key])
+    for name, key in (("best.pt", "model"), ("checkpoint.pt", "ema"), ("checkpoint.pt", "model")):
+        a, b = (load(tmp_path / d / name)[key] for d in ("whole", "s2"))
+        for k in a:
+            torch.testing.assert_close(a[k], b[k])
     rows = list(csv.DictReader((tmp_path / "s2/metrics.csv").open()))
-    assert [r["epoch"] for r in rows] == ["1", "2"]
-    for name in ("curves.png", "samples.png", "env.json", "checkpoint.pt"):
+    assert [r["epoch"] for r in rows] == ["1", "2"] and "val_flood_iou" in rows[0]
+    for name in ("curves.png", "samples.png", "env.json", "checkpoint.pt", "model-fp32.onnx"):
         assert (tmp_path / "s2" / name).stat().st_size > 0
     env = json.loads((tmp_path / "s2/env.json").read_text())
     assert env["packages"]["timm"] == "1.0.32" and env["train_tiles"] == 3
-    assert env["dry_train_tiles"] == 1
+    assert env["dry_train_tiles"] == 1 and len(env["splits_sha256"]) == 64
+    assert env["onnx_vs_torch_max_logit_gap"] <= 1e-3
+
+    # val_per_tile.json is that of the best epoch
+    per_tile = json.loads((tmp_path / "s2/val_per_tile.json").read_text())
+    assert set(per_tile) == set(event_tiles("val", 3))
+    macro = train.macro_flood_iou({"e": np.array(list(per_tile.values()))})
+    assert max(float(r["val_macro"]) for r in rows) == pytest.approx(macro, abs=1e-5)
+
+
+def test_the_saved_model_is_the_moving_average(folder, tmp_path):
+    train.main(tmp_path / "out", folder, epochs=1, **SMALL)
+    best, state = load(tmp_path / "out/best.pt")["model"], load(tmp_path / "out/checkpoint.pt")
+    assert all(torch.equal(v, state["ema"][f"module.{k}"]) for k, v in best.items())
+    assert not all(torch.equal(v, state["model"][k]) for k, v in best.items())
+
+
+@pytest.mark.parametrize("run, dry", [("post_only", 1), ("no_dry", 0)])
+def test_the_other_runs(folder, tmp_path, run, dry):
+    assert train.main(tmp_path / run, folder, run=run, epochs=1, **SMALL)["finished"]
+    env = json.loads((tmp_path / run / "env.json").read_text())
+    assert env["run"] == run and env["dry_train_tiles"] == dry and env["train_tiles"] == 2 + dry
+    session = ort.InferenceSession(tmp_path / run / "model-fp32.onnx")
+    x = np.random.default_rng(0).normal(size=(1, 4, 512, 512)).astype("float32")
+    other = x.copy()
+    other[:, :2] += 1
+    a, b = (np.asarray(session.run(None, {"input": v})[0]) for v in (x, other))
+    assert np.array_equal(a, b) == (run == "post_only")
+
+
+def no_training(*args):
+    raise AssertionError("trained")
+
+
+def test_a_failed_export_is_not_finished_and_only_the_export_is_redone(
+    folder, tmp_path, monkeypatch
+):
+    def broken(model, path):
+        progress = json.loads((path.parent / "progress.json").read_text())
+        assert not progress["finished"]  # a killed process must not leave a finished run
+        raise RuntimeError("no ONNX today")
+
+    real = train.export
+    monkeypatch.setattr(train, "export", broken)
+    first = train.main(tmp_path / "s1", folder, epochs=1, **SMALL)
+    assert not first["finished"] and first["epoch"] == 1 and "no ONNX today" in first["error"]
+
+    monkeypatch.setattr(train, "loss_fn", no_training)
+    again = train.main(tmp_path / "s2", folder, previous=tmp_path / "s1", epochs=1, **SMALL)
+    assert not again["finished"] and again["session"] == 2
+
+    monkeypatch.setattr(train, "export", real)
+    last = train.main(tmp_path / "s3", folder, previous=tmp_path / "s2", epochs=1, **SMALL)
+    assert last["finished"] and last["session"] == 3 and "error" not in last
+    for name in ("model-fp32.onnx", "metrics.csv", "checkpoint.pt", "val_per_tile.json"):
+        assert (tmp_path / "s3" / name).stat().st_size > 0
+
+
+def test_a_val_split_that_cannot_be_scored_is_an_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(train, "loss_fn", no_training)  # found before the first epoch
+    folder = data_folder(tmp_path / "data", n_val=2)
+    with pytest.raises(RuntimeError, match="val_macro"):
+        train.main(tmp_path / "out", folder, epochs=1, **SMALL)
+
+
+def test_the_batches_of_two_ranks_make_up_those_of_one_process():
+    tiles = {str(k): np.full((5, 8, 8), k, "uint8") for k in range(7)}
+    crops = train.Crops(tiles, size=8, per_tile=3, seed=0)
+    crops.epoch = 3
+    whole, *parts = (
+        [x for x, _ in train.batches(crops, 4, 0, rank, world)]
+        for rank, world in ((0, 1), (0, 2), (1, 2))
+    )
+    assert [len(x) for x in whole] == [4] * 5  # 21 crops: the last one is left out
+    assert [[len(x) for x in part] for part in parts] == [[2] * 5] * 2
+    for x, a, b in zip(whole, *parts, strict=True):
+        assert torch.equal(x[::2], a) and torch.equal(x[1::2], b)
+
+
+# session_age: the ranks would disagree about the time, and one would wait for the other for ever
+RANK = """
+import os, sys, train
+from pathlib import Path
+work, tiles, hours, *previous = sys.argv[1:]
+if os.environ["RANK"] == "1":
+    train.session_age = lambda: 1e6
+small = {"weights": None, "per_tile": 4, "batch": 4, "workers": 0, "crop": 64}
+train.main(Path(work), Path(tiles), *map(Path, previous), epochs=2, max_hours=float(hours), **small)
+"""
+
+
+def two_ranks(*args):
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    env = os.environ | {"PYTHONPATH": os.pathsep.join(sys.path), "WORLD_SIZE": "2"}
+    env |= {"MASTER_ADDR": "127.0.0.1", "MASTER_PORT": str(port), "OMP_NUM_THREADS": "1"}
+    cmd = [sys.executable, "-c", RANK, *map(str, args)]
+    ranks = [subprocess.Popen(cmd, env=env | {"RANK": str(k)}) for k in range(2)]
+    try:
+        assert [p.wait(timeout=240) for p in ranks] == [0, 0]
+    finally:
+        for p in ranks:
+            p.kill()
+
+
+def test_two_ranks_stop_together_and_resume(folder, tmp_path):
+    two_ranks(tmp_path / "s1", folder, 0)
+    progress = json.loads((tmp_path / "s1/progress.json").read_text())
+    assert not progress["finished"] and progress["epoch"] == 1 and "projected" in progress["error"]
+
+    two_ranks(tmp_path / "s2", folder, 1000, tmp_path / "s1")
+    progress = json.loads((tmp_path / "s2/progress.json").read_text())
+    assert progress["finished"] and progress["epoch"] == 2 and progress["job"] == "full"
+    env = json.loads((tmp_path / "s2/env.json").read_text())
+    assert env["processes"] == 2 and env["settings"]["batch"] == 4
+    # every val tile was scored, by one rank or the other
+    assert list(json.loads((tmp_path / "s2/val_per_tile.json").read_text())) == sorted(
+        event_tiles("val", 3)
+    )
+    keys = load(tmp_path / "s2/best.pt")["model"].keys()
+    assert keys == train.build_model(None).state_dict().keys()  # no "module." prefix
+
+
+def test_a_session_that_is_over_before_the_first_epoch_is_no_error(folder, tmp_path, monkeypatch):
+    monkeypatch.setattr(train, "session_age", lambda: 1e6)
+    p = train.main(tmp_path / "out", folder, epochs=1, **SMALL)
+    assert not p["finished"] and p["epoch"] == 0 and "error" not in p
+
+
+# --- launch(): the notebook's side
+
+
+@pytest.fixture
+def children(monkeypatch, tmp_path):
+    """launch() with fake training processes. `plan`: {run: (exit code, progress or None)}."""
+    plan, calls = {}, []
+
+    def follow(cmd):
+        run, work, tiles, *previous = cmd[cmd.index("kaggle/src/train.py") + 1 :]
+        calls.append((run, *previous))
+        assert tiles == str(tmp_path / "tiles")
+        assert "--master-port=" in " ".join(cmd)  # without it torch looks up the host name
+        code, progress = plan.get(run, (0, {"finished": True}))
+        if progress is not None:
+            Path(work).mkdir(parents=True, exist_ok=True)
+            Session(Path(work), run, elapsed0=0).write(**progress)
+        return code
+
+    monkeypatch.setattr(train, "follow", follow)
+    monkeypatch.setattr(train, "need", lambda job: tmp_path / job)
+    monkeypatch.setattr(train, "find", lambda job: None)
+    monkeypatch.setattr(data, "unpack", lambda src, dst: None)
+    return plan, calls
+
+
+def test_launch_trains_the_three_runs_in_their_own_folders(children, tmp_path):
+    children[0]["full"] = 1, {"finished": True}  # died on its way out, with all its files written
+    (tmp_path / "out").mkdir()
+    p = train.launch(tmp_path / "out", unpacked=tmp_path / "tiles")
+    assert p["finished"] and p["job"] == "train"
+    assert children[1] == [("full",), ("post_only",), ("no_dry",)]
+    # find("train") must not mistake a run's folder for the whole training
+    jobs = {
+        f.parent.name: json.loads(f.read_text())["job"] for f in tmp_path.rglob("progress.json")
+    }
+    assert jobs == {"out": "train", "full": "full", "post_only": "post_only", "no_dry": "no_dry"}
+
+
+@pytest.mark.parametrize(
+    "code, progress, error",
+    [
+        (1, None, "post_only: exit code 1"),
+        (1, {"finished": False}, "post_only: exit code 1"),
+        (0, {"finished": False, "error": "projected 9 h"}, "post_only: projected 9 h"),
+        (0, {"finished": False}, None),  # out of time: the next session just goes on
+    ],
+)
+def test_launch_keeps_what_is_done_and_the_next_session_goes_on(
+    children, tmp_path, code, progress, error
+):
+    plan, calls = children
+    plan["post_only"] = code, progress
+    one, two, three = (tmp_path / f"s{k}" for k in (1, 2, 3))
+    for folder in (one, two, three):
+        folder.mkdir()
+    p = train.launch(one, unpacked=tmp_path / "tiles")
+    assert not p["finished"] and calls == [("full",), ("post_only",)]
+    assert (error in p["error"]) if error else "error" not in p
+
+    # the second session dies before it writes anything: the checkpoint must still be passed on
+    (one / "post_only").mkdir(exist_ok=True)
+    (one / "post_only/checkpoint.pt").write_text("epoch 7")
+    Session(one / "post_only", "post_only", elapsed0=0).write(finished=False)
+    plan["post_only"] = 1, None
+    calls.clear()
+    p = train.launch(two, one, unpacked=tmp_path / "tiles")
+    assert not p["finished"] and p["session"] == 2
+    assert calls == [("post_only", str(one / "post_only"))]
+    assert (two / "post_only/checkpoint.pt").read_text() == "epoch 7"
+
+    plan.clear()
+    calls.clear()
+    p = train.launch(three, two, unpacked=tmp_path / "tiles")
+    assert p["finished"] and p["session"] == 3
+    assert calls == [("post_only", str(two / "post_only")), ("no_dry",)]
+
+
+def test_follow_passes_the_output_on_and_stops_a_silent_process(capfd):
+    assert train.follow([sys.executable, "-c", "print('epoch 1'); raise SystemExit(3)"]) == 3
+    assert "epoch 1" in capfd.readouterr().out
+    hang = "import time; print('epoch 1', flush=True); time.sleep(600)"
+    assert train.follow([sys.executable, "-c", hang], silence=3) != 0
+    out = capfd.readouterr().out
+    assert "epoch 1" in out and "no output for 3 s" in out
 
 
 def test_loss_falls_in_20_steps():
@@ -149,15 +459,18 @@ def test_loss_falls_in_20_steps():
     assert losses[-1] < 0.6 * losses[0]
 
 
-def test_validation_scores_all_four_quarters():
+def test_validation_scores_all_four_quarters_of_each_tile_by_argmax():
     class Threshold(torch.nn.Module):
         def forward(self, x):  # flood where post_vh is dark and pre_vh was not
             flood = (x[:, 3] < -0.3) & (x[:, 1] > 0)
             river = (x[:, 3] < -0.3) & (x[:, 1] < -0.3)
-            return torch.stack([~flood & ~river, river, flood], 1).float() * 50
+            # flood wins the argmax with a probability under the 0.5 threshold of the live rule
+            return torch.stack([~river * 1.0, river * 50.0, flood * 1.1], 1)
 
     tile = fake_tile(0)
-    c = train.validate(Threshold(), {"a": tile}, torch.device("cpu"))
+    out = train.validate(Threshold(), {"a": tile, "b": tile}, torch.device("cpu"))
+    assert list(out) == ["a", "b"] and np.array_equal(out["a"], out["b"])
+    c = out["a"]
     assert c.sum() == (tile[4] != 255).sum()  # every labelled pixel of the 1024 tile, once
     assert np.trace(c) / c.sum() > 0.99
 

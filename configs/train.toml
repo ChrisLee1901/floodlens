@@ -1,0 +1,25 @@
+# Read by kaggle/src/train.py. Changing it makes a finished training run old.
+epochs = 20
+per_tile = 4 # random crops per tile and epoch
+batch = 16
+lr = 1e-3
+ema = 0.999 # decay of the moving average of the weights, which is what gets scored and exported
+
+# share of the draws of an epoch given to each group of tiles
+[shares]
+flood = 0.5 # has a flood pixel in its label
+no_flood = 0.4
+dry = 0.1 # dry_train
+
+# pre: the model sees the "before" image; dry: trains on dry_train too
+[runs.full]
+pre = true
+dry = true
+
+[runs.post_only]
+pre = false
+dry = true
+
+[runs.no_dry]
+pre = true
+dry = false

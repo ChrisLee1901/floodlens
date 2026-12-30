@@ -14,3 +14,5 @@ opened_at,commit,purpose
 2026-12-29T08:15:01Z,bc012409932665cfff11236155c775b2bf1bdef2,"build the vn_dev tiles in the data notebook, no score computed"
 2026-12-30T08:21:53Z,2323e3234e6651cb8aa7968baec0f29778252a4b,"criterion 2 of Phase 0, third look (ADR 0011): 1,500 tiles and dry_train"
 2026-12-30T08:28:32Z,2323e3234e6651cb8aa7968baec0f29778252a4b,"criterion 5 of Phase 0, model on PC pixels: gate for INT8 per_channel"
+2026-12-30T10:30:19Z,ad59e25dfbd146a9cbe8e029b67e8a4a86394287,"build the vn_dev tiles in the data notebook, no score computed"
+2026-12-30T20:25:37Z,3e177fb5e2a13791a83ab6c485e7072fb04b9b2d,"Phase 2: v1 full, FP32 and INT8 per_channel, single look"

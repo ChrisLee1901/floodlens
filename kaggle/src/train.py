@@ -1,45 +1,65 @@
-"""Train the probe model: U-Net ResNet18, 4 channels (pre VV, VH, post VV, VH), 3 classes.
+"""Train the runs of configs/train.toml: U-Net ResNet18, 4 channels (pre VV, VH, post VV, VH),
+3 classes. The moving average of the weights is scored by val_macro, kept and exported to ONNX.
 
 Checkpoint after every epoch; a session that runs out of time is continued by the next one.
+The notebook runs launch(): it trains one run after the other, each in its own folder, by starting
+this file once per GPU (main).
 """
 
+import contextlib
 import csv
+import hashlib
 import json
 import math
 import os
 import platform
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
 import time
+import tomllib
+import traceback
+from collections import Counter
 from importlib.metadata import version
 from pathlib import Path
+from typing import Any
 
 import matplotlib
 import numpy as np
 import segmentation_models_pytorch as smp
 import torch
-from session import COMMIT, Session, find, need, work_dir
+import torch.distributed as dist
+from export import check_gap, export
+from session import COMMIT, Session, find, need, session_age, work_dir
 from torch.nn import functional as F
+from torch.nn.parallel import DistributedDataParallel
+from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torch.utils.data import DataLoader, Dataset
 
 import data
-from floodlens.infer import WINDOW, classify
-from floodlens.metrics import confusion, flood_iou
-from floodlens.postprocess import load_config
-from floodlens.preprocess import dequantize, make_input
+from floodlens.infer import WINDOW
+from floodlens.metrics import confusion, flood_iou, macro_flood_iou
+from floodlens.preprocess import STD, dequantize, make_input
 
 matplotlib.use("Agg")
 from matplotlib import pyplot as plt  # noqa: E402
 from matplotlib.colors import ListedColormap  # noqa: E402
 
-EPOCHS = 60
-PER_TILE = 4  # random crops per tile and epoch
-BATCH = 16
-LR = 1e-3
+CONFIG = Path("configs/train.toml")
 SEED = 0
 # a guard for the weekly quota, not a verdict on the model (ADR 0004): speed the run up or raise
 # this, push, and the next run goes on from the checkpoint
-MAX_GPU_HOURS = 3.7  # 3.92 h are left of the 6 h cap of Phase 0
+MAX_GPU_HOURS = 4.0  # per run: 12 h of Phase 2 over three runs
+SILENCE = 30 * 60  # seconds without a line of output: hung, an epoch takes a few minutes
 MIN_VALID = 0.10  # redraw a crop with less valid label than this (ADR 0002)
+SHIFT_DB = 1.0  # one offset per date, uniform
+SPECKLE_DB = 1.0  # sd, in half of the crops; the tiles already carry speckle
 PINNED = {"segmentation-models-pytorch": "0.6.0", "timm": "1.0.32"}
+# the normalised value of every code, VV row and VH row: the one preprocessing, done 256 times
+_codes = dequantize(np.tile(np.arange(256, dtype="uint8"), (2, 1, 1)))
+_LUT = make_input(_codes, _codes)[:2, 0]
 
 
 class OverBudget(Exception):
@@ -52,19 +72,59 @@ def projected_hours(history: list[dict], epochs: int) -> float:
     return (sum(seconds) + (epochs - len(seconds)) * seconds[-1]) / 3600
 
 
-class Crops(Dataset):
-    """Random crops with flips and quarter turns; a crop depends only on (seed, epoch, index)."""
+def _normalised(codes: np.ndarray) -> np.ndarray:
+    """make_input(dequantize(codes)) of (4, H, W) codes, five times as fast."""
+    return np.stack([_LUT[c % 2][codes[c]] for c in range(4)])
 
-    def __init__(self, tiles: dict[str, np.ndarray], size: int, per_tile: int, seed: int):
+
+def tile_weights(groups: list[str], shares: dict[str, float]) -> np.ndarray:
+    """The chance of each tile per draw: a group's share, spread over its tiles."""
+    count = Counter(groups)
+    weights = np.array([shares[g] / count[g] for g in groups])
+    return weights / weights.sum()
+
+
+class Crops(Dataset):
+    """Random crops with flips and quarter turns; a crop depends only on (seed, epoch, index).
+
+    With `weights` the tiles of an epoch are drawn with replacement, else taken in turn.
+    `noise` shifts each date and adds speckle: for training, not for calibration.
+    """
+
+    def __init__(
+        self,
+        tiles: dict[str, np.ndarray],
+        size: int,
+        per_tile: int,
+        seed: int,
+        weights: np.ndarray | None = None,
+        noise: bool = True,
+    ):
         self.tiles = list(tiles.values())
-        self.size, self.per_tile, self.seed, self.epoch = size, per_tile, seed, 0
+        self.size, self.per_tile, self.seed = size, per_tile, seed
+        self.weights, self.noise = weights, noise
+        self.epoch = 0
+
+    @property
+    def epoch(self) -> int:
+        return self._epoch
+
+    @epoch.setter
+    def epoch(self, value: int) -> None:
+        self._epoch = value
+        n = len(self.tiles)
+        if self.weights is None:
+            self.order = np.arange(len(self)) % n
+        else:  # len(self) is no crop's index, so this stream is no crop's stream
+            rng = np.random.default_rng([self.seed, value, len(self)])
+            self.order = rng.choice(n, len(self), p=self.weights)
 
     def __len__(self) -> int:
         return len(self.tiles) * self.per_tile
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
         rng = np.random.default_rng([self.seed, self.epoch, index])
-        tile = self.tiles[index % len(self.tiles)]
+        tile = self.tiles[self.order[index]]
         crop, share = tile, -1.0
         for _ in range(20):  # keep the best draw if none is good enough
             i, j = rng.integers(0, np.array(tile.shape[1:]) - self.size + 1)
@@ -77,13 +137,63 @@ class Crops(Dataset):
         crop = np.rot90(crop, rng.integers(4), axes=(1, 2))
         if rng.random() < 0.5:
             crop = crop[:, :, ::-1]
-        linear = dequantize(crop[:4])
-        x = make_input(linear[:2], linear[2:])
+        x = _normalised(crop[:4])
+        if self.noise:
+            shift = rng.uniform(-SHIFT_DB, SHIFT_DB, 2).astype("float32")
+            add = np.broadcast_to(shift.repeat(2)[:, None, None], x.shape)
+            if rng.random() < 0.5:
+                add = add + SPECKLE_DB * rng.standard_normal(x.shape, dtype="float32")
+            std = np.tile(STD, (2, 1, 1))
+            lo, hi = (np.tile(_LUT[:, k], 2)[:, None, None] for k in (1, 255))  # DB_RANGE
+            x = np.where(crop[:4] > 0, np.clip(x + add / std, lo, hi), x)  # no data stays 0
         return torch.from_numpy(x), torch.from_numpy(crop[4].astype("int64"))
 
 
-def build_model(weights: str | None) -> torch.nn.Module:
-    return smp.Unet("resnet18", encoder_weights=weights, in_channels=4, classes=3)
+def batches(crops: Crops, batch: int, workers: int, rank: int = 0, world: int = 1) -> DataLoader:
+    """This rank's part of every batch; the ranks' parts make up the batches of one process.
+
+    Not shuffled: the draws are random already, and the same after a resume.
+    """
+    size = len(crops) // batch * batch  # whole batches, so that every rank has as many
+    return DataLoader(
+        crops,
+        batch // world,
+        sampler=range(rank, size, world),
+        num_workers=workers,
+        # a forked worker shares the tiles, any other kind would be sent a copy of them all
+        multiprocessing_context="fork" if workers else None,
+    )
+
+
+def _agreed(value: float) -> float:
+    """Rank 0's value on every rank. All of them must make the call, or the others wait."""
+    if not dist.is_initialized():
+        return value
+    box = [value]
+    dist.broadcast_object_list(box)
+    return box[0]
+
+
+def _gathered(value: Any) -> list[Any]:
+    """The value of every rank, on every rank."""
+    if not dist.is_initialized():
+        return [value]
+    out: list[Any] = [None] * dist.get_world_size()
+    dist.all_gather_object(out, value)
+    return out
+
+
+class PostOnly(smp.Unet):
+    """Blind to the "before" image; it takes 4 channels, so it exports and runs as the rest."""
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        x = x * x.new_tensor([0, 0, 1, 1]).view(1, 4, 1, 1)
+        return super().forward(x)  # pyright: ignore[reportReturnType]
+
+
+def build_model(weights: str | None, pre: bool = True) -> torch.nn.Module:
+    model = smp.Unet if pre else PostOnly
+    return model("resnet18", encoder_weights=weights, in_channels=4, classes=3)
 
 
 def loss_fn(logits: torch.Tensor, label: torch.Tensor) -> torch.Tensor:
@@ -102,8 +212,7 @@ def loss_fn(logits: torch.Tensor, label: torch.Tensor) -> torch.Tensor:
 
 def _quarters(tile: np.ndarray) -> tuple[torch.Tensor, np.ndarray]:
     """((4, 4, 512, 512) input, (4, 512, 512) label) of a 1024 tile."""
-    linear = dequantize(tile[:4])
-    parts = np.concatenate([make_input(linear[:2], linear[2:]), tile[4:5]])
+    parts = np.concatenate([_normalised(tile[:4]), tile[4:5]])
     cuts = [parts[:, i : i + WINDOW, j : j + WINDOW] for i in (0, WINDOW) for j in (0, WINDOW)]
     stacked = np.stack(cuts)
     return torch.from_numpy(stacked[:, :4]), stacked[:, 4].astype("uint8")
@@ -112,20 +221,31 @@ def _quarters(tile: np.ndarray) -> tuple[torch.Tensor, np.ndarray]:
 @torch.no_grad()
 def _predict(model: torch.nn.Module, x: torch.Tensor, device: torch.device) -> np.ndarray:
     with torch.autocast(device.type, enabled=device.type == "cuda"):
-        prob = model(x.to(device)).float().softmax(1)
-    return classify(prob.transpose(0, 1), load_config()["flood_threshold"]).cpu().numpy()
+        logits = model(x.to(device))
+    return logits.argmax(1).cpu().numpy()  # raw: the live rule's threshold comes later
 
 
 def validate(
     model: torch.nn.Module, tiles: dict[str, np.ndarray], device: torch.device
-) -> np.ndarray:
-    """Pooled confusion matrix over all four quarters of every tile."""
+) -> dict[str, np.ndarray]:
+    """{tile: 4x4 confusion matrix} over all four quarters of every tile."""
     model.eval()
-    total = np.zeros((4, 4), "int64")
-    for tile in tiles.values():
+    out = {}
+    for name, tile in tiles.items():
         x, label = _quarters(tile)
-        total += confusion(_predict(model, x, device), label)
-    return total
+        out[name] = confusion(_predict(model, x, device), label)
+    return out
+
+
+def scores(per_tile: dict[str, np.ndarray]) -> tuple[float, float]:
+    """(val_macro, flood IoU pooled over all tiles); the event is the first part of a tile name."""
+    events: dict[str, list[np.ndarray]] = {}
+    for name, c in per_tile.items():
+        events.setdefault(name.split("-")[0], []).append(c)
+    macro = macro_flood_iou({e: np.stack(c) for e, c in events.items()})
+    if math.isnan(macro):  # no epoch would beat another, and best.pt would never be written
+        raise RuntimeError("val_macro is NaN: no event of val has enough tiles and flood pixels")
+    return macro, flood_iou(np.stack(list(per_tile.values())).sum(axis=0)) or 0.0
 
 
 def _save(path: Path, state: dict) -> None:
@@ -146,8 +266,10 @@ def _curves(work: Path, history: list[dict]) -> None:
     epochs = [h["epoch"] for h in history]
     left.plot(epochs, [h["loss"] for h in history])
     left.set(xlabel="epoch", title="Training loss (cross-entropy + Dice)")
-    right.plot(epochs, [h["val_flood_iou"] for h in history])
+    right.plot(epochs, [h["val_macro"] for h in history], label="mean over events (val_macro)")
+    right.plot(epochs, [h["val_flood_iou"] for h in history], label="all pixels pooled")
     right.set(xlabel="epoch", title="Flood IoU on val", ylim=(0, 1))
+    right.legend()
     fig.savefig(work / "curves.png", dpi=120)
     plt.close(fig)
 
@@ -199,94 +321,132 @@ def environment() -> dict:
 
 
 def main(
-    work: Path | None = None,
-    tiles_dir: Path | None = None,
+    work: Path,
+    tiles_dir: Path,
     previous: Path | None = None,
-    epochs: int = EPOCHS,
+    run: str = "full",
+    epochs: int | None = None,
     weights: str | None = "imagenet",
-    per_tile: int = PER_TILE,
-    batch: int = BATCH,
+    per_tile: int | None = None,
+    batch: int | None = None,
     workers: int = 4,
     crop: int = WINDOW,
     session_class: type[Session] = Session,
     max_hours: float | None = None,
 ) -> dict:
+    """Train one run. With RANK and WORLD_SIZE set, as one of that many processes: `batch` is then
+    the batch of all of them together, and only rank 0 writes to `work`.
+    """
+    rank, world = int(os.environ.get("RANK", 0)), int(os.environ.get("WORLD_SIZE", 1))
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    if device.type == "cuda":
+        torch.cuda.set_device(int(os.environ.get("LOCAL_RANK", 0)))  # what "cuda" means from here
+    if world > 1:
+        dist.init_process_group("nccl" if device.type == "cuda" else "gloo")
+    config = tomllib.loads(CONFIG.read_text("utf-8"))
+    flags = config["runs"][run]
+    epochs = int(epochs or config["epochs"])
+    per_tile, batch = int(per_tile or config["per_tile"]), int(batch or config["batch"])
     env = environment()
     print(json.dumps(env, indent=1))
-    work = work or work_dir("train")
+    if rank:  # it does the same as rank 0, and nobody reads what it writes
+        work = Path(tempfile.mkdtemp())
     work.mkdir(parents=True, exist_ok=True)
-    tiles_dir = tiles_dir or need("data")
-    previous = previous or find("train")
     number = 1
     if previous:
         number += json.loads((previous / "progress.json").read_text("utf-8"))["session"]
-    session = session_class(work, "train", number=number)
+    # One clock, or a rank could stop while the others wait for it. Until the process group is
+    # closed every rank must therefore call elapsed() and write() equally often.
+    session = session_class(
+        work,
+        run,
+        clock=lambda: _agreed(time.monotonic()),
+        elapsed0=_agreed(session_age()),
+        number=number,
+    )
+    opened = session.elapsed()
 
     train_tiles, val_tiles = (data.load_split(s, tiles_dir) for s in ("train", "val"))
-    dry_tiles = data.load_split("dry_train", tiles_dir)
+    dry_tiles = data.load_split("dry_train", tiles_dir) if flags["dry"] else {}
     train_tiles |= dry_tiles  # ADR 0011: the same arrays, not a copy
-    print(
-        f"{len(train_tiles)} train tiles ({len(dry_tiles)} dry_train), {len(val_tiles)} val tiles"
-    )
-    crops = Crops(train_tiles, crop, per_tile, SEED)
+    # val_macro is NaN or not by the labels alone: fail here, not after an epoch
+    scores({n: confusion(t[4], t[4]) for n, t in val_tiles.items()})
+    groups = [
+        "dry" if n in dry_tiles else "flood" if (t[4] == 2).any() else "no_flood"
+        for n, t in train_tiles.items()
+    ]
+    print(f"run {run}: train tiles {dict(Counter(groups))}, {len(val_tiles)} val tiles")
+    crops = Crops(train_tiles, crop, per_tile, SEED, tile_weights(groups, config["shares"]))
 
-    # shortcut: one GPU of the two; use DDP when an epoch gets too slow (Phase 2)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     if max_hours is None:
         max_hours = MAX_GPU_HOURS if device.type == "cuda" else math.inf
     torch.manual_seed(SEED)
     checkpoint = next(previous.glob("checkpoint.pt"), None) if previous else None
-    model = build_model(None if checkpoint else weights).to(device)
-    opt = torch.optim.AdamW(model.parameters(), LR, weight_decay=1e-2)
+    model = build_model(None if checkpoint else weights, flags["pre"]).to(device)
+    if world > 1 and device.type == "cuda":
+        model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model)  # GPU only
+    average = get_ema_multi_avg_fn(config["ema"])
+    ema = AveragedModel(model, multi_avg_fn=average, use_buffers=True)
+    opt = torch.optim.AdamW(model.parameters(), config["lr"], weight_decay=1e-2)
     scaler = torch.amp.GradScaler(device.type, enabled=device.type == "cuda")  # pyright: ignore
     history: list[dict] = []
     if checkpoint:
         saved = torch.load(checkpoint, map_location=device, weights_only=True)
         model.load_state_dict(saved["model"])
+        ema.load_state_dict(saved["ema"])
         opt.load_state_dict(saved["opt"])
         scaler.load_state_dict(saved["scaler"])
         history = saved["history"]
-        (work / "best.pt").write_bytes(checkpoint.with_name("best.pt").read_bytes())
+        # all of them: this session may train no epoch, and the next one resumes from here
+        for name in ("checkpoint.pt", "best.pt", "val_per_tile.json"):
+            (work / name).write_bytes(checkpoint.with_name(name).read_bytes())
+        _write_metrics(work, history)
         print(f"resuming after epoch {len(history)}")
 
+    net = DistributedDataParallel(model) if world > 1 else model
     first = len(history)
 
     def step(epoch: int) -> None:
-        began = time.monotonic()
+        began = session.elapsed()
         crops.epoch = epoch
-        order = torch.Generator().manual_seed(SEED + epoch)  # the same order after a resume
-        loader = DataLoader(
-            crops, batch, shuffle=True, generator=order, num_workers=workers, drop_last=True
-        )
-        lr = LR * (1 + math.cos(math.pi * epoch / epochs)) / 2
+        lr = config["lr"] * (1 + math.cos(math.pi * epoch / epochs)) / 2
         for group in opt.param_groups:
             group["lr"] = lr
         model.train()
         losses = []
-        for x, y in loader:
+        for x, y in batches(crops, batch, workers // world, rank, world):
             opt.zero_grad(set_to_none=True)
             with torch.autocast(device.type, enabled=device.type == "cuda"):
-                logits = model(x.to(device))
+                logits = net(x.to(device))
             loss = loss_fn(logits, y.to(device))
             scaler.scale(loss).backward()
             scaler.step(opt)
             scaler.update()
+            ema.update_parameters(model)
             losses.append(loss.detach())
-        score = flood_iou(validate(model, val_tiles, device)) or 0.0
-        best = max((h["val_flood_iou"] for h in history), default=-1.0)
+        mine = dict(list(val_tiles.items())[rank::world])
+        loss = torch.stack(losses).mean().item()
+        parts = _gathered((loss, validate(ema.module, mine, device)))
+        scored = {n: c for _, part in parts for n, c in part.items()}
+        per_tile_val = {n: scored[n] for n in val_tiles}
+        macro, pooled = scores(per_tile_val)
+        best = max((h["val_macro"] for h in history), default=-1.0)
         history.append(
             {
                 "epoch": epoch + 1,
-                "loss": round(torch.stack(losses).mean().item(), 5),
-                "val_flood_iou": round(score, 5),
+                "loss": round(sum(loss for loss, _ in parts) / world, 5),
+                "val_macro": round(macro, 5),
+                "val_flood_iou": round(pooled, 5),
                 "lr": round(lr, 7),
-                "seconds": round(time.monotonic() - began, 1),
+                "seconds": round(session.elapsed() - began, 1),
             }
         )
         print(" | ".join(f"{k} {v}" for k, v in history[-1].items()), flush=True)
-        if history[-1]["val_flood_iou"] > best:
-            _save(work / "best.pt", {"model": model.state_dict(), "epoch": epoch + 1})
-        state = {"model": model.state_dict(), "opt": opt.state_dict()}
+        if history[-1]["val_macro"] > best:
+            _save(work / "best.pt", {"model": ema.module.state_dict(), "epoch": epoch + 1})
+            counts = {n: c.tolist() for n, c in per_tile_val.items()}
+            (work / "val_per_tile.json").write_text(json.dumps(counts), "utf-8")
+        state = {"model": model.state_dict(), "ema": ema.state_dict(), "opt": opt.state_dict()}
         state |= {"scaler": scaler.state_dict(), "history": history}
         _save(work / "checkpoint.pt", state)
         _write_metrics(work, history)
@@ -299,29 +459,132 @@ def main(
                     "MAX_GPU_HOURS in kaggle/src/train.py, push, and run again to resume"
                 )
 
+    done, over = False, ""
     try:
-        session.run_epochs(first, epochs, step)
-    except OverBudget as e:
-        print(f"STOPPED: {e}", flush=True)
-        session.write(finished=False, epoch=len(history), error=str(e))
+        done = session.run_epochs(first, epochs, step)
+    except OverBudget as e:  # on every rank: they share the clock
+        over = str(e)
+    # finished only once the export is there: run_epochs has said True after the last epoch
+    session.write(finished=False, epoch=len(history))
+    if world > 1:  # not in a `finally`: after an error on one rank it would wait for the others
+        dist.destroy_process_group()
+    if rank:
+        return {}
+    if over:
+        print(f"STOPPED: {over}", flush=True)
+        session.write(finished=False, epoch=len(history), error=over)
+    if over or not history:  # no history: the session was over before the first epoch
         return json.loads((work / "progress.json").read_text("utf-8"))
 
-    env |= {
-        "train_tiles": len(train_tiles),
-        "dry_train_tiles": len(dry_tiles),
-        "val_tiles": len(val_tiles),
-        "epochs": len(history),
-        "gpu_hours_this_session": round(session.elapsed() / 3600, 3),
-        "settings": {"batch": batch, "crop": crop, "crops_per_tile": per_tile, "lr": LR},
-        "seed": SEED,
-        "weights": weights,
-    }
-    (work / "env.json").write_text(json.dumps(env, indent=1), "utf-8")
-    model.load_state_dict(torch.load(work / "best.pt", weights_only=True)["model"])
-    _curves(work, history)
-    _samples(work, model, val_tiles, device)
+    try:
+        model = build_model(None, flags["pre"]).to(device)  # without the training wrappers
+        model.load_state_dict(torch.load(work / "best.pt", weights_only=True)["model"])
+        _curves(work, history)
+        _samples(work, model, val_tiles, device)
+        fp32 = export(model, work / "model-fp32.onnx")  # moves the model to the CPU
+        gap = check_gap(model, fp32, _quarters(next(iter(val_tiles.values())))[0][:1].numpy())
+        env |= {
+            "run": run,
+            "train_tiles": len(train_tiles),
+            "dry_train_tiles": len(dry_tiles),
+            "val_tiles": len(val_tiles),
+            "splits_sha256": hashlib.sha256(data.SPLITS.read_bytes()).hexdigest(),
+            "epochs": len(history),
+            "processes": world,
+            "gpu_hours_this_session": round((session.elapsed() - opened) / 3600, 3),
+            "settings": {"batch": batch, "crop": crop, "crops_per_tile": per_tile}
+            | {k: config[k] for k in ("lr", "ema", "shares")},
+            "seed": SEED,
+            "weights": weights,
+            "onnx_vs_torch_max_logit_gap": gap,
+        }
+        (work / "env.json").write_text(json.dumps(env, indent=1), "utf-8")
+    except Exception as e:  # returning keeps the output, so only this part is run again
+        traceback.print_exc()
+        session.write(finished=False, epoch=len(history), error=f"{type(e).__name__}: {e}")
+    else:
+        session.write(finished=done, epoch=len(history))
+    return json.loads((work / "progress.json").read_text("utf-8"))
+
+
+def follow(cmd: list[str], silence: float = SILENCE) -> int:
+    """Run cmd, print its output as it comes (the public log), return its exit code.
+
+    Stops it after `silence` seconds without a line: a hang would eat the week's GPU quota.
+    """
+    env = os.environ | {"PYTHONPATH": os.pathsep.join(sys.path), "PYTHONUNBUFFERED": "1"}
+    pipe = subprocess.PIPE
+    p = subprocess.Popen(
+        cmd, stdout=pipe, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", env=env
+    )
+    heard = time.monotonic()
+
+    def watch() -> None:
+        while p.poll() is None:
+            if time.monotonic() - heard > silence:
+                print(f"STOPPED: no output for {silence:.0f} s", flush=True)
+                p.terminate()  # torch.distributed.run then stops its own children
+                return
+            time.sleep(min(silence, 5))
+
+    threading.Thread(target=watch, daemon=True).start()
+    assert p.stdout
+    for line in p.stdout:
+        heard = time.monotonic()
+        print(line, end="", flush=True)
+    return p.wait()
+
+
+def launch(
+    work: Path | None = None, previous: Path | None = None, unpacked: Path = Path("/tmp/tiles")
+) -> dict:
+    """Train every run of configs/train.toml in work/<run>/, going on from an earlier session.
+
+    Stops at the first run that does not finish and still ends normally, which keeps the output:
+    the finished runs and the checkpoint. The next session goes on from there.
+    """
+    work = work or work_dir("train")
+    previous = previous or find("train")
+    runs = tomllib.loads(CONFIG.read_text("utf-8"))["runs"]
+    number = 1
+    if previous:
+        number += json.loads((previous / "progress.json").read_text("utf-8"))["session"]
+        # all of them first: the session after this one sees only this one's output
+        for run in runs:
+            if (previous / run).is_dir():
+                shutil.copytree(previous / run, work / run, copy_function=shutil.copyfile)
+    session = Session(work, "train", number=number)
+    data.unpack(need("data"), unpacked)
+    # with both of these it does not look up the host name, which can hang (--standalone does)
+    here = ["--master-addr=127.0.0.1", "--master-port=29511"]
+    ranks = f"--nproc-per-node={max(1, torch.cuda.device_count())}"
+    start = [sys.executable, "-m", "torch.distributed.run", *here, ranks]
+    for run in runs:
+        progress = work / run / "progress.json"
+        if progress.exists() and json.loads(progress.read_text("utf-8"))["finished"]:
+            print(f"run {run}: finished in an earlier session", flush=True)
+            continue
+        args = [run, str(work / run), str(unpacked)]
+        if previous and progress.exists():
+            args.append(str(previous / run))
+        code = follow([*start, "kaggle/src/train.py", *args])
+        ended = json.loads(progress.read_text("utf-8")) if progress.exists() else {}
+        if not ended.get("finished"):  # the exit code alone does not undo a finished run
+            error = f"exit code {code}, see the log" if code else ended.get("error")
+            info = {"error": f"{run}: {error}"} if error else {}
+            session.write(finished=False, run=run, **info)
+            break
+    else:
+        session.write(finished=True)
     return json.loads((work / "progress.json").read_text("utf-8"))
 
 
 if __name__ == "__main__":
-    main()
+    if "RANK" in os.environ:  # started by launch()
+        name, *folders = sys.argv[1:]
+        with open(os.devnull, "w") as nowhere:
+            quiet = os.environ["RANK"] != "0"  # its errors still show
+            with contextlib.redirect_stdout(nowhere) if quiet else contextlib.nullcontext():
+                main(*map(Path, folders), run=name)
+    else:
+        launch()

@@ -3,6 +3,7 @@ import hashlib
 import inspect
 import io
 import json
+import zipfile
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -107,6 +108,94 @@ def test_other_splits_are_not_logged(tmp_path):
     data.write_split("val", {name: tile}, tmp_path)
     np.testing.assert_array_equal(data.load_split("val", tmp_path)[name], tile)
     assert not data.DEV_LOG.exists()
+
+
+# --- storage
+
+
+def test_write_split_appends_and_refuses_a_tile_twice(tmp_path):
+    a, b = data.split_tiles("val", 2)
+    tile = codes(np.zeros((8, 8), "uint8"))
+    data.write_split("val", {b: tile}, tmp_path)
+    data.write_split("val", {a: tile + 1}, tmp_path)
+    data.write_split("val", {}, tmp_path)
+    got = data.load_split("val", tmp_path)
+    assert list(got) == sorted([a, b])  # not the order of writing: retries change it
+    np.testing.assert_array_equal(got[a], tile + 1)
+    with pytest.raises(ValueError, match="twice"):
+        data.write_split("val", {a: tile}, tmp_path)
+
+
+def test_appending_works_past_the_4_gb_limit_of_plain_zip(tmp_path, monkeypatch):
+    monkeypatch.setattr(zipfile, "ZIP64_LIMIT", 700)  # one tile fits, three do not
+    tiles = data.split_tiles("val", 3)
+    tile = codes(np.zeros((8, 8), "uint8"))
+    for name in tiles:
+        data.write_split("val", {name: tile}, tmp_path)
+    got = data.load_split("val", tmp_path)
+    assert list(got) == sorted(tiles)
+    np.testing.assert_array_equal(got[tiles[0]], tile)
+
+
+def test_output_over_the_disk_limit_stops_with_a_clear_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(data, "MAX_OUTPUT", 100)
+    name = data.split_tiles("val")[0]
+    with pytest.raises(RuntimeError, match="limit"):
+        data.write_split("val", {name: codes(np.zeros((8, 8), "uint8"))}, tmp_path)
+
+
+def stored(tmp_path):
+    """A data output with two tiles in each split a training reads, and one vn_dev tile."""
+    out = tmp_path / "data"
+    out.mkdir()
+    dry_names = next(iter(data._dry_passes().values())).names[:2]
+    wanted = {s: data.split_tiles(s, 2)[::-1] for s in ("train", "val")} | {"dry_train": dry_names}
+    for split, names in wanted.items():
+        tiles = {n: codes(np.full((8, 8), k, "uint8")) for k, n in enumerate(names)}
+        data.write_split(split, tiles, out)
+    data.write_split("vn_dev", {data.split_tiles("vn_dev")[0]: codes(np.zeros((8, 8)))}, out)
+    return out
+
+
+def test_unpacked_splits_are_memory_mapped_and_equal_the_stored_ones(tmp_path):
+    out, tiles = stored(tmp_path), tmp_path / "tiles"
+    data.unpack(out, tiles)
+    data.unpack(out, tiles)  # once is enough
+    for split in ("train", "val", "dry_train"):
+        want, got = data.load_split(split, out), data.load_split(split, tiles)
+        assert list(got) == list(want) == sorted(want)
+        for name in want:
+            np.testing.assert_array_equal(got[name], want[name])
+            assert isinstance(got[name].base, np.memmap)
+    assert not list(tiles.glob("vn_dev*")) and not data.DEV_LOG.exists()
+
+
+def test_the_unpacked_path_keeps_the_locks_and_the_log(tmp_path):
+    out, tiles = stored(tmp_path), tmp_path / "tiles"
+    data.unpack(out, tiles)
+    locked = ROWS["vn_test"][0]["tile"]
+    (tiles / "val.json").write_text(json.dumps([locked, locked + "x"]), "utf-8")
+    with pytest.raises(PermissionError):
+        data.load_split("val", tiles)
+    np.save(tiles / "vn_dev.npy", np.zeros((1, 5, 8, 8), "uint8"))
+    (tiles / "vn_dev.json").write_text(json.dumps(data.split_tiles("vn_dev", 1)), "utf-8")
+    with pytest.raises(ValueError, match="purpose"):
+        data.load_split("vn_dev", tiles)
+    assert len(data.load_split("vn_dev", tiles, purpose="x")) == 1
+    assert len(data.DEV_LOG.read_text().splitlines()) == 2
+    np.savez(out / "train.npz", allow_pickle=False, **{locked: codes(np.zeros((8, 8)))})
+    with pytest.raises(PermissionError):
+        data.unpack(out, tmp_path / "other")
+    assert not list((tmp_path / "other").glob("train*"))
+
+
+def test_unpack_stops_before_filling_the_disk_and_leaves_no_partial_split(tmp_path, monkeypatch):
+    out, tiles = stored(tmp_path), tmp_path / "tiles"
+    usage = type("U", (), {"free": 10})
+    monkeypatch.setattr(data.shutil, "disk_usage", lambda path: usage)
+    with pytest.raises(RuntimeError, match="free"):
+        data.unpack(out, tiles)
+    assert not list(tiles.glob("*.npy"))
 
 
 # --- reading tiles
@@ -442,6 +531,7 @@ def offline(monkeypatch):
     monkeypatch.setattr(data, "pc_tile", reader(five))
     monkeypatch.setattr(data, "dev_tile", reader(np.concatenate([five, five])))
     monkeypatch.setattr(data.time, "sleep", waits.append)
+    monkeypatch.setattr(data, "CHUNK", 2)  # several appends per split
     return type(
         "Offline",
         (),
@@ -462,7 +552,13 @@ def test_main_builds_everything_offline(tmp_path, offline):
     assert list(report["splits"]["train"]["broken"]) == [train[1]]
     assert load_thresholds(tmp_path / "out/baseline.toml")[0] <= -15
     assert json.loads((tmp_path / "out/progress.json").read_text())["finished"]
-    assert list(data.load_split("train", tmp_path / "out")) == [train[0], train[2]]
+    assert list(data.load_split("train", tmp_path / "out")) == sorted([train[0], train[2]])
+    half = 64 * 32
+    assert report["splits"]["train"]["label_pixels"]["flood"] == 2 * half
+    assert report["splits"]["train"]["label_share"] == {
+        "background": 0.5, "permanent": 0.0, "flood": 0.5, "nodata": 0.0
+    }  # fmt: skip
+    assert report["vn_dev_with_gfm"] == 2
     assert len(data.DEV_LOG.read_text().splitlines()) == 2  # header and the build itself
     # train and val need no GEOID image, only labels
     assert offline.asked[0] == ([*train, *data.split_tiles("val", 1)], ("label", "validity"))
@@ -482,14 +578,30 @@ def test_a_dry_pass_that_keeps_failing_leaves_the_build_unfinished(tmp_path, off
     p = json.loads((tmp_path / "s1/progress.json").read_text())
     assert not p["finished"] and list(p["left"]) == [first]
     assert report["splits"]["dry_train"]["broken"] == {}
+    splits = {s: report["splits"][s] for s in ("train", "val", "vn_dev")}
     offline.fail.clear()
+    offline.calls.clear()
     report = data.main(tmp_path / "s2", previous=tmp_path / "s1", **SIZES)
+    assert offline.calls == list(data._dry_passes())  # no tile of a split is read again
+    assert {s: report["splits"][s] for s in splits} == splits and report["vn_dev_with_gfm"] == 2
+    assert len(data.load_split("val", tmp_path / "s2")) == 1
     assert report["splits"]["dry_train"]["tiles"] == 127
     assert json.loads((tmp_path / "s2/progress.json").read_text())["finished"]
 
 
-def test_the_default_build_asks_for_1500_train_tiles():
-    assert inspect.signature(data.main).parameters["n_train"].default == 1500
+def test_the_default_build_asks_for_every_tile():
+    defaults = inspect.signature(data.main).parameters
+    assert defaults["n_train"].default is None and defaults["n_val"].default is None
+
+
+def test_a_second_local_run_into_the_same_folder_goes_on_or_starts_over(tmp_path, offline):
+    first, out = data.split_tiles("train", 1)[0], tmp_path / "out"
+    offline.fail[first] = [timeout() for _ in range(5)]
+    data.main(out, **SIZES)
+    report = data.main(out, previous=out, **SIZES)  # unfinished: appends
+    assert report["splits"]["train"]["tiles"] == 3 == len(data.load_split("train", out))
+    report = data.main(out, previous=out, **SIZES)  # finished: from scratch, no tile twice
+    assert report["splits"]["train"]["tiles"] == 3 == len(data.load_split("train", out))
 
 
 def timeout():
@@ -517,7 +629,7 @@ def test_a_lasting_network_failure_never_drops_a_tile_and_the_next_session_goes_
     p = json.loads((tmp_path / "s1/progress.json").read_text())
     assert not p["finished"] and names[1] in p["left"]
     assert names[1] not in report["splits"]["train"]["broken"]
-    assert not (tmp_path / "s1/baseline.toml").exists()
+    assert (tmp_path / "s1/baseline.toml").exists()  # val is complete, the sweep does not wait
 
     offline.fail.clear()
     offline.calls.clear()
@@ -527,7 +639,45 @@ def test_a_lasting_network_failure_never_drops_a_tile_and_the_next_session_goes_
     assert report["splits"]["train"]["broken"] == {names[0]: "BadTile: pre_not_in_catalog"}
     p = json.loads((tmp_path / "s2/progress.json").read_text())
     assert p["finished"] and p["session"] == 2
-    assert list(data.load_split("train", tmp_path / "s2")) == names[1:]
+    assert list(data.load_split("train", tmp_path / "s2")) == sorted(names[1:])
+    assert report["splits"]["train"]["label_pixels"]["flood"] == 2 * 64 * 32
+
+
+@pytest.mark.parametrize("split", ["train", "val"])
+def test_one_unreadable_tile_does_not_hold_back_the_other_splits(tmp_path, offline, split):
+    tile = data.split_tiles(split, 1)[0]
+    offline.fail[tile] = [timeout() for _ in range(5)]
+    report = data.main(tmp_path / "s1", **SIZES)
+    p = json.loads((tmp_path / "s1/progress.json").read_text())
+    assert not p["finished"] and list(p["left"]) == [tile] and "error" not in p
+    built = {s: e["tiles"] for s, e in report["splits"].items()}
+    want = {"train": 3, "val": 1, "vn_dev": 2, "dry_train": 127}
+    assert built == want | {split: want[split] - 1}
+    assert report["splits"]["vn_dev"]["label_pixels"]["flood"] == 2 * 64 * 32
+    assert (tmp_path / "s1/baseline.toml").exists() == (split != "val")
+
+
+def test_a_tile_unreadable_in_two_sessions_stops_the_run_and_is_kept(tmp_path, offline):
+    tile = data.split_tiles("train", 1)[0]
+    offline.fail[tile] = [timeout() for _ in range(10)]
+    data.main(tmp_path / "s1", **SIZES)
+    report = data.main(tmp_path / "s2", previous=tmp_path / "s1", **SIZES)
+    p = json.loads((tmp_path / "s2/progress.json").read_text())
+    assert not p["finished"] and p["error"].startswith("unreadable in two sessions: ")
+    assert tile in p["error"] and report["splits"]["train"]["broken"] == {}
+    assert report["splits"]["dry_train"]["tiles"] == 127
+    data.main(tmp_path / "s3", previous=tmp_path / "s2", **SIZES)  # with the cause fixed
+    p = json.loads((tmp_path / "s3/progress.json").read_text())
+    assert p["finished"] and "error" not in p
+
+
+def test_a_tile_not_reached_in_time_has_not_failed_yet(tmp_path, offline, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(data, "session_age", lambda: data.LAST_READ + 1)
+        data.main(tmp_path / "s1", **SIZES)
+    offline.fail[data.split_tiles("train", 1)[0]] = [timeout() for _ in range(5)]
+    data.main(tmp_path / "s2", previous=tmp_path / "s1", **SIZES)
+    assert "error" not in json.loads((tmp_path / "s2/progress.json").read_text())
 
 
 def test_reading_stops_before_the_session_limit(tmp_path, offline, monkeypatch):

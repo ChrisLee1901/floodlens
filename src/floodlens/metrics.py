@@ -29,6 +29,22 @@ def flood_iou(c: np.ndarray) -> float | None:
     return float(hit / union) if union else None
 
 
+def macro_flood_iou(
+    per_event: dict[str, np.ndarray], min_flood_px: int = 10_000, min_tiles: int = 3
+) -> float:
+    """Mean over events of the flood IoU pooled within each (val_macro, rule 1 of Phase 2B).
+
+    Each value is a stack (n_tiles, 4, 4). An event counts only with `min_tiles` tiles and
+    `min_flood_px` labelled flood pixels; NaN when none does.
+    """
+    scores = []
+    for tiles in per_event.values():
+        c = tiles.sum(axis=0)
+        if len(tiles) >= min_tiles and c[FLOOD].sum() >= min_flood_px:
+            scores.append(flood_iou(c))
+    return float(np.mean(scores)) if scores else float("nan")
+
+
 def bootstrap_ci(
     per_tile: Sequence[np.ndarray], n: int = 2000, seed: int = 0
 ) -> tuple[float, float] | None:

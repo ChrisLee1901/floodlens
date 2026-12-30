@@ -21,7 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 POLL = 60
 MAX_SESSIONS = 4
-MIN_QUOTA = 3.5  # GPU hours left before a training session may start
+# GPU hours left before a training session may start: all three runs should fit, a session cut off
+# by the quota can lose its output
+MIN_QUOTA = 6.0
 SLOTS = {"data": ["data", "data-b"], "train": ["train-a", "train-b"], "evaluate": ["evaluate"]}
 INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"]}
 _ALWAYS = ["pyproject.toml", "data/splits.csv", "kaggle/src/session.py", "kaggle/src/data.py"]
@@ -30,7 +32,8 @@ _ALWAYS += ["src/floodlens/sentinel.py", "scripts/fetch_gfm.py"]
 _ALWAYS += ["src/floodlens/dry.py", "src/floodlens/context.py"]  # dry_train
 _ALWAYS += ["data/dry_passes.csv", "configs/areas.toml"]
 _TRAIN = [f"src/floodlens/{m}.py" for m in ("infer", "postprocess")]
-_TRAIN += ["kaggle/src/train.py", "configs/postprocess.toml"]
+_TRAIN += ["kaggle/src/train.py", "kaggle/src/export.py"]
+_TRAIN += ["configs/train.toml", "configs/postprocess.toml"]
 # the files whose change makes a notebook's finished run old; the notebooks contain the setup cell
 USES = {
     "data": [*_ALWAYS, "kaggle/data.ipynb"],
@@ -38,8 +41,8 @@ USES = {
     "evaluate": [*_ALWAYS, *_TRAIN, "kaggle/evaluate.ipynb", "configs/baseline.toml"],
 }
 ACTIVE = ("QUEUED", "RUNNING", "NEW_SCRIPT", "CANCEL_REQUESTED")
-# everything but the tiles and the checkpoints, which stay on Kaggle
-WANTED = r"^[^/]*\.(json|csv|toml|png|onnx|bin)$"
+# everything but the tiles and the checkpoints, which stay on Kaggle; a training has folders
+WANTED = r"^(\w+/)?[^/]*\.(json|csv|toml|png|onnx|bin)$"
 
 
 def kaggle(*args: str) -> tuple[int, str]:
