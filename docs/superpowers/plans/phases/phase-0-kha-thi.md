@@ -82,8 +82,8 @@ Ngưỡng chốt ngày 2026-12-29, **không sửa sau khi thấy kết quả**.
 
 Tiêu chí 1 ra ADJUST. Thay cho "cộng hiệu chỉnh cố định": dựng lại `train` và `val` từ điểm ảnh Planetary Computer rồi train lại; quyết định sau khi thấy kết quả (ADR 0010). Tiêu chí 1 giữ nguyên là ADJUST, không đo lại được. Model mới phải hơn model cũ trên `val` (cận dưới bootstrap theo sự kiện > 0) thì mới mở `vn_dev`.
 
-- [ ] Một subagent `opus` tính lại bảng từ dữ liệu thô.
-- [ ] Ghi ADR 0001: bảng số, phần cứng, ngày, số tile, giờ GPU đã dùng.
-- [ ] GO hoặc ADJUST thành công (tiêu chí 2 sau ADJUST nằm trong 0 tới +0,03 cũng đi tiếp): tự sang Phase 1.
-- [ ] Khoảng tin cậy của hiệu số chứa 0 thì ADR phải ghi "chưa có bằng chứng model tốt hơn", dù điểm ước lượng đạt GO.
+- [x] Một subagent `opus` tính lại bảng từ dữ liệu thô.
+- [x] Ghi ADR 0001: bảng số, phần cứng, ngày, số tile, giờ GPU đã dùng.
+- [x] GO hoặc ADJUST thành công (tiêu chí 2 sau ADJUST nằm trong 0 tới +0,03 cũng đi tiếp): tự sang Phase 1.
+- [x] Khoảng tin cậy của hiệu số chứa 0 thì ADR phải ghi "chưa có bằng chứng model tốt hơn", dù điểm ước lượng đạt GO.
 - [ ] 👤 Chỉ khi NO-GO: dừng và đưa hai lựa chọn: (a) giữ dự án, chạy thật bằng `change_rule`, câu chuyện là ops và đánh giá; (b) chuyển sang đề tài hạng 2, phát hiện lỗi sản phẩm.
