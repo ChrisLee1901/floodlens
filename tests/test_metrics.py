@@ -1,7 +1,13 @@
 import numpy as np
 import pytest
 
-from floodlens.metrics import bootstrap_ci, confusion, flood_iou, paired_bootstrap_ci
+from floodlens.metrics import (
+    bootstrap_ci,
+    confusion,
+    flood_iou,
+    macro_flood_iou,
+    paired_bootstrap_ci,
+)
 
 
 def test_flood_iou_ignores_255():
@@ -65,3 +71,19 @@ def test_paired_bootstrap_rejects_different_tile_counts():
     with pytest.raises(ValueError):
         paired_bootstrap_ci([tile(1, 1)], [tile(1, 1)] * 2)
     assert paired_bootstrap_ci([], []) is None
+
+
+def test_macro_flood_iou_weighs_events_equally_and_skips_small_ones():
+    big = np.stack([tile(9000, 1000)] * 3)  # IoU 0.9
+    small = np.stack([tile(4000, 16000)] * 3)  # IoU 0.2, 12,000 flood pixels
+    two_tiles = np.stack([tile(20_000, 0)] * 2)
+    dry = np.stack([tile(3333, 0)] * 3)  # 9,999 flood pixels
+    events = {"big": big, "small": small, "two_tiles": two_tiles, "dry": dry}
+    assert macro_flood_iou(events) == pytest.approx(0.55)  # pooled would be 39/90
+    assert macro_flood_iou({"edge": np.stack([tile(3334, 0)] * 3)}) == 1.0
+
+
+def test_macro_flood_iou_counts_labelled_flood_not_predicted():
+    false_alarms = np.stack([tile(0, 20_000)] * 3)
+    assert np.isnan(macro_flood_iou({"a": false_alarms}))
+    assert np.isnan(macro_flood_iou({}))
