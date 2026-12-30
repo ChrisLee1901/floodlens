@@ -9,7 +9,7 @@ Repo: https://github.com/ChrisLee1901/floodlens
 ## Làm tiếp
 
 1. Đọc `docs/superpowers/plans/phases/00-shared.md` và `phase-1-nen-tang.md`. Task 1.1-1.3 và một phần 1.4 đã làm trong Task 0.2.
-2. Còn `run_pass`/pipeline (Task 1.4).
+2. Còn `run_pass`/pipeline (Task 1.4). Lượt cần chấm không có điểm ảnh hợp lệ thì `no_data`, không phải `no_reference`; `ReadFailed` thì `no_data`/`read_failed`.
 
 ## Việc nhỏ còn nợ (không chặn)
 
