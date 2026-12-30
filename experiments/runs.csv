@@ -1,4 +1,4 @@
 id,hypothesis,config,commit,seed,val_macro,dry_fp_raw,gpu_hours,kaggle_url,decision
-full,"Ảnh trước + ảnh sau + dry_train là cấu hình tốt nhất trong ba: val_macro cao nhất và dry_fp_raw không quá 5% (lượt A)",configs/train.toml [runs.full],,0,,,,,
-post_only,"Bỏ ảnh trước (nhân 0 trong model) làm val_macro giảm rõ, hơn 0,01, so với full (lượt B)",configs/train.toml [runs.post_only],,0,,,,,
-no_dry,"Bỏ dry_train làm dry_fp_raw tăng so với full; val_macro chênh dưới 0,01 (lượt C)",configs/train.toml [runs.no_dry],,0,,,,,
+full,Ảnh trước + ảnh sau + dry_train là cấu hình tốt nhất trong ba: val_macro cao nhất và dry_fp_raw không quá 5% (lượt A),configs/train.toml [runs.full],b5b2003,0,0.378,0.0054,1.29,https://www.kaggle.com/code/danhthin/floodlens-train-a,"chọn làm v1; ngang điểm val_macro với no_dry, dry_fp_raw thấp nhất"
+post_only,"Bỏ ảnh trước (nhân 0 trong model) làm val_macro giảm rõ, hơn 0,01, so với full (lượt B)",configs/train.toml [runs.post_only],b5b2003,0,0.314,0.0270,1.27,https://www.kaggle.com/code/danhthin/floodlens-train-a,"bỏ; giả thuyết đúng (val_macro giảm 0,064)"
+no_dry,"Bỏ dry_train làm dry_fp_raw tăng so với full; val_macro chênh dưới 0,01 (lượt C)",configs/train.toml [runs.no_dry],b5b2003,0,0.382,0.0449,1.21,https://www.kaggle.com/code/danhthin/floodlens-train-a,"bỏ; giả thuyết đúng, val_macro cao hơn full 0,005 (ngang điểm)"

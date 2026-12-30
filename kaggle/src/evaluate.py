@@ -24,8 +24,8 @@ from floodlens.metrics import FLOOD, bootstrap_ci, confusion, flood_iou, paired_
 from floodlens.postprocess import load_config
 from floodlens.preprocess import dequantize, make_input
 
-# the run of configs/train.toml chosen by docs/ablation.md; unset until then
-V1 = ""
+# the run of configs/train.toml chosen by docs/ablation.md
+V1 = "full"
 CALIBRATION = 200  # train crops
 MAX_LOSS = 0.01  # flood IoU
 INT8 = ("per_channel", "head_fp32")  # per_tensor was dropped (ADR 0009)
