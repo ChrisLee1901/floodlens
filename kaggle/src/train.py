@@ -12,6 +12,7 @@ import os
 import platform
 import time
 import tomllib
+import traceback
 from collections import Counter
 from importlib.metadata import version
 from pathlib import Path
@@ -131,7 +132,8 @@ class Crops(Dataset):
             if rng.random() < 0.5:
                 add = add + SPECKLE_DB * rng.standard_normal(x.shape, dtype="float32")
             std = np.tile(STD, (2, 1, 1))
-            x = np.where(crop[:4] > 0, x + add / std, x)  # no data stays 0
+            lo, hi = (np.tile(_LUT[:, k], 2)[:, None, None] for k in (1, 255))  # DB_RANGE
+            x = np.where(crop[:4] > 0, np.clip(x + add / std, lo, hi), x)  # no data stays 0
         return torch.from_numpy(x), torch.from_numpy(crop[4].astype("int64"))
 
 
@@ -164,8 +166,7 @@ def loss_fn(logits: torch.Tensor, label: torch.Tensor) -> torch.Tensor:
 
 def _quarters(tile: np.ndarray) -> tuple[torch.Tensor, np.ndarray]:
     """((4, 4, 512, 512) input, (4, 512, 512) label) of a 1024 tile."""
-    linear = dequantize(tile[:4])
-    parts = np.concatenate([make_input(linear[:2], linear[2:]), tile[4:5]])
+    parts = np.concatenate([_normalised(tile[:4]), tile[4:5]])
     cuts = [parts[:, i : i + WINDOW, j : j + WINDOW] for i in (0, WINDOW) for j in (0, WINDOW)]
     stacked = np.stack(cuts)
     return torch.from_numpy(stacked[:, :4]), stacked[:, 4].astype("uint8")
@@ -305,6 +306,8 @@ def main(
     train_tiles, val_tiles = (data.load_split(s, tiles_dir) for s in ("train", "val"))
     dry_tiles = data.load_split("dry_train", tiles_dir) if flags["dry"] else {}
     train_tiles |= dry_tiles  # ADR 0011: the same arrays, not a copy
+    # val_macro is NaN or not by the labels alone: fail here, not after an epoch
+    scores({n: confusion(t[4], t[4]) for n, t in val_tiles.items()})
     groups = [
         "dry" if n in dry_tiles else "flood" if (t[4] == 2).any() else "no_flood"
         for n, t in train_tiles.items()
@@ -331,8 +334,10 @@ def main(
         opt.load_state_dict(saved["opt"])
         scaler.load_state_dict(saved["scaler"])
         history = saved["history"]
-        for name in ("best.pt", "val_per_tile.json"):
+        # all of them: this session may train no epoch, and the next one resumes from here
+        for name in ("checkpoint.pt", "best.pt", "val_per_tile.json"):
             (work / name).write_bytes(checkpoint.with_name(name).read_bytes())
+        _write_metrics(work, history)
         print(f"resuming after epoch {len(history)}")
 
     first = len(history)
@@ -389,32 +394,40 @@ def main(
                 )
 
     try:
-        session.run_epochs(first, epochs, step)
+        done = session.run_epochs(first, epochs, step)
     except OverBudget as e:
         print(f"STOPPED: {e}", flush=True)
         session.write(finished=False, epoch=len(history), error=str(e))
         return json.loads((work / "progress.json").read_text("utf-8"))
 
-    model.load_state_dict(torch.load(work / "best.pt", weights_only=True)["model"])
-    _curves(work, history)
-    _samples(work, model, val_tiles, device)
-    fp32 = export(model, work / "model-fp32.onnx")  # moves the model to the CPU
-    gap = check_gap(model, fp32, _quarters(next(iter(val_tiles.values())))[0][:1].numpy())
-    env |= {
-        "run": run,
-        "train_tiles": len(train_tiles),
-        "dry_train_tiles": len(dry_tiles),
-        "val_tiles": len(val_tiles),
-        "splits_sha256": hashlib.sha256(data.SPLITS.read_bytes()).hexdigest(),
-        "epochs": len(history),
-        "gpu_hours_this_session": round(session.elapsed() / 3600, 3),
-        "settings": {"batch": batch, "crop": crop, "crops_per_tile": per_tile}
-        | {k: config[k] for k in ("lr", "ema", "shares")},
-        "seed": SEED,
-        "weights": weights,
-        "onnx_vs_torch_max_logit_gap": gap,
-    }
-    (work / "env.json").write_text(json.dumps(env, indent=1), "utf-8")
+    # finished only once the export is there: run_epochs has said True after the last epoch
+    session.write(finished=False, epoch=len(history))
+    try:
+        model.load_state_dict(torch.load(work / "best.pt", weights_only=True)["model"])
+        _curves(work, history)
+        _samples(work, model, val_tiles, device)
+        fp32 = export(model, work / "model-fp32.onnx")  # moves the model to the CPU
+        gap = check_gap(model, fp32, _quarters(next(iter(val_tiles.values())))[0][:1].numpy())
+        env |= {
+            "run": run,
+            "train_tiles": len(train_tiles),
+            "dry_train_tiles": len(dry_tiles),
+            "val_tiles": len(val_tiles),
+            "splits_sha256": hashlib.sha256(data.SPLITS.read_bytes()).hexdigest(),
+            "epochs": len(history),
+            "gpu_hours_this_session": round(session.elapsed() / 3600, 3),
+            "settings": {"batch": batch, "crop": crop, "crops_per_tile": per_tile}
+            | {k: config[k] for k in ("lr", "ema", "shares")},
+            "seed": SEED,
+            "weights": weights,
+            "onnx_vs_torch_max_logit_gap": gap,
+        }
+        (work / "env.json").write_text(json.dumps(env, indent=1), "utf-8")
+    except Exception as e:  # returning keeps the output, so only this part is run again
+        traceback.print_exc()
+        session.write(finished=False, epoch=len(history), error=f"{type(e).__name__}: {e}")
+    else:
+        session.write(finished=done, epoch=len(history))
     return json.loads((work / "progress.json").read_text("utf-8"))
 
 

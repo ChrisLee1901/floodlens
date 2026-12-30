@@ -110,6 +110,17 @@ def test_noise_is_one_offset_per_date_and_speckle_in_half_of_the_crops():
     assert np.abs(offsets[:, 0] - offsets[:, 1]).max() > 0.5  # the dates are drawn apart
 
 
+def test_noise_never_leaves_the_range_of_the_codes():
+    tile = np.zeros((5, 64, 64), "uint8")
+    tile[:4, :32], tile[:4, 32:] = 1, 255
+    ends = train._normalised(tile[:4])
+    lo, hi = ends.min(axis=(1, 2)), ends.max(axis=(1, 2))
+    crops = train.Crops({"a": tile}, size=64, per_tile=20, seed=0)
+    for i in range(20):
+        x = crops[i][0].numpy()
+        assert (x.min(axis=(1, 2)) >= lo).all() and (x.max(axis=(1, 2)) <= hi).all()
+
+
 def test_draws_follow_the_shares_of_the_groups():
     groups = ["flood"] * 2 + ["no_flood"] * 6 + ["dry"] * 2
     shares = {"flood": 0.5, "no_flood": 0.4, "dry": 0.1}
@@ -246,7 +257,36 @@ def test_the_other_runs(folder, tmp_path, run, dry):
     assert np.array_equal(a, b) == (run == "post_only")
 
 
-def test_a_val_split_that_cannot_be_scored_is_an_error(tmp_path):
+def no_training(*args):
+    raise AssertionError("trained")
+
+
+def test_a_failed_export_is_not_finished_and_only_the_export_is_redone(
+    folder, tmp_path, monkeypatch
+):
+    def broken(model, path):
+        progress = json.loads((path.parent / "progress.json").read_text())
+        assert not progress["finished"]  # a killed process must not leave a finished run
+        raise RuntimeError("no ONNX today")
+
+    real = train.export
+    monkeypatch.setattr(train, "export", broken)
+    first = train.main(tmp_path / "s1", folder, epochs=1, **SMALL)
+    assert not first["finished"] and first["epoch"] == 1 and "no ONNX today" in first["error"]
+
+    monkeypatch.setattr(train, "loss_fn", no_training)
+    again = train.main(tmp_path / "s2", folder, previous=tmp_path / "s1", epochs=1, **SMALL)
+    assert not again["finished"] and again["session"] == 2
+
+    monkeypatch.setattr(train, "export", real)
+    last = train.main(tmp_path / "s3", folder, previous=tmp_path / "s2", epochs=1, **SMALL)
+    assert last["finished"] and last["session"] == 3 and "error" not in last
+    for name in ("model-fp32.onnx", "metrics.csv", "checkpoint.pt", "val_per_tile.json"):
+        assert (tmp_path / "s3" / name).stat().st_size > 0
+
+
+def test_a_val_split_that_cannot_be_scored_is_an_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(train, "loss_fn", no_training)  # found before the first epoch
     folder = data_folder(tmp_path / "data", n_val=2)
     with pytest.raises(RuntimeError, match="val_macro"):
         train.main(tmp_path / "out", folder, epochs=1, **SMALL)
