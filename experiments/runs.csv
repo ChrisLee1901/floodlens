@@ -1,0 +1,4 @@
+id,hypothesis,config,commit,seed,val_macro,dry_fp_raw,gpu_hours,kaggle_url,decision
+full,"Ảnh trước + ảnh sau + dry_train là cấu hình tốt nhất trong ba: val_macro cao nhất và dry_fp_raw không quá 5% (lượt A)",configs/train.toml [runs.full],,0,,,,,
+post_only,"Bỏ ảnh trước (nhân 0 trong model) làm val_macro giảm rõ, hơn 0,01, so với full (lượt B)",configs/train.toml [runs.post_only],,0,,,,,
+no_dry,"Bỏ dry_train làm dry_fp_raw tăng so với full; val_macro chênh dưới 0,01 (lượt C)",configs/train.toml [runs.no_dry],,0,,,,,
