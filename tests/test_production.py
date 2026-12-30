@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from floodlens import production, sentinel
+from floodlens import preprocess, production, sentinel
 
 DATA = b"onnx bytes"
 SHA = hashlib.sha256(DATA).hexdigest()
@@ -63,3 +63,12 @@ def test_a_rule_needs_no_file():
 def test_an_unknown_kind_is_an_error():
     with pytest.raises(ValueError, match="kind"):
         production.fetch({"kind": "torch"})
+
+
+def test_the_committed_model_file_is_complete():
+    spec = production.load()
+    keys = "name kind url sha256 precision inputs postprocess trained_commit splits_sha256"
+    assert set(spec) == {*keys.split(), "kaggle_url", "metrics"}
+    assert [c["name"] for c in spec["inputs"]] == ["pre_vv", "pre_vh", "post_vv", "post_vh"]
+    assert all((c["min"], c["max"]) == preprocess.DB_RANGE for c in spec["inputs"])
+    assert len(spec["sha256"]) == 64 and spec["url"].endswith(".onnx")

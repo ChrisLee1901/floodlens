@@ -34,20 +34,20 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 
 **Files:** Modify `kaggle/src/data.py` (tile `dry_train` đã do `data.build_dry` dựng, không tạo file mới); Test `kaggle/tests/test_data.py`
 
-- [ ] Notebook `data` (CPU) dựng hết `train` và `val` theo `data/splits.csv`: nhãn GEOID, điểm ảnh đọc từ Planetary Computer bằng `pc_tile` (ADR 0010), không dùng điểm ảnh GEOID. Tile thiếu lượt bay hoặc ghép nhiều quỹ đạo thì bỏ và ghi số lượng (Phase 0 ước tính bỏ khoảng 10-20%); lỗi mạng thì đọc lại hoặc chạy tiếp phiên sau, không bỏ. `data/splits.csv` có 3.000 tile `train` và 687 tile `val`, mỗi tile 5 MB; ghi số tile thật. Ghi theo từng phần, không giữ hết trong RAM. Từ chối chạy nếu danh sách có tile `vn_test`, hoặc nếu có tile `dry_train` giao về không gian với `vn_test`.
-- [ ] Thêm tile `dry_train` đọc từ Planetary Computer bằng `floodlens.dry`, dùng `floodlens.preprocess`, không viết lại.
-- [ ] Test đổi uint8 rồi đổi lại: sai số tối đa 0,1 dB; NaN giữ nguyên là không dữ liệu.
-- [ ] Ghi `data_report.json`: số tile, tỉ lệ điểm ảnh mỗi lớp, số tile bị loại và lý do. Output dưới 20 GB.
+- [x] Notebook `data` (CPU) dựng hết `train` và `val` theo `data/splits.csv`: nhãn GEOID, điểm ảnh đọc từ Planetary Computer bằng `pc_tile` (ADR 0010), không dùng điểm ảnh GEOID. Tile thiếu lượt bay hoặc ghép nhiều quỹ đạo thì bỏ và ghi số lượng (Phase 0 ước tính bỏ khoảng 10-20%); lỗi mạng thì đọc lại hoặc chạy tiếp phiên sau, không bỏ. `data/splits.csv` có 3.000 tile `train` và 687 tile `val`, mỗi tile 5 MB; ghi số tile thật. Ghi theo từng phần, không giữ hết trong RAM. Từ chối chạy nếu danh sách có tile `vn_test`, hoặc nếu có tile `dry_train` giao về không gian với `vn_test`.
+- [x] Thêm tile `dry_train` đọc từ Planetary Computer bằng `floodlens.dry`, dùng `floodlens.preprocess`, không viết lại.
+- [x] Test đổi uint8 rồi đổi lại: sai số tối đa 0,1 dB; NaN giữ nguyên là không dữ liệu.
+- [x] Ghi `data_report.json`: số tile, tỉ lệ điểm ảnh mỗi lớp, số tile bị loại và lý do. Output dưới 20 GB.
 
 ### Task 2.2: Vòng huấn luyện 🤖
 
 **Files:** Modify `kaggle/src/train.py`; Create `configs/train.toml`; Test `kaggle/tests/test_train.py`
 
-- [ ] Test trên CPU với 4 tile giả: loss giảm sau 20 bước; ngắt giữa chừng rồi chạy tiếp cho cùng epoch kế.
-- [ ] Augmentation: lật, xoay 90 độ, nhiễu speckle nhân, lệch dB ±1 cho từng ngày chụp. Lật/xoay áp dụng cùng lúc cho 4 kênh và nhãn.
-- [ ] 20 epoch cho mọi lượt đủ dữ liệu (`configs/train.toml`), checkpoint tốt nhất theo `val_macro` (trọng số EMA, argmax). AMP, DDP hai T4, AdamW, cosine, EMA trọng số 0,999; lấy mẫu cân bằng tile có lũ / không lũ / mùa khô.
-- [ ] Mỗi epoch ghi `metrics.csv`; cuối cùng `curves.png`, `samples.png`, `env.json` (GPU, phiên bản gói, commit, SHA-256 của splits).
-- [ ] Cố định seed = 0 cho mọi lượt. Mỗi cấu hình chỉ chạy 1 seed.
+- [x] Test trên CPU với 4 tile giả: loss giảm sau 20 bước; ngắt giữa chừng rồi chạy tiếp cho cùng epoch kế.
+- [x] Augmentation: lật, xoay 90 độ, nhiễu speckle nhân, lệch dB ±1 cho từng ngày chụp. Lật/xoay áp dụng cùng lúc cho 4 kênh và nhãn.
+- [x] 20 epoch cho mọi lượt đủ dữ liệu (`configs/train.toml`), checkpoint tốt nhất theo `val_macro` (trọng số EMA, argmax). AMP, DDP hai T4, AdamW, cosine, EMA trọng số 0,999; lấy mẫu cân bằng tile có lũ / không lũ / mùa khô.
+- [x] Mỗi epoch ghi `metrics.csv`; cuối cùng `curves.png`, `samples.png`, `env.json` (GPU, phiên bản gói, commit, SHA-256 của splits).
+- [x] Cố định seed = 0 cho mọi lượt. Mỗi cấu hình chỉ chạy 1 seed.
 
 ### Task 2.3: Các lượt so sánh 🤖
 
@@ -59,21 +59,21 @@ Tối đa 12 giờ GPU cho cả Phase 2. Hết thì không bỏ: nâng mức, ch
 | B | Chỉ ảnh sau | Ảnh trước đáng giá bao nhiêu |
 | C | Bỏ `dry_train` | Có giảm báo nhầm ruộng lúa không |
 
-- [ ] Viết `macro_flood_iou` trong `src/floodlens/metrics.py` theo chữ ký và luật 1 ở `phase-2b-toi-uu.md` (đọc riêng hai chỗ đó), có test. Mỗi giá trị của `per_event` là chồng ma trận `(n_tiles, 4, 4)`, để đếm được `min_tiles`.
-- [ ] Tên lượt trong code: A = `full`, B = `post_only`, C = `no_dry`. Trước khi chạy, ghi giả thuyết của ba lượt vào `experiments/runs.csv` (cột theo luật 7 của `phase-2b-toi-uu.md`).
-- [ ] Lượt B vẫn nhận 4 kênh: nhân hai kênh trước với 0 **bên trong model**, nên ONNX giữ nguyên đầu vào và chạy được nếu B thắng. Test: đổi ảnh trước không làm đổi kết quả của B.
-- [ ] Ghi bảng `docs/ablation.md`: `val_macro`, `dry_fp_raw`, `dry_fp_final`, giờ GPU.
-- [ ] **Chọn v1 trong A, B, C (luật chốt 2026-12-29, không sửa sau khi thấy kết quả):**
+- [x] Viết `macro_flood_iou` trong `src/floodlens/metrics.py` theo chữ ký và luật 1 ở `phase-2b-toi-uu.md` (đọc riêng hai chỗ đó), có test. Mỗi giá trị của `per_event` là chồng ma trận `(n_tiles, 4, 4)`, để đếm được `min_tiles`.
+- [x] Tên lượt trong code: A = `full`, B = `post_only`, C = `no_dry`. Trước khi chạy, ghi giả thuyết của ba lượt vào `experiments/runs.csv` (cột theo luật 7 của `phase-2b-toi-uu.md`).
+- [x] Lượt B vẫn nhận 4 kênh: nhân hai kênh trước với 0 **bên trong model**, nên ONNX giữ nguyên đầu vào và chạy được nếu B thắng. Test: đổi ảnh trước không làm đổi kết quả của B.
+- [x] Ghi bảng `docs/ablation.md`: `val_macro`, `dry_fp_raw`, `dry_fp_final`, giờ GPU.
+- [x] **Chọn v1 trong A, B, C (luật chốt 2026-12-29, không sửa sau khi thấy kết quả):**
   1. Loại bản có `dry_fp_raw` > 5%. Cả ba đều > 5% thì chỉ giữ các bản cách bản thấp nhất không quá 1 điểm phần trăm.
   2. Trong các bản còn lại, lấy `val_macro` cao nhất. Bản nào kém bản cao nhất dưới 0,01 thì coi là ngang điểm; giữa các bản ngang điểm, lấy `dry_fp_raw` thấp nhất.
   3. v1 là baseline cho Phase 2B. Ghi vào `docs/ablation.md`: bản nào thắng, theo bước nào, và chênh nhỏ có thể chỉ do seed.
-- [ ] Đo `vn_dev` một lần cho v1 và ghi vào `experiments/dev_uses.csv`. Lần mở này nằm ở cuối `evaluate` của Task 2.4 (ADR 0014), đánh dấu step này lúc đó.
+- [x] Đo `vn_dev` một lần cho v1 và ghi vào `experiments/dev_uses.csv`. Lần mở này nằm ở cuối `evaluate` của Task 2.4 (ADR 0014), đánh dấu step này lúc đó.
 
 ### Task 2.4: Xuất và phát hành model 🤖
 
 **Files:** Create `kaggle/src/export.py`, `models/production.json`, `docs/model-card.md`; Test `tests/test_export.py`
 
-- [ ] ONNX FP32 khớp PyTorch: chênh logit tối đa 1e-3. INT8 lượng tử tĩnh, hiệu chỉnh bằng 200 tile `train`; bắt đầu từ lượng tử theo kênh; mất quá 0,01 flood IoU gộp trên `val` (báo thêm mức mất `val_macro`) thì lần lượt: để lớp cuối của decoder ở FP32 → encoder nhỏ hơn. Không dùng FP16. `vn_dev` chỉ để loại: bản đã chọn mất quá 0,01 ở đó thì theo ADR 0014.
-- [ ] Cập nhật `models/production.json` theo schema ở `00-shared.md` (chưa có thì tạo), gồm `inputs` 4 kênh và `postprocess` của v1. Mã nạp model từ chối file sai SHA-256.
-- [ ] Đẩy notebook `train` ở chế độ công khai; mở link khi chưa đăng nhập để xác nhận xem được log và đường cong.
+- [x] ONNX FP32 khớp PyTorch: chênh logit tối đa 1e-3. INT8 lượng tử tĩnh, hiệu chỉnh bằng 200 tile `train`; bắt đầu từ lượng tử theo kênh; mất quá 0,01 flood IoU gộp trên `val` (báo thêm mức mất `val_macro`) thì lần lượt: để lớp cuối của decoder ở FP32 → encoder nhỏ hơn. Không dùng FP16. `vn_dev` chỉ để loại: bản đã chọn mất quá 0,01 ở đó thì theo ADR 0014.
+- [x] Cập nhật `models/production.json` theo schema ở `00-shared.md` (chưa có thì tạo), gồm `inputs` 4 kênh và `postprocess` của v1. Mã nạp model từ chối file sai SHA-256.
+- [x] Đẩy notebook `train` ở chế độ công khai; mở link khi chưa đăng nhập để xác nhận xem được log và đường cong.
 - [ ] Phát hành Release `model-unet-r18-v1`, rồi sang Phase 2B. Model card ghi: dữ liệu, giấy phép, cách dùng đúng, chỗ hay sai, ô "vn_test: chưa mở".

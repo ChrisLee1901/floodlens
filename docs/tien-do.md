@@ -10,7 +10,8 @@ Repo: https://github.com/ChrisLee1901/floodlens
 
 - Code đã xong và review: ghi dữ liệu theo phần, train DDP ba lượt, `export.py`, `evaluate.py`, `production.py`. Ledger và thiết kế: `.superpowers/sdd/phase-2-huan-luyen/{progress,preflight}.md` (không commit).
 - Xong: `data`, `train` (3 lượt), đo `dry_fp`, chọn v1 = `full` (`docs/ablation.md`).
-- Còn: `scripts/kaggle_run.py evaluate` (mở `vn_dev` một lần); release `model-unet-r18-v1`, `models/production.json`, model card; tick plan; review toàn nhánh; merge.
+- Xong: `evaluate` (INT8 đạt, `vn_dev` đã mở một lần), `models/production.json`, `docs/model-card.md`.
+- Còn: review toàn nhánh, PR, merge, rồi release `model-unet-r18-v1` (sau khi CI trên `main` xanh).
 
 ## Làm tiếp
 

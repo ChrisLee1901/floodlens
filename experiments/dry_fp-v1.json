@@ -1,0 +1,530 @@
+{
+ "at": "2026-12-30T20:44:14Z",
+ "models": {
+  "fp32": "6466c0cd5e3c0a8f8842cb3a19a9057f42567773d27e7242cd29b941ce2752b6",
+  "int8": "4ccd00064f9fb20d0768dcf97580e5851fec4cd17d552bc3d1a19ec20361eb4a"
+ },
+ "passes_sha256": "d5890349a01c500180fb029207c61c983bf4aa5a5ced03fd91071c2950fe8b0d",
+ "postprocess": {
+  "flood_threshold": 0.5,
+  "max_slope_deg": 5,
+  "min_area_ha": 0.5,
+  "seasonal_from": "12-20",
+  "seasonal_to": "08-31"
+ },
+ "change_rule": [
+  -19,
+  2
+ ],
+ "pooled": {
+  "all": {
+   "fp32": {
+    "cropland": 19464467,
+    "raw": 105387,
+    "final": 11601,
+    "dry_fp_raw": 0.00541432755389603,
+    "dry_fp_final": 0.0005960091278122334
+   },
+   "int8": {
+    "cropland": 19464467,
+    "raw": 81415,
+    "final": 8470,
+    "dry_fp_raw": 0.004182750033689594,
+    "dry_fp_final": 0.0004351519104016565
+   },
+   "change_rule": {
+    "cropland": 19464467,
+    "raw": 3765190,
+    "final": 545903,
+    "dry_fp_raw": 0.1934391524823156,
+    "dry_fp_final": 0.028046131445572078
+   },
+   "otsu": {
+    "cropland": 19464467,
+    "raw": 5753876,
+    "final": 1005220,
+    "dry_fp_raw": 0.29560922474784435,
+    "dry_fp_final": 0.05164384927673591
+   }
+  },
+  "gfm_judged": {
+   "fp32": {
+    "cropland": 17134095,
+    "raw": 103672,
+    "final": 11275,
+    "dry_fp_raw": 0.006050625959526897,
+    "dry_fp_final": 0.0006580446764185677
+   },
+   "int8": {
+    "cropland": 17134095,
+    "raw": 80160,
+    "final": 8243,
+    "dry_fp_raw": 0.004678391242723937,
+    "dry_fp_final": 0.00048108756254707354
+   },
+   "change_rule": {
+    "cropland": 17134095,
+    "raw": 3690390,
+    "final": 522630,
+    "dry_fp_raw": 0.2153828375528442,
+    "dry_fp_final": 0.030502340508792556
+   },
+   "otsu": {
+    "cropland": 17134095,
+    "raw": 5605920,
+    "final": 950836,
+    "dry_fp_raw": 0.32717922948366984,
+    "dry_fp_final": 0.05549379760063196
+   },
+   "gfm": {
+    "cropland": 17134095,
+    "raw": 35195,
+    "final": 7816,
+    "dry_fp_raw": 0.002054091564217427,
+    "dry_fp_final": 0.00045616649143126616
+   }
+  }
+ },
+ "passes": [
+  {
+   "scene": "hue_20260115T1056_55",
+   "reference": "hue_20251210T1056_55",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2460921,
+      "raw": 240,
+      "final": 48
+     },
+     "int8": {
+      "cropland": 2460921,
+      "raw": 196,
+      "final": 35
+     },
+     "change_rule": {
+      "cropland": 2460921,
+      "raw": 167673,
+      "final": 26344
+     },
+     "otsu": {
+      "cropland": 2460921,
+      "raw": 1169671,
+      "final": 194120
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 2209936,
+      "raw": 232,
+      "final": 45
+     },
+     "int8": {
+      "cropland": 2209936,
+      "raw": 188,
+      "final": 32
+     },
+     "change_rule": {
+      "cropland": 2209936,
+      "raw": 165810,
+      "final": 25878
+     },
+     "otsu": {
+      "cropland": 2209936,
+      "raw": 1144148,
+      "final": 187678
+     },
+     "gfm": {
+      "cropland": 2209936,
+      "raw": 4894,
+      "final": 660
+     }
+    }
+   }
+  },
+  {
+   "scene": "hue_20260617T2243_18",
+   "reference": "hue_20260430T2243_18",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2460992,
+      "raw": 2050,
+      "final": 305
+     },
+     "int8": {
+      "cropland": 2460992,
+      "raw": 1410,
+      "final": 227
+     },
+     "change_rule": {
+      "cropland": 2460992,
+      "raw": 200309,
+      "final": 41500
+     },
+     "otsu": {
+      "cropland": 2460992,
+      "raw": 538419,
+      "final": 170187
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 2212048,
+      "raw": 2046,
+      "final": 304
+     },
+     "int8": {
+      "cropland": 2212048,
+      "raw": 1406,
+      "final": 226
+     },
+     "change_rule": {
+      "cropland": 2212048,
+      "raw": 196440,
+      "final": 40684
+     },
+     "otsu": {
+      "cropland": 2212048,
+      "raw": 525900,
+      "final": 165804
+     },
+     "gfm": {
+      "cropland": 2212048,
+      "raw": 5091,
+      "final": 752
+     }
+    }
+   }
+  },
+  {
+   "scene": "quang-nam_20260113T2235_120",
+   "reference": "quang-nam_20251202T2236_120",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2698436,
+      "raw": 65205,
+      "final": 7979
+     },
+     "int8": {
+      "cropland": 2698436,
+      "raw": 50746,
+      "final": 5896
+     },
+     "change_rule": {
+      "cropland": 2698436,
+      "raw": 1060103,
+      "final": 164114
+     },
+     "otsu": {
+      "cropland": 2698436,
+      "raw": 785284,
+      "final": 100584
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 2359912,
+      "raw": 64011,
+      "final": 7718
+     },
+     "int8": {
+      "cropland": 2359912,
+      "raw": 49928,
+      "final": 5712
+     },
+     "change_rule": {
+      "cropland": 2359912,
+      "raw": 1033925,
+      "final": 155672
+     },
+     "otsu": {
+      "cropland": 2359912,
+      "raw": 766073,
+      "final": 94601
+     },
+     "gfm": {
+      "cropland": 2359912,
+      "raw": 10570,
+      "final": 4345
+     }
+    }
+   }
+  },
+  {
+   "scene": "quang-nam_20260612T2236_120",
+   "reference": "quang-nam_20260413T2236_120",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2698436,
+      "raw": 14814,
+      "final": 1727
+     },
+     "int8": {
+      "cropland": 2698436,
+      "raw": 9455,
+      "final": 1099
+     },
+     "change_rule": {
+      "cropland": 2698436,
+      "raw": 653603,
+      "final": 89165
+     },
+     "otsu": {
+      "cropland": 2698436,
+      "raw": 723066,
+      "final": 105546
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 2359908,
+      "raw": 14675,
+      "final": 1692
+     },
+     "int8": {
+      "cropland": 2359908,
+      "raw": 9358,
+      "final": 1079
+     },
+     "change_rule": {
+      "cropland": 2359908,
+      "raw": 642617,
+      "final": 87199
+     },
+     "otsu": {
+      "cropland": 2359908,
+      "raw": 708408,
+      "final": 102324
+     },
+     "gfm": {
+      "cropland": 2359908,
+      "raw": 3466,
+      "final": 760
+     }
+    }
+   }
+  },
+  {
+   "scene": "quang-ngai_20260115T1056_55",
+   "reference": "quang-ngai_20251116T1056_55",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2556594,
+      "raw": 14564,
+      "final": 1010
+     },
+     "int8": {
+      "cropland": 2556594,
+      "raw": 12131,
+      "final": 860
+     },
+     "change_rule": {
+      "cropland": 2556594,
+      "raw": 756321,
+      "final": 76742
+     },
+     "otsu": {
+      "cropland": 2556594,
+      "raw": 1328097,
+      "final": 252372
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 2208411,
+      "raw": 14471,
+      "final": 996
+     },
+     "int8": {
+      "cropland": 2208411,
+      "raw": 12045,
+      "final": 850
+     },
+     "change_rule": {
+      "cropland": 2208411,
+      "raw": 738561,
+      "final": 71323
+     },
+     "otsu": {
+      "cropland": 2208411,
+      "raw": 1276755,
+      "final": 226841
+     },
+     "gfm": {
+      "cropland": 2208411,
+      "raw": 1730,
+      "final": 544
+     }
+    }
+   }
+  },
+  {
+   "scene": "quang-ngai_20260612T2236_120",
+   "reference": "quang-ngai_20260413T2236_120",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2556594,
+      "raw": 131,
+      "final": 17
+     },
+     "int8": {
+      "cropland": 2556594,
+      "raw": 110,
+      "final": 15
+     },
+     "change_rule": {
+      "cropland": 2556594,
+      "raw": 569164,
+      "final": 82313
+     },
+     "otsu": {
+      "cropland": 2556594,
+      "raw": 851986,
+      "final": 161710
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 2211775,
+      "raw": 65,
+      "final": 5
+     },
+     "int8": {
+      "cropland": 2211775,
+      "raw": 56,
+      "final": 6
+     },
+     "change_rule": {
+      "cropland": 2211775,
+      "raw": 560533,
+      "final": 79486
+     },
+     "otsu": {
+      "cropland": 2211775,
+      "raw": 832627,
+      "final": 153871
+     },
+     "gfm": {
+      "cropland": 2211775,
+      "raw": 469,
+      "final": 29
+     }
+    }
+   }
+  },
+  {
+   "scene": "le-thuy_20260130T2242_18",
+   "reference": "le-thuy_20251213T2243_18",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2016247,
+      "raw": 6482,
+      "final": 112
+     },
+     "int8": {
+      "cropland": 2016247,
+      "raw": 6049,
+      "final": 81
+     },
+     "change_rule": {
+      "cropland": 2016247,
+      "raw": 202444,
+      "final": 30314
+     },
+     "otsu": {
+      "cropland": 2016247,
+      "raw": 285067,
+      "final": 8918
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 1786072,
+      "raw": 6434,
+      "final": 112
+     },
+     "int8": {
+      "cropland": 1786072,
+      "raw": 6003,
+      "final": 81
+     },
+     "change_rule": {
+      "cropland": 1786072,
+      "raw": 199277,
+      "final": 27923
+     },
+     "otsu": {
+      "cropland": 1786072,
+      "raw": 281225,
+      "final": 8382
+     },
+     "gfm": {
+      "cropland": 1786072,
+      "raw": 5476,
+      "final": 20
+     }
+    }
+   }
+  },
+  {
+   "scene": "le-thuy_20260613T1105_128",
+   "reference": "le-thuy_20260426T1105_128",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2016247,
+      "raw": 1901,
+      "final": 403
+     },
+     "int8": {
+      "cropland": 2016247,
+      "raw": 1318,
+      "final": 257
+     },
+     "change_rule": {
+      "cropland": 2016247,
+      "raw": 155573,
+      "final": 35411
+     },
+     "otsu": {
+      "cropland": 2016247,
+      "raw": 72286,
+      "final": 11783
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 1786033,
+      "raw": 1738,
+      "final": 403
+     },
+     "int8": {
+      "cropland": 1786033,
+      "raw": 1176,
+      "final": 257
+     },
+     "change_rule": {
+      "cropland": 1786033,
+      "raw": 153227,
+      "final": 34465
+     },
+     "otsu": {
+      "cropland": 1786033,
+      "raw": 70784,
+      "final": 11335
+     },
+     "gfm": {
+      "cropland": 1786033,
+      "raw": 3499,
+      "final": 706
+     }
+    }
+   }
+  }
+ ]
+}
