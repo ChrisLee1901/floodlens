@@ -3,15 +3,14 @@ import json
 
 import evaluate
 import numpy as np
-import onnxruntime as ort
 import pytest
 import session
 import torch
 import train
+from export import export
 from session import Session
 
 import data
-from floodlens.infer import predict
 
 
 def dev_like(label, gfm=None, geoid_pre=-12):
@@ -162,25 +161,6 @@ def model():
     return train.build_model(None).eval()
 
 
-def test_export_matches_torch_and_int8_runs(model, tmp_path):
-    path = evaluate.export(model, tmp_path / "fp32.onnx")
-    s = ort.InferenceSession(path)
-    assert [(i.name, i.shape, i.type) for i in s.get_inputs()] == [
-        ("input", ["n", 4, 512, 512], "tensor(float)")
-    ]
-    assert [(o.name, o.shape) for o in s.get_outputs()] == [("logits", ["n", 3, 512, 512])]
-    x = np.random.default_rng(0).normal(size=(2, 4, 512, 512)).astype("float32")
-    with torch.no_grad():
-        want = model(torch.from_numpy(x)).numpy()
-    np.testing.assert_allclose(np.asarray(s.run(None, {"input": x})[0]), want, atol=1e-3)
-
-    for name in evaluate.INT8:
-        small = evaluate.quantise(path, tmp_path / f"{name}.onnx", name, [x[:1]])
-        assert small.stat().st_size < 25e6 < path.stat().st_size
-        prob = predict(ort.InferenceSession(small), x[0])
-        assert prob.shape == (3, 512, 512) and np.isfinite(prob).all()
-
-
 def test_main_refuses_a_baseline_that_is_not_the_one_from_the_sweep(tmp_path):
     (tmp_path / "data").mkdir()
     (tmp_path / "data/baseline.toml").write_text("[change_rule]\nvh_max = -99\ndrop_min = 3\n")
@@ -193,7 +173,7 @@ def test_main_end_to_end(model, tmp_path, monkeypatch, limit, better):
     monkeypatch.setattr(data, "DEV_LOG", tmp_path / "dev_uses.csv")
     monkeypatch.setattr(evaluate, "CALIBRATION", 2)
     torch.manual_seed(1)
-    old = evaluate.export(train.build_model(None), tmp_path / "old.onnx")
+    old = export(train.build_model(None), tmp_path / "old.onnx")
     monkeypatch.setattr(evaluate, "old_model", lambda folder: old)
     real_gate = evaluate.model_gate
     # two untrained models: the verdict is set here, the numbers are real

@@ -12,12 +12,10 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import onnx
 import onnxruntime as ort
 import torch
 import train
-from onnxruntime.quantization import CalibrationDataReader, QuantFormat, QuantType, quantize_static
-from onnxruntime.quantization.shape_inference import quant_pre_process
+from export import check_gap, export, quantise
 from session import COMMIT, Session, need, work_dir
 
 import data
@@ -39,57 +37,6 @@ OLD_FP32 = {
     "model-probe-v0/model-fp32.onnx",
     "sha256": "4218ec276426340e0cf171aa514ea8d589c98ea5861f95d4195aca5710844e86",
 }
-
-
-def export(model: torch.nn.Module, path: Path) -> Path:
-    model = model.cpu().eval()
-    torch.onnx.export(
-        model,
-        (torch.zeros(1, 4, WINDOW, WINDOW),),
-        str(path),
-        input_names=["input"],
-        output_names=["logits"],
-        dynamic_axes={"input": {0: "n"}, "logits": {0: "n"}},
-        opset_version=17,
-        dynamo=False,  # the new exporter only targets opset 18 and up
-    )
-    exported = onnx.load(path)  # it mislabels the output height and width
-    for axis in (2, 3):
-        exported.graph.output[0].type.tensor_type.shape.dim[axis].dim_value = WINDOW
-    onnx.checker.check_model(exported)
-    onnx.save(exported, path)
-    return path
-
-
-class _Reader(CalibrationDataReader):
-    def __init__(self, batches: list[np.ndarray]):
-        self.batches = iter(batches)
-
-    def get_next(self) -> dict:
-        x = next(self.batches, None)
-        return {} if x is None else {"input": x}
-
-
-def quantise(fp32: Path, path: Path, variant: str, batches: list[np.ndarray]) -> Path:
-    """Static INT8 (QDQ), calibrated on `batches` of model input."""
-    # folds the exporter's Identity nodes; without it the convolutions stay in float
-    clean = path.with_suffix(".tmp")
-    quant_pre_process(fp32, clean, skip_symbolic_shape=True)
-    convs = [n.name for n in onnx.load(clean).graph.node if n.op_type == "Conv"]
-    quantize_static(
-        clean,
-        path,
-        _Reader(batches),
-        quant_format=QuantFormat.QDQ,
-        activation_type=QuantType.QUInt8,
-        weight_type=QuantType.QInt8,
-        per_channel=variant != "per_tensor",
-        # 7-bit weights: on CPUs without VNNI 8-bit ones overflow and change the result
-        reduce_range=True,
-        nodes_to_exclude=convs[-3:] if variant == "head_fp32" else [],
-    )
-    clean.unlink()
-    return path
 
 
 def passes(loss: float, where: str) -> bool:
@@ -249,13 +196,8 @@ def main(
     crops = train.Crops(data.load_split("train", tiles_dir), WINDOW, 1, seed=1)
     step = max(1, len(crops) // CALIBRATION)
     batches = [crops[i][0].numpy()[None] for i in range(0, len(crops), step)][:CALIBRATION]
+    gap = check_gap(model, fp32, batches[0])
     s = ort.InferenceSession(fp32)
-    with torch.no_grad():
-        want = model(torch.from_numpy(batches[0])).numpy()
-    gap = float(np.abs(np.asarray(s.run(None, {"input": batches[0]})[0]) - want).max())
-    if gap > 1e-3:
-        raise RuntimeError(f"ONNX differs from PyTorch by {gap}")
-
     val = data.load_split("val", tiles_dir)
     on_val = {"fp32": score_val(s, val, limit)}
     old = ort.InferenceSession(old_model(Path(tempfile.gettempdir()) / "floodlens-old"))
