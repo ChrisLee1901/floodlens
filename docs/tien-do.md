@@ -1,4 +1,4 @@
-# Tiến độ (cập nhật 2026-12-30)
+# Tiến độ (cập nhật 2026-12-31)
 
 Repo: https://github.com/ChrisLee1901/floodlens
 
@@ -6,25 +6,21 @@ Repo: https://github.com/ChrisLee1901/floodlens
 
 **Phase 1 xong:** `floodlens run --area <vùng> --since <ngày> [--until <ngày>]` ra `runs/live/<lượt>/{mask.tif,pass.json}` bằng `change_rule`. Phase 0: `docs/adr/0001-kha-thi.md`. Hình chạy thật: `docs/images/phase1-quang-nam-20251102.png`.
 
-## Phase 2 đang dở (nhánh `phase-2`, 2026-12-31)
+## Phase 2 xong (2026-12-31)
 
-- Code đã xong và review: ghi dữ liệu theo phần, train DDP ba lượt, `export.py`, `evaluate.py`, `production.py`. Ledger và thiết kế: `.superpowers/sdd/phase-2-huan-luyen/{progress,preflight}.md` (không commit).
-- Xong: `data`, `train` (3 lượt), đo `dry_fp`, chọn v1 = `full` (`docs/ablation.md`).
-- Xong: `evaluate` (INT8 đạt, `vn_dev` đã mở một lần), `models/production.json`, `docs/model-card.md`.
-- Còn: review toàn nhánh, PR, merge, rồi release `model-unet-r18-v1` (sau khi CI trên `main` xanh).
+v1 = `unet-r18-v1` (INT8), release `model-unet-r18-v1`, `models/production.json`. Số và giới hạn: `docs/model-card.md`, `docs/ablation.md`.
 
 ## Làm tiếp
 
-1. Phase 2: `docs/superpowers/plans/phases/phase-2-huan-luyen.md`. Phase 4 chạy song song được.
-2. Task 4.1: thêm tham số `model` cho `run_pass` (ONNX và `models/production.json`).
+1. Phase 2B: `docs/superpowers/plans/phases/phase-2b-toi-uu.md`. Phase 4 chạy song song được. Trước lượt train của 2B: xem lại `MIN_QUOTA` trong `scripts/kaggle_run.py` (đòi 6 giờ kể cả khi chỉ còn một lượt) và khoảng hở crash giữa `best.pt` và checkpoint trong `train.py`.
+2. Task 4.1: thêm tham số `model` cho `run_pass` (ONNX và `models/production.json`); bắt `production.ModelMissing`.
 3. Mặt nạ đã đăng cho 4 vùng, năm 2025-2027. File năm sau phải đăng trước 1/12 (ADR 0012).
 
 ## Việc nhỏ còn nợ (không chặn)
 
+- `kaggle/src/evaluate.py` ghi cứng mục đích mở `vn_dev` là "Phase 2: ... single look": sửa trước lần `evaluate` của Phase 2B, nếu không `experiments/dev_uses.csv` ghi sai.
 - Khóa cache reference JSON thiếu `DARK_VH`; `evaluate.py` log tiêu chí 5 chưa nhắc ADR 0011.
 - Chưa đo tốc độ INT8 trên trình duyệt thật.
-- `kaggle/src/evaluate.py` ghi cứng mục đích mở `vn_dev` là "third look (ADR 0011)": sửa trước lần chạy `evaluate` kế tiếp, nếu không `experiments/dev_uses.csv` ghi sai.
-- `kaggle/src/train.py` có `MAX_GPU_HOURS = 3.7` là trần của Phase 0: đặt lại khi bắt đầu Phase 2.
 - `run_pass`: lượt chỉ phủ vài % vẫn ra số (ví dụ 0,8 km², `low_confidence`, phủ 5%), có thể là 0,0. Định sàn phủ trước khi làm web (Task 5.2).
 - `permanent_km2` gồm cả biển trong khung (Quảng Nam 329 km²): đừng hiện như diện tích sông hồ.
 - `floodlens run`: lỗi STAC ở bước liệt kê lượt ra traceback; `context.load` chạy sau khi đọc ảnh nên thiếu mặt nạ thì tốn công đọc.
