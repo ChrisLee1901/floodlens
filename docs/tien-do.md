@@ -4,12 +4,13 @@ Repo: https://github.com/ChrisLee1901/floodlens
 
 ## Đang ở đâu
 
-**Phase 0 xong:** đi tiếp sang Phase 1. Số liệu và giới hạn của chúng ở `docs/adr/0001-kha-thi.md`. Model thử v2 ở Release `model-probe-v2`.
+**Phase 1 xong:** `floodlens run --area <vùng> --since <ngày> [--until <ngày>]` ra `runs/live/<lượt>/{mask.tif,pass.json}` bằng `change_rule`. Phase 0: `docs/adr/0001-kha-thi.md`. Hình chạy thật: `docs/images/phase1-quang-nam-20251102.png`.
 
 ## Làm tiếp
 
-1. Đọc `docs/superpowers/plans/phases/00-shared.md` và `phase-1-nen-tang.md`. Task 1.1-1.3 và một phần 1.4 đã làm trong Task 0.2.
-2. Còn `run_pass`/pipeline (Task 1.4). Lượt cần chấm không có điểm ảnh hợp lệ thì `no_data`, không phải `no_reference`; `ReadFailed` thì `no_data`/`read_failed`.
+1. Phase 2: `docs/superpowers/plans/phases/phase-2-huan-luyen.md`. Phase 4 chạy song song được.
+2. Task 4.1: thêm tham số `model` cho `run_pass` (ONNX và `models/production.json`).
+3. Mặt nạ đã đăng cho 4 vùng, năm 2025-2027. File năm sau phải đăng trước 1/12 (ADR 0012).
 
 ## Việc nhỏ còn nợ (không chặn)
 
@@ -17,3 +18,6 @@ Repo: https://github.com/ChrisLee1901/floodlens
 - Chưa đo tốc độ INT8 trên trình duyệt thật.
 - `kaggle/src/evaluate.py` ghi cứng mục đích mở `vn_dev` là "third look (ADR 0011)": sửa trước lần chạy `evaluate` kế tiếp, nếu không `experiments/dev_uses.csv` ghi sai.
 - `kaggle/src/train.py` có `MAX_GPU_HOURS = 3.7` là trần của Phase 0: đặt lại khi bắt đầu Phase 2.
+- `run_pass`: lượt chỉ phủ vài % vẫn ra số (ví dụ 0,8 km², `low_confidence`, phủ 5%), có thể là 0,0. Định sàn phủ trước khi làm web (Task 5.2).
+- `permanent_km2` gồm cả biển trong khung (Quảng Nam 329 km²): đừng hiện như diện tích sông hồ.
+- `floodlens run`: lỗi STAC ở bước liệt kê lượt ra traceback; `context.load` chạy sau khi đọc ảnh nên thiếu mặt nạ thì tốn công đọc.
