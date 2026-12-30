@@ -2,7 +2,7 @@
 
 Bản đồ nước lũ Việt Nam từ ảnh radar Sentinel-1: model tự huấn luyện trên Kaggle, tự chạy khi có ảnh mới, công bố cả tỉ lệ báo nhầm. Dự án cá nhân cho CV, chi phí 0 USD.
 
-**Trạng thái:** xong Phase 0 (`docs/adr/0001-kha-thi.md`) và Phase 1, tiếp theo là Phase 2 (Phase 4 chạy song song được). Làm tiếp thì đọc `docs/tien-do.md` trước. Cập nhật dòng này khi xong mỗi phase.
+**Trạng thái:** xong Phase 0 (`docs/adr/0001-kha-thi.md`), Phase 1 và Phase 2 (release `model-unet-r18-v1`, `docs/model-card.md`), tiếp theo là Phase 2B (Phase 4 chạy song song được). Làm tiếp thì đọc `docs/tien-do.md` trước. Cập nhật dòng này khi xong mỗi phase.
 
 ## Đọc gì
 

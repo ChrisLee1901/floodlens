@@ -76,4 +76,4 @@ Tối đa 12 giờ GPU cho cả Phase 2. Hết thì không bỏ: nâng mức, ch
 - [x] ONNX FP32 khớp PyTorch: chênh logit tối đa 1e-3. INT8 lượng tử tĩnh, hiệu chỉnh bằng 200 tile `train`; bắt đầu từ lượng tử theo kênh; mất quá 0,01 flood IoU gộp trên `val` (báo thêm mức mất `val_macro`) thì lần lượt: để lớp cuối của decoder ở FP32 → encoder nhỏ hơn. Không dùng FP16. `vn_dev` chỉ để loại: bản đã chọn mất quá 0,01 ở đó thì theo ADR 0014.
 - [x] Cập nhật `models/production.json` theo schema ở `00-shared.md` (chưa có thì tạo), gồm `inputs` 4 kênh và `postprocess` của v1. Mã nạp model từ chối file sai SHA-256.
 - [x] Đẩy notebook `train` ở chế độ công khai; mở link khi chưa đăng nhập để xác nhận xem được log và đường cong.
-- [ ] Phát hành Release `model-unet-r18-v1`, rồi sang Phase 2B. Model card ghi: dữ liệu, giấy phép, cách dùng đúng, chỗ hay sai, ô "vn_test: chưa mở".
+- [x] Phát hành Release `model-unet-r18-v1`, rồi sang Phase 2B. Model card ghi: dữ liệu, giấy phép, cách dùng đúng, chỗ hay sai, ô "vn_test: chưa mở".
