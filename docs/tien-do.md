@@ -6,6 +6,12 @@ Repo: https://github.com/ChrisLee1901/floodlens
 
 **Phase 1 xong:** `floodlens run --area <vùng> --since <ngày> [--until <ngày>]` ra `runs/live/<lượt>/{mask.tif,pass.json}` bằng `change_rule`. Phase 0: `docs/adr/0001-kha-thi.md`. Hình chạy thật: `docs/images/phase1-quang-nam-20251102.png`.
 
+## Phase 2 đang dở (nhánh `phase-2`, 2026-12-30)
+
+- Code đã xong và review: ghi dữ liệu theo phần, train DDP ba lượt, `export.py`, `evaluate.py`, `production.py`. Ledger và thiết kế: `.superpowers/sdd/phase-2-huan-luyen/{progress,preflight}.md` (không commit).
+- Kaggle `data` đang chạy từ commit `ad59e25`, lệnh chạy ở worktree `../floodlens-run`. Xong thì commit `configs/baseline.toml` mới và `experiments/dev_uses.csv` từ worktree đó, ghi vào README là ngưỡng đã đổi (ADR 0014).
+- Sau đó: push, `scripts/kaggle_run.py train`; chạy `scripts/probe_rice.py` cho ba model, chọn v1 (`docs/ablation.md`), đặt `V1` trong `kaggle/src/evaluate.py`; `evaluate`; phát hành `model-unet-r18-v1`.
+
 ## Làm tiếp
 
 1. Phase 2: `docs/superpowers/plans/phases/phase-2-huan-luyen.md`. Phase 4 chạy song song được.
