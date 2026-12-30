@@ -1,13 +1,11 @@
-import hashlib
 import json
 
 import evaluate
 import numpy as np
+import onnxruntime as ort
 import pytest
-import session
 import torch
 import train
-from export import export
 from session import Session
 
 import data
@@ -84,149 +82,120 @@ def test_summary_has_paired_intervals_against_the_baseline():
     json.dumps(s)
 
 
-def cm(tp, fp, fn):
-    c = np.zeros((4, 4), "int64")
-    c[2, 2], c[0, 2], c[2, 0] = tp, fp, fn
-    return c
+@pytest.mark.parametrize("name", ["", "A"])
+def test_main_refuses_to_run_without_a_selected_run(tmp_path, monkeypatch, name):
+    monkeypatch.setattr(evaluate, "V1", name)
+    with pytest.raises(RuntimeError, match="set V1"):
+        evaluate.main(tmp_path / "out", tmp_path / "data", tmp_path / "train")
 
 
-def test_model_gate_resamples_whole_events_not_tiles():
-    # one event has 30 tiles where the new model wins; four small events where it loses a little
-    old = {f"EMSR1-1-{k}": cm(50, 0, 50) for k in range(30)}
-    new = {f"EMSR1-1-{k}": cm(60, 0, 40) for k in range(30)}
-    for e in range(2, 6):
-        old[f"EMSR{e}-1-0"], new[f"EMSR{e}-1-0"] = cm(500, 0, 500), cm(480, 0, 520)
-    gate = evaluate.model_gate(new, old)
-    assert gate["events"] == 5 and gate["tiles"] == 34
-    assert gate["difference"]["value"] > 0
-    lo, hi = gate["difference"]["ci95"]
-    assert lo < 0 < hi and not gate["passed"]  # by tile the lower bound would be above 0
-    by_tile = evaluate.paired_bootstrap_ci(list(new.values()), list(old.values()))
-    assert by_tile is not None and by_tile[0] > 0
-
-    better = {t: cm(c[2, 2] + 10, 0, c[2, 0] - 10) for t, c in old.items()}
-    assert evaluate.model_gate(better, old)["passed"]
-    assert not evaluate.model_gate(old, old)["passed"]  # equal is not better
-    with pytest.raises(ValueError):
-        evaluate.model_gate(new, dict(list(old.items())[1:]))
-
-
-def test_the_old_model_is_the_released_probe_and_its_hash_is_checked(tmp_path, monkeypatch):
-    assert evaluate.OLD_FP32["sha256"].startswith("4218ec27")
-    assert evaluate.OLD_FP32["url"].endswith("/model-probe-v0/model-fp32.onnx")
-    good = tmp_path / "old.onnx"
-    good.write_bytes(b"model")
-    entry = {"url": good.as_uri(), "sha256": hashlib.sha256(b"model").hexdigest()}
-    monkeypatch.setattr(evaluate, "OLD_FP32", entry)
-    assert evaluate.old_model(tmp_path / "x").read_bytes() == b"model"
-    entry["sha256"] = "0" * 64
-    with pytest.raises(RuntimeError, match="SHA-256"):
-        evaluate.old_model(tmp_path / "y")
-
-
-@pytest.mark.parametrize(
-    "val, dev, opened, passed",
-    [
-        (
-            (0.002, 0.001),
-            (0.004, 0.0),
-            ["per_channel"],
-            "per_channel",
-        ),  # a later, better rung is not looked at
-        ((0.002, 0.001), (0.02, 0.01), ["per_channel", "head_fp32"], "head_fp32"),
-        (
-            (0.02, 0.001),
-            (0.0, 0.004),
-            ["head_fp32"],
-            "head_fp32",
-        ),  # failed on val: vn_dev stays shut
-        ((0.002, 0.001), (0.02, 0.02), ["per_channel", "head_fp32"], None),
-        ((0.02, 0.02), (0.0, 0.0), [], None),
-    ],
-)
-def test_ladder_stops_at_the_first_rung_that_passes_val_then_vn_dev(val, dev, opened, passed):
-    looked = []
-
-    def gate(variant):
-        looked.append(variant)
-        return dict(zip(evaluate.INT8, dev, strict=True))[variant]
-
-    name, losses = evaluate.walk_ladder(dict(zip(evaluate.INT8, val, strict=True)), gate)
-    assert name == passed and looked == opened and list(losses) == opened
-
-
-@pytest.fixture(scope="module")
-def model():
-    torch.manual_seed(0)
-    return train.build_model(None).eval()
-
-
-def test_main_refuses_a_baseline_that_is_not_the_one_from_the_sweep(tmp_path):
+def test_main_refuses_a_baseline_that_is_not_the_one_from_the_sweep(tmp_path, monkeypatch):
+    monkeypatch.setattr(evaluate, "V1", "full")
     (tmp_path / "data").mkdir()
     (tmp_path / "data/baseline.toml").write_text("[change_rule]\nvh_max = -99\ndrop_min = 3\n")
     with pytest.raises(RuntimeError, match="baseline.toml"):
         evaluate.main(tmp_path / "out", tmp_path / "data", tmp_path / "train")
 
 
-@pytest.mark.parametrize("limit, better", [(1.0, True), (-1.0, True), (1.0, False)])
-def test_main_end_to_end(model, tmp_path, monkeypatch, limit, better):
-    monkeypatch.setattr(data, "DEV_LOG", tmp_path / "dev_uses.csv")
-    monkeypatch.setattr(evaluate, "CALIBRATION", 2)
-    torch.manual_seed(1)
-    old = export(train.build_model(None), tmp_path / "old.onnx")
-    monkeypatch.setattr(evaluate, "old_model", lambda folder: old)
-    real_gate = evaluate.model_gate
-    # two untrained models: the verdict is set here, the numbers are real
-    monkeypatch.setattr(
-        evaluate, "model_gate", lambda new, old: real_gate(new, old) | {"passed": better}
-    )
-    vn_dev_limit = limit  # -1: every rung passes val and fails on vn_dev
-    monkeypatch.setattr(evaluate, "passes", lambda loss, where: where == "val" or vn_dev_limit > 0)
+def inputs(tmp_path, run):
+    """The mounted outputs of the data and train notebooks, v1 untrained."""
     folder, trained = tmp_path / "data", tmp_path / "train"
     folder.mkdir()
-    trained.mkdir()
+    (trained / run).mkdir(parents=True)
     (folder / "baseline.toml").write_bytes(data.Path("configs/baseline.toml").read_bytes())
-    for split, n in (("train", 2), ("val", 1), ("vn_dev", 2)):
+    val = data.split_tiles("val")
+    event = val[0].split("-")[0]
+    names = {
+        "train": data.split_tiles("train", 2),
+        "val": [t for t in val if t.startswith(event + "-")][:3],  # val_macro needs three
+        "vn_dev": data.split_tiles("vn_dev", 2),
+        "dry_train": next(iter(data._dry_passes().values())).names[:1],
+    }
+    for split, tiles in names.items():
         tile = dev_like(label_square())
         tile = tile if split == "vn_dev" else tile[:5]
-        data.write_split(split, dict.fromkeys(data.split_tiles(split, n), tile), folder)
-    torch.save({"model": model.state_dict(), "epoch": 1}, trained / "best.pt")
+        data.write_split(split, dict.fromkeys(tiles, tile), folder)
+    torch.manual_seed(0)
+    model = train.build_model(None, pre=run != "post_only")
+    torch.save({"model": model.state_dict(), "epoch": 7}, trained / run / "best.pt")
+    (trained / run / "env.json").write_text(json.dumps({"commit": f"{run}-commit", "run": run}))
     for path, job in ((folder, "data"), (trained, "train")):
-        monkeypatch.setattr(session, "COMMIT", f"{job}-commit")
         Session(path, job, elapsed0=0).write(finished=True)
+    return folder, trained
 
-    result = evaluate.main(tmp_path / "out", folder, trained)
+
+@pytest.mark.parametrize(
+    "run, verdicts, chosen, accepted",
+    [
+        ("full", [True, True], "per_channel", True),
+        ("full", [True, False], "per_channel", False),  # rejected on vn_dev: no other rung there
+        ("post_only", [False, True, True], "head_fp32", True),
+        ("full", [False, False], None, False),  # nothing passes val: vn_dev stays shut
+    ],
+)
+def test_main_end_to_end(tmp_path, monkeypatch, run, verdicts, chosen, accepted):
+    monkeypatch.setattr(data, "DEV_LOG", tmp_path / "dev_uses.csv")
+    monkeypatch.setattr(evaluate, "CALIBRATION", 2)
+    monkeypatch.setattr(evaluate, "V1", run)
+    asked, plan = [], iter(verdicts)
+
+    def passes(loss, where):
+        asked.append(where)
+        return next(plan)
+
+    monkeypatch.setattr(evaluate, "passes", passes)
+    folder, trained = inputs(tmp_path, run)
     out = tmp_path / "out"
+    real_load, opened = data.load_split, []
+
+    def load_split(split, source, purpose=None):
+        opened.append(split)
+        if split == "vn_dev":  # everything that val decides is on disk before the single look
+            for name in ("evaluation.json", "val_per_tile.json", "sample_input.bin"):
+                assert (out / name).exists()
+        else:  # memory-mapped, not the whole split in RAM
+            assert source == tmp_path / "unpacked"
+        return real_load(split, source, purpose)
+
+    monkeypatch.setattr(data, "load_split", load_split)
+    result = evaluate.main(out, folder, trained, unpacked=tmp_path / "unpacked")
+
     assert result == json.loads((out / "evaluation.json").read_text())
-    assert result["commits"]["data"] == "data-commit"
-    assert result["commits"]["train"] == "train-commit" and "evaluate" in result["commits"]
-    assert result["model_gate"]["passed"] is better and result["model_gate"]["tiles"] == 1
-    val_raw = json.loads((out / "val_per_tile.json").read_text())
-    assert set(val_raw) >= {"fp32", "old_fp32"} and (out / "model-fp32.onnx").exists()
     assert json.loads((out / "progress.json").read_text())["finished"]
-    if not better:
-        assert not data.DEV_LOG.exists()  # vn_dev stays closed
-        assert result["vn_dev"] == {"tiles": 0, "scores": {}}
-        assert result["int8_ladder"]["passed"] is None
-        assert not (out / "model-int8.onnx").exists()
-        return
-    assert result["vn_dev"]["tiles"] == 2
-    tried = ["per_channel"] if limit > 0 else ["per_channel", "head_fp32"]
-    names = {f"int8_{v}" for v in tried}
-    assert set(result["vn_dev"]["scores"]["all"]) == {"fp32", "change_rule", "otsu"} | names
+    assert result["run"] == run and result["model_epoch"] == 7
+    assert result["training"]["commit"] == result["commits"]["train"] == f"{run}-commit"
+    tried = ["per_channel"] if chosen == "per_channel" else ["per_channel", "head_fp32"]
     ladder = result["int8_ladder"]
-    assert ladder["passed"] == ("per_channel" if limit > 0 else None)
-    assert set(ladder["val"]) == set(evaluate.INT8)  # val loss is reported for both
-    assert list(ladder["vn_dev_loss"]) == tried
-    assert all(ladder["vn_dev_loss"][v]["ci95"] for v in tried)
-    assert ladder["earlier"]["per_tensor"]["vn_dev_loss"]["value"] == pytest.approx(
-        0.01547, abs=1e-5
-    )
+    assert ladder["chosen"] == chosen and list(ladder["val"]) == tried
+    for rung in ladder["val"].values():
+        assert rung["loss"] == pytest.approx(result["val"]["flood_iou"] - rung["flood_iou"])
+        macro_loss = result["val"]["val_macro"] - rung["val_macro"]
+        assert rung["val_macro_loss"] == pytest.approx(macro_loss)
+    val_raw = json.loads((out / "val_per_tile.json").read_text())
+    assert list(val_raw) == ["fp32", *(f"int8_{v}" for v in tried)]
+    assert (out / "model-int8.onnx").exists() == accepted
+    assert (result["models"].get(f"int8_{chosen}", {}).get("file") == "model-int8.onnx") == accepted
+
+    session = ort.InferenceSession(out / "model-fp32.onnx")
+    x = np.random.default_rng(0).normal(size=(1, 4, 512, 512)).astype("float32")
+    other = x.copy()
+    other[:, :2] += 1
+    a, b = (np.asarray(session.run(None, {"input": v})[0]) for v in (x, other))
+    assert np.array_equal(a, b) == (run == "post_only")
+
+    if chosen is None:
+        assert "vn_dev" not in opened and not data.DEV_LOG.exists()
+        assert result["vn_dev"] is None and asked == ["val", "val"]
+        return
+    assert opened.count("vn_dev") == 1 and opened[-1] == "vn_dev"
+    assert asked == ["val"] * len(tried) + ["vn_dev"]
+    (line,) = data.DEV_LOG.read_text().splitlines()[1:]
+    assert f"v1 {run}, FP32 and INT8 {chosen}, single look" in line
+    dev = result["vn_dev"]
+    assert dev["tiles"] == 2 and dev["int8_accepted"] is accepted
+    assert dev["int8_loss"]["ci95"]
+    methods = {"fp32", f"int8_{chosen}", "change_rule", "otsu"}
+    assert set(dev["scores"]["all"]) == methods
+    assert set(dev["scores"]["gfm_judged"]) == methods | {"gfm"}
     raw = json.loads((out / "per_tile.json").read_text())
-    assert np.array(raw[data.split_tiles("vn_dev")[0]]["all"]["int8_per_channel"]).shape == (4, 4)
-    assert (out / "model-int8.onnx").exists() == (limit > 0)
-    assert (out / "model-int8-head_fp32.onnx").exists() and (out / "sample_input.bin").exists()
-    log = data.DEV_LOG.read_text().splitlines()[1:]
-    assert "criterion 2" in log[0]
-    assert len(log) == 1 + len(tried)
-    assert all(v in line for v, line in zip(tried, log[1:], strict=True))
+    assert np.array(raw[data.split_tiles("vn_dev")[0]]["all"]["fp32"]).shape == (4, 4)
