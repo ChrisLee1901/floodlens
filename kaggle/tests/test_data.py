@@ -629,7 +629,7 @@ def test_a_lasting_network_failure_never_drops_a_tile_and_the_next_session_goes_
     p = json.loads((tmp_path / "s1/progress.json").read_text())
     assert not p["finished"] and names[1] in p["left"]
     assert names[1] not in report["splits"]["train"]["broken"]
-    assert not (tmp_path / "s1/baseline.toml").exists()
+    assert (tmp_path / "s1/baseline.toml").exists()  # val is complete, the sweep does not wait
 
     offline.fail.clear()
     offline.calls.clear()
@@ -641,6 +641,43 @@ def test_a_lasting_network_failure_never_drops_a_tile_and_the_next_session_goes_
     assert p["finished"] and p["session"] == 2
     assert list(data.load_split("train", tmp_path / "s2")) == sorted(names[1:])
     assert report["splits"]["train"]["label_pixels"]["flood"] == 2 * 64 * 32
+
+
+@pytest.mark.parametrize("split", ["train", "val"])
+def test_one_unreadable_tile_does_not_hold_back_the_other_splits(tmp_path, offline, split):
+    tile = data.split_tiles(split, 1)[0]
+    offline.fail[tile] = [timeout() for _ in range(5)]
+    report = data.main(tmp_path / "s1", **SIZES)
+    p = json.loads((tmp_path / "s1/progress.json").read_text())
+    assert not p["finished"] and list(p["left"]) == [tile] and "error" not in p
+    built = {s: e["tiles"] for s, e in report["splits"].items()}
+    want = {"train": 3, "val": 1, "vn_dev": 2, "dry_train": 127}
+    assert built == want | {split: want[split] - 1}
+    assert report["splits"]["vn_dev"]["label_pixels"]["flood"] == 2 * 64 * 32
+    assert (tmp_path / "s1/baseline.toml").exists() == (split != "val")
+
+
+def test_a_tile_unreadable_in_two_sessions_stops_the_run_and_is_kept(tmp_path, offline):
+    tile = data.split_tiles("train", 1)[0]
+    offline.fail[tile] = [timeout() for _ in range(10)]
+    data.main(tmp_path / "s1", **SIZES)
+    report = data.main(tmp_path / "s2", previous=tmp_path / "s1", **SIZES)
+    p = json.loads((tmp_path / "s2/progress.json").read_text())
+    assert not p["finished"] and p["error"].startswith("unreadable in two sessions: ")
+    assert tile in p["error"] and report["splits"]["train"]["broken"] == {}
+    assert report["splits"]["dry_train"]["tiles"] == 127
+    data.main(tmp_path / "s3", previous=tmp_path / "s2", **SIZES)  # with the cause fixed
+    p = json.loads((tmp_path / "s3/progress.json").read_text())
+    assert p["finished"] and "error" not in p
+
+
+def test_a_tile_not_reached_in_time_has_not_failed_yet(tmp_path, offline, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(data, "session_age", lambda: data.LAST_READ + 1)
+        data.main(tmp_path / "s1", **SIZES)
+    offline.fail[data.split_tiles("train", 1)[0]] = [timeout() for _ in range(5)]
+    data.main(tmp_path / "s2", previous=tmp_path / "s1", **SIZES)
+    assert "error" not in json.loads((tmp_path / "s2/progress.json").read_text())
 
 
 def test_reading_stops_before_the_session_limit(tmp_path, offline, monkeypatch):

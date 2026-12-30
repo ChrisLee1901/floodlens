@@ -553,15 +553,16 @@ def main(
             broken = old["splits"][split]["broken"]
             for name, n in old["splits"][split]["label_pixels"].items():
                 pixels[CLASSES[name]] = n
-        if not left:  # after a lasting failure only pass on what earlier sessions had
-            read = dev_tile if split == "vn_dev" else pc_tile
-            keep = partial(_keep, split, work, pixels, report)
-            left = read_split(wanted, read, session, done, broken, keep)
+        read = dev_tile if split == "vn_dev" else pc_tile
+        keep = partial(_keep, split, work, pixels, report)
+        # out of time, it reads nothing and returns what is missing
+        missing = read_split(wanted, read, session, done, broken, keep)
+        left |= missing
         report["splits"][split] = _entry(len(wanted), len(done), pixels, broken)
         print(f"{split}: {len(done)}/{len(wanted)} tiles, {path.stat().st_size / 1e9:.2f} GB, "
               f"{session.elapsed():.0f} s, dropped "
               f"{dict(report['splits'][split]['dropped'])}", flush=True)  # fmt: skip
-        if split == "val" and not left:
+        if split == "val" and not missing:
             tiles = load_split("val", work)
             table = sweep(tiles)
             _csv(work / "sweep.csv", table)
@@ -570,19 +571,28 @@ def main(
             print("change_rule:", best(table))
         if split == "vn_dev":
             report["vn_dev_pairs"] = DEV_PAIRS
-    if not left:
-        left, report["splits"]["dry_train"] = build_dry(work, session)
-        entry = report["splits"]["dry_train"]
-        size = (work / "dry_train.npz").stat().st_size / 1e9
-        print(f"dry_train: {entry['tiles']}/{entry['wanted']} tiles, {size:.2f} GB, "
-              f"{session.elapsed():.0f} s, "
-              f"dropped {dict(entry['dropped'])}", flush=True)  # fmt: skip
+    missing, report["splits"]["dry_train"] = build_dry(work, session)
+    left |= missing
+    entry = report["splits"]["dry_train"]
+    size = (work / "dry_train.npz").stat().st_size / 1e9
+    print(f"dry_train: {entry['tiles']}/{entry['wanted']} tiles, {size:.2f} GB, "
+          f"{session.elapsed():.0f} s, "
+          f"dropped {dict(entry['dropped'])}", flush=True)  # fmt: skip
     report["hours"] = round(session.elapsed() / 3600, 3)
     text = json.dumps(report, indent=1)
     (work / "data_report.json").write_text(text, "utf-8")
     if left:
         print(f"UNFINISHED, the next session goes on: {left}", flush=True)
-    session.write(finished=not left, left=left)
+    # never dropped (Task 2.1), and resuming the same code would only fail again: an "error" makes
+    # scripts/kaggle_run.py stop, and go on from these tiles with the next commit
+    failed = before.get("left", {})
+    stuck = [
+        t
+        for t, why in left.items()
+        if why.startswith("ReadFailed") and failed.get(t, "").startswith("ReadFailed")
+    ]
+    error = {"error": f"unreadable in two sessions: {stuck}"} if stuck else {}
+    session.write(finished=not left, left=left, **error)
     return json.loads(text)
 
 
