@@ -98,13 +98,27 @@ def summarise(per_tile: dict[str, dict]) -> dict:
 
 def score_val(
     session: Any, tiles: dict[str, np.ndarray], flood_threshold: float
-) -> dict[str, np.ndarray]:
-    """4x4 confusion of every val tile."""
-    out = {}
+) -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """4x4 confusion of every val tile, by the live rule and by raw argmax (for val_macro)."""
+    live, argmax = {}, {}
     for name, tile in tiles.items():
         linear = dequantize(tile[:4])
         prob = predict(session, make_input(linear[:2], linear[2:]))
-        out[name] = confusion(classify(prob, flood_threshold), tile[4])
+        live[name] = confusion(classify(prob, flood_threshold), tile[4])
+        argmax[name] = confusion(prob.argmax(0), tile[4])
+    return live, argmax
+
+
+def score_baselines(
+    tiles: dict[str, np.ndarray], thresholds: tuple[float, float]
+) -> dict[str, dict[str, np.ndarray]]:
+    """{baseline: {tile: 4x4 confusion}} on val."""
+    out: dict[str, dict] = {"change_rule": {}, "otsu": {}}
+    for name, tile in tiles.items():
+        linear = dequantize(tile[:4])
+        pre, post = linear[:2], linear[2:]
+        out["change_rule"][name] = confusion(change_rule(pre, post, *thresholds) * FLOOD, tile[4])
+        out["otsu"][name] = confusion(otsu(post) * FLOOD, tile[4])
     return out
 
 
@@ -156,8 +170,9 @@ def main(
 
     val = data.load_split("val", unpacked)
     s = ort.InferenceSession(fp32)
-    on_val = {"fp32": score_val(s, val, limit)}
-    macro, iou = train.scores(on_val["fp32"])
+    on_val, argmax = {}, {}
+    on_val["fp32"], argmax["fp32"] = score_val(s, val, limit)
+    iou, macro = train.scores(on_val["fp32"])[1], train.scores(argmax["fp32"])[0]
     models = {"fp32": _describe(fp32)}
     ladder: dict[str, dict] = {}
     chosen = None
@@ -165,8 +180,8 @@ def main(
         name = f"int8_{variant}"
         path = quantise(fp32, work / f"model-int8-{variant}.onnx", variant, batches)
         int8 = ort.InferenceSession(path)
-        on_val[name] = score_val(int8, val, limit)
-        int8_macro, int8_iou = train.scores(on_val[name])
+        on_val[name], argmax[name] = score_val(int8, val, limit)
+        int8_iou, int8_macro = train.scores(on_val[name])[1], train.scores(argmax[name])[0]
         ladder[variant] = {"flood_iou": int8_iou, "loss": iou - int8_iou}
         ladder[variant] |= {"val_macro": int8_macro, "val_macro_loss": macro - int8_macro}
         models[name] = _describe(path)
@@ -174,6 +189,12 @@ def main(
         if passes(ladder[variant]["loss"], "val"):
             chosen = variant
             break
+    baselines = score_baselines(val, thresholds)
+    beside = {"fp32": on_val["fp32"]} | baselines
+    val_scores = summarise({t: {"all": {m: by[t] for m, by in beside.items()}} for t in val})["all"]
+    for method, score in val_scores.items():  # a baseline has one map, so no argmax of its own
+        score["val_macro"] = train.scores(argmax.get(method, beside[method]))[0]
+    on_val |= baselines | {f"{m}_argmax": by for m, by in argmax.items()}
     raw_val = {m: {t: c.tolist() for t, c in by.items()} for m, by in on_val.items()}
     (work / "val_per_tile.json").write_text(json.dumps(raw_val), "utf-8")
     result: dict = {
@@ -184,8 +205,14 @@ def main(
         "models": models,
         "onnx_vs_torch_max_logit_gap": gap,
         "change_rule": {"vh_max": thresholds[0], "drop_min": thresholds[1]},
-        # val_macro here is at the live flood threshold, not by argmax as in training
-        "val": {"tiles": len(val), "flood_iou": iou, "val_macro": macro},
+        # flood_iou by the live rule, val_macro by raw argmax (Task 2.3)
+        "val": {
+            "tiles": len(val),
+            "flood_iou": iou,
+            "val_macro": macro,
+            "scores": val_scores,
+            "gfm": "not compared: the val tiles have no GFM layer",
+        },
         "int8_ladder": {"chosen": chosen, "limit": MAX_LOSS, "val": ladder},
         "vn_dev": None,
     }

@@ -82,6 +82,25 @@ def test_summary_has_paired_intervals_against_the_baseline():
     json.dumps(s)
 
 
+def test_val_is_scored_by_the_live_threshold_and_by_argmax():
+    class Unsure:
+        """Flood wins everywhere, with a probability under the live rule's threshold."""
+
+        def get_inputs(self):
+            return [type("I", (), {"name": "input"})]
+
+        def run(self, _, feeds):
+            n, _, h, w = feeds["input"].shape
+            return [
+                np.broadcast_to(np.array([1.0, 0.9, 1.1], "float32")[:, None, None], (n, 3, h, w))
+            ]
+
+    tile = dev_like(label_square())[:5]
+    live, argmax = evaluate.score_val(Unsure(), {"a": tile}, flood_threshold=0.5)
+    assert live["a"][:, 2].sum() == 0
+    assert argmax["a"][:, 2].sum() == 512 * 512
+
+
 @pytest.mark.parametrize("name", ["", "A"])
 def test_main_refuses_to_run_without_a_selected_run(tmp_path, monkeypatch, name):
     monkeypatch.setattr(evaluate, "V1", name)
@@ -153,6 +172,8 @@ def test_main_end_to_end(tmp_path, monkeypatch, run, verdicts, chosen, accepted)
         if split == "vn_dev":  # everything that val decides is on disk before the single look
             for name in ("evaluation.json", "val_per_tile.json", "sample_input.bin"):
                 assert (out / name).exists()
+            val = json.loads((out / "evaluation.json").read_text())["val"]
+            assert {"change_rule", "otsu"} <= set(val["scores"])
         else:  # memory-mapped, not the whole split in RAM
             assert source == tmp_path / "unpacked"
         return real_load(split, source, purpose)
@@ -169,10 +190,30 @@ def test_main_end_to_end(tmp_path, monkeypatch, run, verdicts, chosen, accepted)
     assert ladder["chosen"] == chosen and list(ladder["val"]) == tried
     for rung in ladder["val"].values():
         assert rung["loss"] == pytest.approx(result["val"]["flood_iou"] - rung["flood_iou"])
-        macro_loss = result["val"]["val_macro"] - rung["val_macro"]
+        macro_loss = result["val"]["scores"]["fp32"]["val_macro"] - rung["val_macro"]
         assert rung["val_macro_loss"] == pytest.approx(macro_loss)
     val_raw = json.loads((out / "val_per_tile.json").read_text())
-    assert list(val_raw) == ["fp32", *(f"int8_{v}" for v in tried)]
+    models = ["fp32", *(f"int8_{v}" for v in tried)]
+    assert set(val_raw) == {*models, *(f"{m}_argmax" for m in models), "change_rule", "otsu"}
+
+    def pooled_and_macro(name):
+        return train.scores({t: np.array(c) for t, c in val_raw[name].items()})[::-1]
+
+    val = result["val"]
+    assert val["flood_iou"] == pytest.approx(pooled_and_macro("fp32")[0])
+    assert val["val_macro"] == pytest.approx(pooled_and_macro("fp32_argmax")[1])
+    for v in tried:  # val_macro is by argmax, the gate's flood IoU by the live rule
+        rung = ladder["val"][v]
+        assert rung["flood_iou"] == pytest.approx(pooled_and_macro(f"int8_{v}")[0])
+        assert rung["val_macro"] == pytest.approx(pooled_and_macro(f"int8_{v}_argmax")[1])
+    # the baselines stand beside the model whether or not a rung passes
+    assert set(val["scores"]) == {"fp32", "change_rule", "otsu"}
+    for name, score in val["scores"].items():
+        key = f"{name}_argmax" if name == "fp32" else name
+        assert score["val_macro"] == pytest.approx(pooled_and_macro(key)[1])
+        assert score["flood_iou"] == pytest.approx(pooled_and_macro(name)[0])
+    assert val["scores"]["change_rule"]["flood_iou"] > 0.9  # the tiles are made for it
+    assert "no GFM layer" in val["gfm"]
     assert (out / "model-int8.onnx").exists() == accepted
     assert (result["models"].get(f"int8_{chosen}", {}).get("file") == "model-int8.onnx") == accepted
 
