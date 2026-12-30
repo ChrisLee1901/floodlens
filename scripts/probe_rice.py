@@ -22,6 +22,7 @@ import onnxruntime as ort
 from floodlens import context, sentinel
 from floodlens.baselines import change_rule, load_thresholds, otsu
 from floodlens.infer import predict
+from floodlens.pipeline import one_hot
 from floodlens.postprocess import load_config, postprocess
 from floodlens.preprocess import make_input
 from floodlens.types import CLASSES, Area, Scene
@@ -53,11 +54,6 @@ def find_reference(scene: Scene, area: Area) -> Scene:
     if reference is None:
         raise RuntimeError(f"no reference for {scene.id}")
     return reference
-
-
-def one_hot(flood: np.ndarray) -> np.ndarray:
-    """A yes/no mask as probabilities, so a baseline goes through the same `postprocess`."""
-    return np.stack([~flood, np.zeros_like(flood), flood]).astype("float32")
 
 
 def count(
