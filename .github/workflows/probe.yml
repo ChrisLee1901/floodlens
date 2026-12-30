@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       model:
-        description: Asset of the release model-probe-v0
+        description: Model entry of configs/probe_model.toml
         type: choice
         options: [fp32, int8]
         default: fp32

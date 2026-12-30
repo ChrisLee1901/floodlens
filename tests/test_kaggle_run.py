@@ -237,6 +237,8 @@ def test_only_files_a_notebook_uses_make_its_run_old(tmp_path, monkeypatch):
     assert kaggle_run.same_code("data", first, trained)
     assert not kaggle_run.same_code("train", first, trained)
     assert not kaggle_run.same_code("data", "f" * 40, first)  # unknown commit
+    locked = commit("data/dry_passes.csv")
+    assert not kaggle_run.same_code("data", trained, locked)
 
 
 def test_the_listed_files_exist():
@@ -270,3 +272,16 @@ def test_input_commit_applies_only_to_the_input_that_needs_it(fake):
     meta, book, _ = fake.pushed[0]
     assert meta["kernel_sources"] == ["someone/floodlens-data", "someone/floodlens-train-a"]
     assert book["cells"][0]["source"] == f"COMMIT = {COMMIT!r}"
+
+
+def test_an_unfinished_data_build_goes_on_in_the_second_notebook(fake, tmp_path):
+    files = progress("data", True, session=2, at=LATER) | {"baseline.toml": "[change_rule]\n"}
+    fake.plan = [(["COMPLETE"], progress("data", False)), (["COMPLETE"], files)]
+    kaggle_run.run("data")
+    first, second = (p[0] for p in fake.pushed)
+    assert (first["id"], second["id"]) == ("someone/floodlens-data", "someone/floodlens-data-b")
+    assert second["kernel_sources"] == ["someone/floodlens-data"] and not second["enable_gpu"]
+    assert (tmp_path / "configs/baseline.toml").exists()
+    fake.plan = [(["COMPLETE"], progress("train", True))]
+    kaggle_run.run("train")
+    assert fake.pushed[2][0]["kernel_sources"] == ["someone/floodlens-data-b"]

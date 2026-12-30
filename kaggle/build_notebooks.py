@@ -31,7 +31,8 @@ sys.path[:0] = [HOME + "/kaggle/src", HOME + "/scripts"]
 """
 CREDITS = (
     "Contains modified Copernicus Sentinel data. Labels: GEOID-Flood (CC BY 4.0), from Copernicus "
-    "EMS © European Union."
+    "EMS © European Union. Dry-season labels: JRC Global Surface Water (EC JRC/Google) and "
+    "Copernicus Emergency Management Service Global Flood Monitoring."
 )
 
 

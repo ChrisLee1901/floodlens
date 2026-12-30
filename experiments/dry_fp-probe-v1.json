@@ -1,0 +1,530 @@
+{
+ "at": "2026-12-29T07:53:47Z",
+ "models": {
+  "fp32": "6a55dee619f786f57231bd5768b7842a843d694dfeeebd085fdafb19fb1692ad",
+  "int8_per_channel": "59218f445b68fafa59e9ccb288ab8abbc047fb098c678eacbd45d4c005d5ada1"
+ },
+ "passes_sha256": "d5890349a01c500180fb029207c61c983bf4aa5a5ced03fd91071c2950fe8b0d",
+ "postprocess": {
+  "flood_threshold": 0.5,
+  "max_slope_deg": 5,
+  "min_area_ha": 0.5,
+  "seasonal_from": "12-20",
+  "seasonal_to": "08-31"
+ },
+ "change_rule": [
+  -19,
+  3
+ ],
+ "pooled": {
+  "all": {
+   "fp32": {
+    "cropland": 19464467,
+    "raw": 715327,
+    "final": 88084,
+    "dry_fp_raw": 0.036750402669644126,
+    "dry_fp_final": 0.0045253743655040745
+   },
+   "int8_per_channel": {
+    "cropland": 19464467,
+    "raw": 719072,
+    "final": 88540,
+    "dry_fp_raw": 0.036942804547383704,
+    "dry_fp_final": 0.004548801670243526
+   },
+   "change_rule": {
+    "cropland": 19464467,
+    "raw": 3521655,
+    "final": 500777,
+    "dry_fp_raw": 0.18092737910573148,
+    "dry_fp_final": 0.025727753038395553
+   },
+   "otsu": {
+    "cropland": 19464467,
+    "raw": 5753876,
+    "final": 1005220,
+    "dry_fp_raw": 0.29560922474784435,
+    "dry_fp_final": 0.05164384927673591
+   }
+  },
+  "gfm_judged": {
+   "fp32": {
+    "cropland": 17134095,
+    "raw": 705770,
+    "final": 85385,
+    "dry_fp_raw": 0.04119097040141309,
+    "dry_fp_final": 0.004983338775698396
+   },
+   "int8_per_channel": {
+    "cropland": 17134095,
+    "raw": 709528,
+    "final": 85873,
+    "dry_fp_raw": 0.041410299172497875,
+    "dry_fp_final": 0.005011819999830747
+   },
+   "change_rule": {
+    "cropland": 17134095,
+    "raw": 3454014,
+    "final": 480553,
+    "dry_fp_raw": 0.20158718625057231,
+    "dry_fp_final": 0.02804659364851193
+   },
+   "otsu": {
+    "cropland": 17134095,
+    "raw": 5605920,
+    "final": 950836,
+    "dry_fp_raw": 0.32717922948366984,
+    "dry_fp_final": 0.05549379760063196
+   },
+   "gfm": {
+    "cropland": 17134095,
+    "raw": 35195,
+    "final": 7816,
+    "dry_fp_raw": 0.002054091564217427,
+    "dry_fp_final": 0.00045616649143126616
+   }
+  }
+ },
+ "passes": [
+  {
+   "scene": "hue_20260115T1056_55",
+   "reference": "hue_20251210T1056_55",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2460921,
+      "raw": 8025,
+      "final": 788
+     },
+     "int8_per_channel": {
+      "cropland": 2460921,
+      "raw": 8002,
+      "final": 799
+     },
+     "change_rule": {
+      "cropland": 2460921,
+      "raw": 141219,
+      "final": 23605
+     },
+     "otsu": {
+      "cropland": 2460921,
+      "raw": 1169671,
+      "final": 194120
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 2209936,
+      "raw": 8010,
+      "final": 785
+     },
+     "int8_per_channel": {
+      "cropland": 2209936,
+      "raw": 7987,
+      "final": 796
+     },
+     "change_rule": {
+      "cropland": 2209936,
+      "raw": 139701,
+      "final": 23200
+     },
+     "otsu": {
+      "cropland": 2209936,
+      "raw": 1144148,
+      "final": 187678
+     },
+     "gfm": {
+      "cropland": 2209936,
+      "raw": 4894,
+      "final": 660
+     }
+    }
+   }
+  },
+  {
+   "scene": "hue_20260617T2243_18",
+   "reference": "hue_20260430T2243_18",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2460992,
+      "raw": 18097,
+      "final": 2549
+     },
+     "int8_per_channel": {
+      "cropland": 2460992,
+      "raw": 17908,
+      "final": 2515
+     },
+     "change_rule": {
+      "cropland": 2460992,
+      "raw": 187719,
+      "final": 38894
+     },
+     "otsu": {
+      "cropland": 2460992,
+      "raw": 538419,
+      "final": 170187
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 2212048,
+      "raw": 17683,
+      "final": 2484
+     },
+     "int8_per_channel": {
+      "cropland": 2212048,
+      "raw": 17501,
+      "final": 2455
+     },
+     "change_rule": {
+      "cropland": 2212048,
+      "raw": 184141,
+      "final": 38137
+     },
+     "otsu": {
+      "cropland": 2212048,
+      "raw": 525900,
+      "final": 165804
+     },
+     "gfm": {
+      "cropland": 2212048,
+      "raw": 5091,
+      "final": 752
+     }
+    }
+   }
+  },
+  {
+   "scene": "quang-nam_20260113T2235_120",
+   "reference": "quang-nam_20251202T2236_120",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2698436,
+      "raw": 340021,
+      "final": 45514
+     },
+     "int8_per_channel": {
+      "cropland": 2698436,
+      "raw": 341841,
+      "final": 45752
+     },
+     "change_rule": {
+      "cropland": 2698436,
+      "raw": 1027978,
+      "final": 153829
+     },
+     "otsu": {
+      "cropland": 2698436,
+      "raw": 785284,
+      "final": 100584
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 2359912,
+      "raw": 334150,
+      "final": 43796
+     },
+     "int8_per_channel": {
+      "cropland": 2359912,
+      "raw": 335959,
+      "final": 44040
+     },
+     "change_rule": {
+      "cropland": 2359912,
+      "raw": 1004557,
+      "final": 146933
+     },
+     "otsu": {
+      "cropland": 2359912,
+      "raw": 766073,
+      "final": 94601
+     },
+     "gfm": {
+      "cropland": 2359912,
+      "raw": 10570,
+      "final": 4345
+     }
+    }
+   }
+  },
+  {
+   "scene": "quang-nam_20260612T2236_120",
+   "reference": "quang-nam_20260413T2236_120",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2698436,
+      "raw": 109464,
+      "final": 14582
+     },
+     "int8_per_channel": {
+      "cropland": 2698436,
+      "raw": 109829,
+      "final": 14624
+     },
+     "change_rule": {
+      "cropland": 2698436,
+      "raw": 598321,
+      "final": 78784
+     },
+     "otsu": {
+      "cropland": 2698436,
+      "raw": 723066,
+      "final": 105546
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 2359908,
+      "raw": 108618,
+      "final": 14402
+     },
+     "int8_per_channel": {
+      "cropland": 2359908,
+      "raw": 108995,
+      "final": 14444
+     },
+     "change_rule": {
+      "cropland": 2359908,
+      "raw": 588441,
+      "final": 77151
+     },
+     "otsu": {
+      "cropland": 2359908,
+      "raw": 708408,
+      "final": 102324
+     },
+     "gfm": {
+      "cropland": 2359908,
+      "raw": 3466,
+      "final": 760
+     }
+    }
+   }
+  },
+  {
+   "scene": "quang-ngai_20260115T1056_55",
+   "reference": "quang-ngai_20251116T1056_55",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2556594,
+      "raw": 169429,
+      "final": 17760
+     },
+     "int8_per_channel": {
+      "cropland": 2556594,
+      "raw": 170831,
+      "final": 17899
+     },
+     "change_rule": {
+      "cropland": 2556594,
+      "raw": 726598,
+      "final": 73593
+     },
+     "otsu": {
+      "cropland": 2556594,
+      "raw": 1328097,
+      "final": 252372
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 2208411,
+      "raw": 167792,
+      "final": 17230
+     },
+     "int8_per_channel": {
+      "cropland": 2208411,
+      "raw": 169164,
+      "final": 17374
+     },
+     "change_rule": {
+      "cropland": 2208411,
+      "raw": 709681,
+      "final": 68559
+     },
+     "otsu": {
+      "cropland": 2208411,
+      "raw": 1276755,
+      "final": 226841
+     },
+     "gfm": {
+      "cropland": 2208411,
+      "raw": 1730,
+      "final": 544
+     }
+    }
+   }
+  },
+  {
+   "scene": "quang-ngai_20260612T2236_120",
+   "reference": "quang-ngai_20260413T2236_120",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2556594,
+      "raw": 17227,
+      "final": 1617
+     },
+     "int8_per_channel": {
+      "cropland": 2556594,
+      "raw": 17593,
+      "final": 1647
+     },
+     "change_rule": {
+      "cropland": 2556594,
+      "raw": 529145,
+      "final": 74974
+     },
+     "otsu": {
+      "cropland": 2556594,
+      "raw": 851986,
+      "final": 161710
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 2211775,
+      "raw": 16760,
+      "final": 1456
+     },
+     "int8_per_channel": {
+      "cropland": 2211775,
+      "raw": 17150,
+      "final": 1502
+     },
+     "change_rule": {
+      "cropland": 2211775,
+      "raw": 521501,
+      "final": 72544
+     },
+     "otsu": {
+      "cropland": 2211775,
+      "raw": 832627,
+      "final": 153871
+     },
+     "gfm": {
+      "cropland": 2211775,
+      "raw": 469,
+      "final": 29
+     }
+    }
+   }
+  },
+  {
+   "scene": "le-thuy_20260130T2242_18",
+   "reference": "le-thuy_20251213T2243_18",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2016247,
+      "raw": 43201,
+      "final": 2683
+     },
+     "int8_per_channel": {
+      "cropland": 2016247,
+      "raw": 43219,
+      "final": 2706
+     },
+     "change_rule": {
+      "cropland": 2016247,
+      "raw": 165749,
+      "final": 25218
+     },
+     "otsu": {
+      "cropland": 2016247,
+      "raw": 285067,
+      "final": 8918
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 1786072,
+      "raw": 43133,
+      "final": 2680
+     },
+     "int8_per_channel": {
+      "cropland": 1786072,
+      "raw": 43162,
+      "final": 2704
+     },
+     "change_rule": {
+      "cropland": 1786072,
+      "raw": 162877,
+      "final": 22880
+     },
+     "otsu": {
+      "cropland": 1786072,
+      "raw": 281225,
+      "final": 8382
+     },
+     "gfm": {
+      "cropland": 1786072,
+      "raw": 5476,
+      "final": 20
+     }
+    }
+   }
+  },
+  {
+   "scene": "le-thuy_20260613T1105_128",
+   "reference": "le-thuy_20260426T1105_128",
+   "scores": {
+    "all": {
+     "fp32": {
+      "cropland": 2016247,
+      "raw": 9863,
+      "final": 2591
+     },
+     "int8_per_channel": {
+      "cropland": 2016247,
+      "raw": 9849,
+      "final": 2598
+     },
+     "change_rule": {
+      "cropland": 2016247,
+      "raw": 144926,
+      "final": 31880
+     },
+     "otsu": {
+      "cropland": 2016247,
+      "raw": 72286,
+      "final": 11783
+     }
+    },
+    "gfm_judged": {
+     "fp32": {
+      "cropland": 1786033,
+      "raw": 9624,
+      "final": 2552
+     },
+     "int8_per_channel": {
+      "cropland": 1786033,
+      "raw": 9610,
+      "final": 2558
+     },
+     "change_rule": {
+      "cropland": 1786033,
+      "raw": 143115,
+      "final": 31149
+     },
+     "otsu": {
+      "cropland": 1786033,
+      "raw": 70784,
+      "final": 11335
+     },
+     "gfm": {
+      "cropland": 1786033,
+      "raw": 3499,
+      "final": 706
+     }
+    }
+   }
+  }
+ ]
+}

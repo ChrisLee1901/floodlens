@@ -2,7 +2,9 @@
 
 import csv
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from rasterio.warp import transform_bounds
@@ -74,6 +76,41 @@ def vn_test_bounds(path: Path = Path("data/splits.csv")) -> list[Box]:
             for r in csv.DictReader(f)
             if r["split"] == "vn_test"
         ]
+
+
+class DryPass(NamedTuple):
+    scene: Scene
+    area: Area
+    windows: list[tuple[int, int]]
+    gfm_footprint_share: float  # as recorded when the date was locked
+
+    @property
+    def names(self) -> list[str]:
+        """One dry_train tile per window."""
+        return [f"{self.scene.id}_{row}_{col}" for row, col in self.windows]
+
+
+def train_passes(
+    passes: Path = Path("data/dry_passes.csv"), splits: Path = Path("data/splits.csv")
+) -> dict[str, DryPass]:
+    """The locked dry_train passes by scene id, each with its allowed windows."""
+    areas, blocked = sentinel.load_areas(), vn_test_bounds(splits)
+    with passes.open(encoding="utf-8", newline="") as f:
+        rows = [r for r in csv.DictReader(f) if r["set"] == "dry_train"]
+    out = {}
+    for r in rows:
+        area = areas[r["area"]]
+        scene = Scene(
+            r["scene_id"],
+            r["area"],
+            datetime.fromisoformat(r["acquired"]),
+            r["platform"],
+            int(r["relative_orbit"]),
+            tuple(r["items"].split(";")),
+        )
+        share = float(r["gfm_footprint_share"])
+        out[scene.id] = DryPass(scene, area, train_windows(area, blocked), share)
+    return out
 
 
 def train_windows(area: Area, blocked: list[Box], size: int = 1024) -> list[tuple[int, int]]:

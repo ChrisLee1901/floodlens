@@ -37,7 +37,7 @@ LR = 1e-3
 SEED = 0
 # a guard for the weekly quota, not a verdict on the model (ADR 0004): speed the run up or raise
 # this, push, and the next run goes on from the checkpoint
-MAX_GPU_HOURS = 5.0
+MAX_GPU_HOURS = 3.7  # 3.92 h are left of the 6 h cap of Phase 0
 MIN_VALID = 0.10  # redraw a crop with less valid label than this (ADR 0002)
 PINNED = {"segmentation-models-pytorch": "0.6.0", "timm": "1.0.32"}
 
@@ -223,7 +223,11 @@ def main(
     session = session_class(work, "train", number=number)
 
     train_tiles, val_tiles = (data.load_split(s, tiles_dir) for s in ("train", "val"))
-    print(f"{len(train_tiles)} train tiles, {len(val_tiles)} val tiles")
+    dry_tiles = data.load_split("dry_train", tiles_dir)
+    train_tiles |= dry_tiles  # ADR 0011: the same arrays, not a copy
+    print(
+        f"{len(train_tiles)} train tiles ({len(dry_tiles)} dry_train), {len(val_tiles)} val tiles"
+    )
     crops = Crops(train_tiles, crop, per_tile, SEED)
 
     # shortcut: one GPU of the two; use DDP when an epoch gets too slow (Phase 2)
@@ -304,6 +308,7 @@ def main(
 
     env |= {
         "train_tiles": len(train_tiles),
+        "dry_train_tiles": len(dry_tiles),
         "val_tiles": len(val_tiles),
         "epochs": len(history),
         "gpu_hours_this_session": round(session.elapsed() / 3600, 3),

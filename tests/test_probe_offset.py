@@ -28,7 +28,7 @@ def test_vn_test_stays_locked():
     with pytest.raises(PermissionError):
         probe_offset.order("vn_test")
     with pytest.raises(PermissionError):
-        data.read_geoid(locked)
+        data.pc_tile(locked)
     with pytest.raises(PermissionError):
         probe_offset.compare(locked)
 

@@ -330,6 +330,7 @@ dependencies = [
 train = [
     { name = "matplotlib" },
     { name = "onnx" },
+    { name = "pyarrow" },
     { name = "segmentation-models-pytorch" },
     { name = "timm" },
     { name = "torch", version = "2.16.0", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform == 'darwin'" },
@@ -354,6 +355,7 @@ requires-dist = [
     { name = "numpy" },
     { name = "onnx", marker = "extra == 'train'" },
     { name = "onnxruntime" },
+    { name = "pyarrow", marker = "extra == 'train'" },
     { name = "pystac-client" },
     { name = "rasterio" },
     { name = "segmentation-models-pytorch", marker = "extra == 'train'", specifier = "==0.6.0" },

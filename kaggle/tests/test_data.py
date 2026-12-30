@@ -1,9 +1,11 @@
 import csv
 import hashlib
+import inspect
 import io
 import json
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -11,7 +13,7 @@ import rasterio
 from rasterio.transform import from_origin
 
 import data
-from floodlens import sentinel
+from floodlens import context, dry, sentinel
 from floodlens.baselines import load_thresholds
 from floodlens.types import Scene
 
@@ -20,6 +22,7 @@ ROWS = {
     for split in ("train", "val", "vn_dev", "vn_test", "vn_agree", "dropped")
 }
 SHAPE = (1024, 1024)
+CATALOG = {}  # tile -> {"pre": [GRD products], "post": [...]}, filled by fake_geoid
 
 
 @pytest.fixture(autouse=True)
@@ -27,6 +30,8 @@ def paths(tmp_path, monkeypatch):
     monkeypatch.setattr(data, "DEV_LOG", tmp_path / "dev_uses.csv")
     monkeypatch.setattr(data, "GEOID", tmp_path / "geoid")
     monkeypatch.setattr(sentinel, "CACHE", tmp_path / "cache")
+    CATALOG.clear()
+    monkeypatch.setattr(data, "_catalog", lambda: CATALOG)
 
 
 def codes(label, *vh):
@@ -57,7 +62,7 @@ def test_vn_test_tiles_cannot_be_downloaded_read_or_smuggled_into_an_allowed_fil
     with pytest.raises(PermissionError):
         data.download([ROWS["train"][0]["tile"], test_tile])
     with pytest.raises(PermissionError):
-        data.read_geoid(test_tile)
+        data.pc_tile(test_tile)
     with pytest.raises(PermissionError):
         data.dev_tile(test_tile)
     tile = codes(np.zeros((8, 8), "uint8"))
@@ -118,12 +123,14 @@ def write_tif(path, array, nodata=None, **tags):
         f.update_tags(**tags)
 
 
+BEFORE = "S1A_IW_GRDH_1SDV_20240805T105808_20240805T105833_055077_06B5DF_5DB0_COG"
 PRODUCT = "S1A_IW_GRDH_1SDV_20240910T105808_20240910T105833_055602_06C990_60C3_COG"
 
 
 def fake_geoid(
     tile, label, pre=0.05, post: float | np.ndarray = 0.005, validity=None, products=(PRODUCT,)
 ):
+    CATALOG[tile] = {"pre": [BEFORE], "post": list(products)}
     folder = data.GEOID / "geoid-flood" / tile.rsplit("-", 1)[0]
     write_tif(folder / f"label/{tile}_label.tif", label[None], 255)
     valid = np.ones(SHAPE, "uint8") if validity is None else validity
@@ -134,38 +141,101 @@ def fake_geoid(
             folder / f"s1rtc/{tile}_s1rtc_{name}.tif",
             image,
             np.nan,
-            SOURCE_PRODUCTS=json.dumps(products),
+            SOURCE_PRODUCTS=json.dumps(["unused"]),
         )
 
 
-def test_read_geoid_ignores_pixels_without_validity_or_imagery():
-    tile = data.split_tiles("train")[0]
-    label = np.full(SHAPE, 2, "uint8")
-    post = np.full(SHAPE, 0.005)
-    post[0, 0], post[0, 1] = np.nan, 0
-    validity = np.ones(SHAPE, "uint8")
-    validity[0, 2] = 0
-    fake_geoid(tile, label, post=post, validity=validity)
-    out = data.read_geoid(tile)
-    assert out.shape == (5, *SHAPE) and out.dtype == np.uint8
-    assert out[4, 0, :4].tolist() == [255, 255, 255, 2]
-    assert out[2:4, 0, 0].tolist() == [0, 0]
-
-
-def test_broken_tiles_are_counted_with_a_reason():
-    good, empty, missing = data.split_tiles("train", 3)
-    fake_geoid(good, np.zeros(SHAPE, "uint8"))
-    fake_geoid(empty, np.full(SHAPE, 255, "uint8"))
-    tiles, broken = data.read_all([good, empty, missing], data.read_geoid, workers=2)
-    assert list(tiles) == [good]
-    assert set(broken) == {empty, missing}
-    assert "no labelled pixel" in broken[empty] and "missing" in broken[missing]
+ORBITS = {"20240805": "055077_06B5DF"}
 
 
 def scene(tile, day):
-    item = f"S1A_IW_GRDH_1SDV_{day}T105808_{day}T105833_055602_06C990_rtc"
+    item = f"S1A_IW_GRDH_1SDV_{day}T105808_{day}T105833_{ORBITS.get(day, '055602_06C990')}_rtc"
     when = datetime.strptime(day, "%Y%m%d").replace(hour=10, minute=58, tzinfo=UTC)
     return Scene(f"{tile}_{day}", tile, when, "sentinel-1a", 55, (item,))
+
+
+def fake_pc(monkeypatch, tile, days, level):
+    """Planetary Computer with one pass per day; level(day) -> dB-free linear image on the grid."""
+    scenes = {d: scene(tile, d) for d in days}
+
+    def find_scenes(area, start, end):
+        return [s for d, s in scenes.items() if f"{start:%Y%m%d}" <= d <= f"{end:%Y%m%d}"]
+
+    def read_scene(s, area):
+        shape = sentinel.grid(area)[1]
+        return np.broadcast_to(np.asarray(level(s.id[-8:]), "float32"), (2, *shape)).copy()
+
+    monkeypatch.setattr(sentinel, "find_scenes", find_scenes)
+    monkeypatch.setattr(sentinel, "read_scene", read_scene)
+
+
+# a train tile in the zone and near the place of EMSR754-4-4, so the fake grid fits it
+@pytest.fixture
+def train_tile(monkeypatch):
+    rows, tile = data._rows(), data.split_tiles("train")[0]
+    box = {k: rows["EMSR754-4-4"][k] for k in ("minx", "miny", "maxx", "maxy")}
+    monkeypatch.setattr(data, "_rows", lambda: rows | {tile: rows[tile] | box})
+    return tile
+
+
+def test_train_tiles_use_planetary_computer_pixels_of_geoids_own_two_passes(
+    monkeypatch, train_tile
+):
+    label = np.full(SHAPE, 2, "uint8")
+    validity = np.ones(SHAPE, "uint8")
+    validity[0, 2] = 0
+    # GEOID's own pixels are missing everywhere: they must play no part
+    fake_geoid(train_tile, label, pre=np.nan, post=np.nan, validity=validity)
+    image = np.full((1052, 1052), 0.005)
+    image[:, 1000:] = np.nan  # no Planetary Computer data there
+
+    def pick(*_):
+        raise AssertionError("training pairs are GEOID's dates, not pick_reference")
+
+    monkeypatch.setattr(sentinel, "pick_reference", pick)
+    days = ("20240805", "20240817", "20240910")
+    fake_pc(monkeypatch, train_tile, days, lambda d: 0.05 if d == "20240805" else image)
+    out = data.pc_tile(train_tile)
+    assert out.shape == (5, *SHAPE) and out.dtype == np.uint8
+    pair = data.dequantize(out[:4])
+    assert pair[:, 5, 5] == pytest.approx([0.05, 0.05, 0.005, 0.005], rel=0.03)
+    assert out[4, 0, :4].tolist() == [2, 2, 255, 2]
+    assert (out[4, :, 1000:] == 255).all() and (out[2:4, :, 1000:] == 0).all()
+
+
+@pytest.mark.parametrize(
+    "days, products, reason",
+    [
+        (("20240910",), None, "pre_not_in_catalog"),
+        (("20240805",), None, "post_not_in_catalog"),
+        (("20240805", "20240910"), "mixed", "post_mixes_passes"),
+    ],
+)
+def test_a_tile_planetary_computer_cannot_give_is_dropped_with_a_reason(
+    monkeypatch, train_tile, days, products, reason
+):
+    fake_geoid(train_tile, np.full(SHAPE, 2, "uint8"))
+    if products:
+        CATALOG[train_tile]["post"] = [PRODUCT, OTHER_ORBIT]
+    fake_pc(monkeypatch, train_tile, days, lambda d: 0.05)
+    good, broken = data.read_all([train_tile], data.pc_tile)
+    assert not good and reason in broken[train_tile]
+
+
+def test_a_pass_over_midnight_is_searched_on_both_days(monkeypatch, train_tile):
+    fake_geoid(train_tile, np.full(SHAPE, 2, "uint8"))
+    late = "S1A_IW_GRDH_1SDV_20240909T235950_20240910T000015_055602_06C990_1111_COG"
+    CATALOG[train_tile]["post"] = [PRODUCT, late]
+    asked = []
+
+    def find_scenes(area, start, end):
+        asked.append((f"{start:%Y%m%d}", f"{end:%Y%m%d}"))
+        return [scene(train_tile, "20240805"), scene(train_tile, "20240910")]
+
+    fake_pc(monkeypatch, train_tile, (), lambda d: 0.05)
+    monkeypatch.setattr(sentinel, "find_scenes", find_scenes)
+    data.pc_tile(train_tile)
+    assert ("20240909", "20240910") in asked
 
 
 def test_dev_tile_reads_production_pairs_on_the_label_grid(monkeypatch):
@@ -226,6 +296,100 @@ def test_only_a_missing_gfm_item_may_be_skipped(monkeypatch):
         data.dev_tile(tile)
 
 
+# --- dry_train
+
+
+def test_dry_train_is_every_window_of_the_eight_locked_passes():
+    passes = data._dry_passes()
+    assert len(passes) == 8 and {p.area.id for p in passes.values()} == set(dry.TRAIN)
+    assert sum(len(p.names) for p in passes.values()) == 8 * 16
+    assert len({n for p in passes.values() for n in p.names}) == 8 * 16
+
+
+def test_a_window_touching_vn_test_cannot_be_written_or_loaded(monkeypatch, tmp_path):
+    allowed = [p for p in data._dry_passes().values() if p.area.id == "le-thuy"][0]
+    name = allowed.names[0]
+    tile = codes(np.zeros((8, 8), "uint8"))
+    data.write_split("dry_train", {name: tile}, tmp_path)
+    assert list(data.load_split("dry_train", tmp_path)) == [name]
+    # as if a vn_test tile lay on that area
+    monkeypatch.setattr(dry, "vn_test_bounds", lambda path: [allowed.area.bbox])
+    assert not [n for p in data._dry_passes().values() if p.area.id == "le-thuy" for n in p.names]
+    with pytest.raises(PermissionError):
+        data.write_split("dry_train", {name: tile}, tmp_path)
+    with pytest.raises(PermissionError):
+        data.load_split("dry_train", tmp_path)
+
+
+def test_dry_train_takes_no_other_tile(tmp_path):
+    for split in ("train", "vn_dev", "vn_test"):
+        with pytest.raises(PermissionError):
+            data.write_split(
+                "dry_train", {ROWS[split][0]["tile"]: codes(np.zeros((8, 8)))}, tmp_path
+            )
+
+
+@pytest.fixture
+def dry_world(monkeypatch):
+    """A le-thuy pass whose layers are made up: returns its id and what the fakes answer."""
+    pass_id, p = next((k, p) for k, p in data._dry_passes().items() if p.area.id == "le-thuy")
+    shape = sentinel.grid(p.area)[1]
+    before = scene("le-thuy", "20250101")
+    image = np.full((2, *shape), 0.005, "float32")
+    image[:, :, :3] = np.nan
+    gfm = np.zeros(shape, "uint8")
+    gfm[0, 5] = 1
+    permanent = np.zeros(shape, bool)
+    permanent[0, 6] = True
+    world = {"gfm": (gfm, np.ones(shape, bool)), "reference": before}
+
+    def read_scene(s, area):
+        return np.full((2, *shape), 0.05, "float32") if s is before else image
+
+    def fetch(s, area):
+        if isinstance(world["gfm"], Exception):
+            raise world["gfm"]
+        return world["gfm"]
+
+    monkeypatch.setattr(sentinel, "find_scenes", lambda *a: [before, p.scene])
+    monkeypatch.setattr(sentinel, "pick_reference", lambda *a: world["reference"])
+    monkeypatch.setattr(sentinel, "read_scene", read_scene)
+    monkeypatch.setattr(data.fetch_gfm, "fetch", fetch)
+    monkeypatch.setattr(context, "permanent_water", lambda area: permanent)
+    return pass_id, world
+
+
+def test_dry_tiles_pair_the_locked_pass_with_its_reference_and_ignore_gfm_flood(dry_world):
+    pass_id, _ = dry_world
+    out = data.dry_pass(pass_id)
+    assert out.shape == (16, 5, *SHAPE) and out.dtype == np.uint8
+    first = out[0]  # window (0, 0)
+    assert data.dequantize(first[:4])[:, 9, 9] == pytest.approx(
+        [0.05, 0.05, 0.005, 0.005], rel=0.03
+    )
+    assert first[4, 0, :8].tolist() == [255, 255, 255, 0, 0, 255, 1, 0]
+    assert data.DRY_PAIRS[pass_id] == scene("le-thuy", "20250101").id
+
+
+def test_a_missing_or_partial_gfm_layer_is_a_read_to_repeat_not_dry_land(dry_world):
+    pass_id, world = dry_world
+    flood, footprint = world["gfm"]
+    half = footprint.copy()
+    half[: len(half) // 2] = False
+    for answer in (data.fetch_gfm.NoGfmItem("read_failed: no GFM item"), (flood, half)):
+        world["gfm"] = answer
+        good, broken = data.read_all([pass_id], data.dry_pass)
+        # read_split only repeats reasons that start like this, anything else is dropped
+        assert not good and broken[pass_id].startswith("ReadFailed")
+
+
+def test_a_dry_pass_without_reference_is_dropped_with_a_reason(dry_world):
+    pass_id, world = dry_world
+    world["reference"] = None
+    good, broken = data.read_all([pass_id], data.dry_pass)
+    assert not good and "no_reference" in broken[pass_id]
+
+
 # --- change_rule sweep
 
 
@@ -246,29 +410,131 @@ def test_sweep_finds_the_best_pair_and_writes_a_loadable_config(tmp_path):
     assert load_thresholds(path) == (-17, 3)
 
 
-def test_main_builds_everything_offline(tmp_path, monkeypatch):
-    label = np.zeros(SHAPE, "uint8")
-    label[:512] = 2
+@pytest.fixture
+def offline(monkeypatch):
+    """main() without a network: readers return ready tiles; `fail` maps tile -> errors to raise."""
+    label = np.zeros((64, 64), "uint8")
+    label[:32] = 2
+    five, fail, calls, waits = codes(label), {}, [], []
 
-    def download(tiles):
-        for t in tiles[:-1]:
-            fake_geoid(t, label)
-        fake_geoid(tiles[-1], np.full(SHAPE, 255, "uint8"))  # arrives, but has no label
+    def reader(array):
+        def read(tile):
+            order.append("read")
+            calls.append(tile)
+            if fail.get(tile):
+                raise fail[tile].pop()
+            return array
 
-    def dev_tile(tile):
-        five = data.read_geoid(tile)
-        return np.concatenate([five, five])
+        return read
 
-    monkeypatch.setattr(data, "download", download)
-    monkeypatch.setattr(data, "dev_tile", dev_tile)
-    report = data.main(tmp_path / "out", n_train=2, n_val=1, n_dev=2)
+    asked, order = [], []
+    monkeypatch.setattr(data, "_catalog", lambda: order.append("catalog") or CATALOG)
+    passes = data._dry_passes()
+
+    def dry_pass(pass_id):
+        out = np.stack([five] * len(passes[pass_id].names))
+        if pass_id == next(iter(passes)):
+            out[0, 4] = 255
+        return reader(out)(pass_id)
+
+    monkeypatch.setattr(data, "dry_pass", dry_pass)
+    monkeypatch.setattr(data, "download", lambda tiles, layers=(): asked.append((tiles, layers)))
+    monkeypatch.setattr(data, "pc_tile", reader(five))
+    monkeypatch.setattr(data, "dev_tile", reader(np.concatenate([five, five])))
+    monkeypatch.setattr(data.time, "sleep", waits.append)
+    return type(
+        "Offline",
+        (),
+        {"fail": fail, "calls": calls, "waits": waits, "asked": asked, "order": order},
+    )
+
+
+SIZES: Any = {"n_train": 3, "n_val": 1, "n_dev": 2}
+
+
+def test_main_builds_everything_offline(tmp_path, offline):
+    train, dev = data.split_tiles("train", 3), data.split_tiles("vn_dev", 2)
+    offline.fail[train[1]] = [data.BadTile("post_not_in_catalog")]
+    report = data.main(tmp_path / "out", **SIZES)
     assert report == json.loads((tmp_path / "out/data_report.json").read_text())
-    assert report["splits"]["train"]["tiles"] == 2 and report["splits"]["vn_dev"]["tiles"] == 1
-    assert list(report["splits"]["vn_dev"]["broken"]) == [data.split_tiles("vn_dev", 2)[1]]
+    assert report["splits"]["train"]["tiles"] == 2 and report["splits"]["vn_dev"]["tiles"] == 2
+    assert report["splits"]["train"]["dropped"] == {"post_not_in_catalog": 1}
+    assert list(report["splits"]["train"]["broken"]) == [train[1]]
     assert load_thresholds(tmp_path / "out/baseline.toml")[0] <= -15
     assert json.loads((tmp_path / "out/progress.json").read_text())["finished"]
-    assert len(data.load_split("train", tmp_path / "out")) == 2
+    assert list(data.load_split("train", tmp_path / "out")) == [train[0], train[2]]
     assert len(data.DEV_LOG.read_text().splitlines()) == 2  # header and the build itself
+    # train and val need no GEOID image, only labels
+    assert offline.asked[0] == ([*train, *data.split_tiles("val", 1)], ("label", "validity"))
+    assert offline.asked[1] == (dev, ())  # the default: every layer
+    assert offline.order[0] == "catalog"  # filled before the threads that share it
+    entry = report["splits"]["dry_train"]
+    assert (entry["passes"], entry["wanted"], entry["tiles"]) == (8, 128, 127)
+    assert entry["dropped"] == {"no labelled pixel with both images": 1}
+    assert entry["label_pixels"]["flood"] == 127 * 64 * 32
+    assert len(data.load_split("dry_train", tmp_path / "out")) == 127
+
+
+def test_a_dry_pass_that_keeps_failing_leaves_the_build_unfinished(tmp_path, offline):
+    first = next(iter(data._dry_passes()))
+    offline.fail[first] = [timeout() for _ in range(20)]
+    report = data.main(tmp_path / "s1", **SIZES)
+    p = json.loads((tmp_path / "s1/progress.json").read_text())
+    assert not p["finished"] and list(p["left"]) == [first]
+    assert report["splits"]["dry_train"]["broken"] == {}
+    offline.fail.clear()
+    report = data.main(tmp_path / "s2", previous=tmp_path / "s1", **SIZES)
+    assert report["splits"]["dry_train"]["tiles"] == 127
+    assert json.loads((tmp_path / "s2/progress.json").read_text())["finished"]
+
+
+def test_the_default_build_asks_for_1500_train_tiles():
+    assert inspect.signature(data.main).parameters["n_train"].default == 1500
+
+
+def timeout():
+    return sentinel.ReadFailed("read_failed: timeout")
+
+
+def test_network_errors_are_read_again_after_a_wait(tmp_path, offline):
+    tile = data.split_tiles("train", 3)[1]
+    offline.fail[tile] = [timeout(), timeout()]
+    report = data.main(tmp_path / "out", **SIZES)
+    assert report["splits"]["train"]["broken"] == {} and report["splits"]["train"]["tiles"] == 3
+    assert offline.waits == list(data.WAITS[:2])
+    assert (
+        offline.calls.count(tile) == 3 and offline.calls.count(data.split_tiles("val", 1)[0]) == 1
+    )
+
+
+def test_a_lasting_network_failure_never_drops_a_tile_and_the_next_session_goes_on(
+    tmp_path, offline
+):
+    names = data.split_tiles("train", 3)
+    offline.fail[names[0]] = [data.BadTile("pre_not_in_catalog")]
+    offline.fail[names[1]] = [timeout() for _ in range(20)]
+    report = data.main(tmp_path / "s1", **SIZES)
+    p = json.loads((tmp_path / "s1/progress.json").read_text())
+    assert not p["finished"] and names[1] in p["left"]
+    assert names[1] not in report["splits"]["train"]["broken"]
+    assert not (tmp_path / "s1/baseline.toml").exists()
+
+    offline.fail.clear()
+    offline.calls.clear()
+    report = data.main(tmp_path / "s2", previous=tmp_path / "s1", **SIZES)
+    assert names[0] not in offline.calls and names[2] not in offline.calls
+    assert offline.calls.count(names[1]) == 1
+    assert report["splits"]["train"]["broken"] == {names[0]: "BadTile: pre_not_in_catalog"}
+    p = json.loads((tmp_path / "s2/progress.json").read_text())
+    assert p["finished"] and p["session"] == 2
+    assert list(data.load_split("train", tmp_path / "s2")) == names[1:]
+
+
+def test_reading_stops_before_the_session_limit(tmp_path, offline, monkeypatch):
+    monkeypatch.setattr(data, "session_age", lambda: data.LAST_READ + 1)
+    data.main(tmp_path / "out", **SIZES)
+    p = json.loads((tmp_path / "out/progress.json").read_text())
+    assert not p["finished"] and not offline.calls and not offline.waits
 
 
 def test_a_malformed_tile_is_broken_not_a_crash():
@@ -304,42 +570,14 @@ def test_download_waits_out_the_rate_limit_then_gives_up(monkeypatch, failures, 
     assert waits == [300] * min(failures, 4) and calls[0][-2:] == tiles
 
 
-def small_main(tmp_path, monkeypatch, dev_tile, download=None):
-    label = np.zeros(SHAPE, "uint8")
-    label[:512] = 2
-    offline = download or (lambda tiles: [fake_geoid(t, label) for t in tiles])
-    monkeypatch.setattr(data, "download", offline)
-    monkeypatch.setattr(data, "dev_tile", dev_tile)
-    monkeypatch.setattr(data.time, "sleep", lambda s: None)
-    return data.main(tmp_path / "out", n_train=1, n_val=1, n_dev=1)
-
-
 def test_an_incomplete_download_never_looks_finished(tmp_path, monkeypatch):
-    def download(tiles):
+    def download(*_, **__):
         raise RuntimeError("download incomplete")
 
+    monkeypatch.setattr(data, "download", download)
     with pytest.raises(RuntimeError):
-        small_main(tmp_path, monkeypatch, None, download)
+        data.main(tmp_path / "out", **SIZES)
     assert not (tmp_path / "out/progress.json").exists()
-
-
-@pytest.mark.parametrize("failures, ok", [(1, True), (2, False)])
-def test_a_network_error_is_retried_once_then_stops_the_run(tmp_path, monkeypatch, failures, ok):
-    left = [sentinel.ReadFailed("read_failed: timeout")] * failures
-
-    def dev_tile(tile):
-        if left:
-            raise left.pop()
-        five = data.read_geoid(tile)
-        return np.concatenate([five, five])
-
-    if ok:
-        report = small_main(tmp_path, monkeypatch, dev_tile)
-        assert report["splits"]["vn_dev"]["tiles"] == 1
-    else:
-        with pytest.raises(RuntimeError, match="network"):
-            small_main(tmp_path, monkeypatch, dev_tile)
-        assert not (tmp_path / "out/progress.json").exists()
 
 
 NEXT_SLICE = "S1A_IW_GRDH_1SDV_20240910T105833_20240910T105858_055602_06C990_AAAA_COG"

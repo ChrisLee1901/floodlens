@@ -1,5 +1,6 @@
 # Official change_rule baseline, thresholds in dB. Written by kaggle/src/data.py from a
-# sweep on 100 `val` tiles (pooled flood IoU 0.3864); do not edit by hand.
+# sweep on 94 `val` tiles, Planetary Computer pixels
+# (pooled flood IoU 0.3736); do not edit by hand.
 [change_rule]
-vh_max = -21
+vh_max = -19
 drop_min = 3

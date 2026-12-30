@@ -4,9 +4,9 @@ A run counts as current while the files it uses (USES) are unchanged. To feed a 
 older run on purpose, add: --input-commit <sha of that run>
 
 Checks the quota, pushes kaggle/<name>.ipynb at the current public commit, waits, and downloads
-the small results to runs/kaggle/<name>/. Training that runs out of time goes on in a second
-notebook: train-a and train-b take turns, each mounting the other's output. All state is on
-Kaggle, so running this again follows the session in progress.
+the small results to runs/kaggle/<name>/. A data build or a training that is not finished goes on
+in a second notebook (data and data-b, train-a and train-b), each mounting the other's output. All
+state is on Kaggle, so running this again follows the session in progress.
 """
 
 import argparse
@@ -22,12 +22,14 @@ ROOT = Path(__file__).resolve().parents[1]
 POLL = 60
 MAX_SESSIONS = 4
 MIN_QUOTA = 3.5  # GPU hours left before a training session may start
-SLOTS = {"data": ["data"], "train": ["train-a", "train-b"], "evaluate": ["evaluate"]}
+SLOTS = {"data": ["data", "data-b"], "train": ["train-a", "train-b"], "evaluate": ["evaluate"]}
 INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"]}
 _ALWAYS = ["pyproject.toml", "data/splits.csv", "kaggle/src/session.py", "kaggle/src/data.py"]
 _ALWAYS += [f"src/floodlens/{m}.py" for m in ("types", "preprocess", "metrics", "baselines")]
 _ALWAYS += ["src/floodlens/sentinel.py", "scripts/fetch_gfm.py"]
-_TRAIN = [f"src/floodlens/{m}.py" for m in ("infer", "postprocess", "context")]
+_ALWAYS += ["src/floodlens/dry.py", "src/floodlens/context.py"]  # dry_train
+_ALWAYS += ["data/dry_passes.csv", "configs/areas.toml"]
+_TRAIN = [f"src/floodlens/{m}.py" for m in ("infer", "postprocess")]
 _TRAIN += ["kaggle/src/train.py", "configs/postprocess.toml"]
 # the files whose change makes a notebook's finished run old; the notebooks contain the setup cell
 USES = {
