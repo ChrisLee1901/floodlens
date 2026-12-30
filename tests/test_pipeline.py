@@ -1,5 +1,6 @@
 import hashlib
 import json
+from dataclasses import replace
 from datetime import UTC, date, datetime
 
 import numpy as np
@@ -129,3 +130,44 @@ def test_cli_says_when_there_is_no_pass(monkeypatch, capsys):
     monkeypatch.setattr(sentinel, "find_scenes", lambda *a: [])
     cli.main(["run", "--area", "t", "--since", "2025-11-07"])
     assert "no pass" in capsys.readouterr().out
+
+
+def test_an_unexpected_error_leaves_no_old_result(monkeypatch, tmp_path):
+    fake(monkeypatch)
+    pipeline.run_pass(AREA, SCENE, tmp_path)
+
+    def boom(*a):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(pipeline, "_write_mask", boom)
+    with pytest.raises(OSError):
+        pipeline.run_pass(AREA, SCENE, tmp_path)
+    assert list((tmp_path / "t_post").iterdir()) == []
+
+
+@pytest.mark.parametrize("day, year", [(date(2026, 11, 30), 2026), (date(2026, 12, 25), 2027)])
+def test_december_uses_the_season_it_belongs_to(monkeypatch, tmp_path, day, year):
+    fake(monkeypatch)
+    ctx, asked = context.load(AREA, 2026), []
+    monkeypatch.setattr(context, "load", lambda area, y: asked.append(y) or ctx)
+    acquired = datetime(day.year, day.month, day.day, tzinfo=UTC)
+    dark = {"t_post": -25, "t_pre": -12}
+    monkeypatch.setattr(sentinel, "read_scene", lambda s, a: image(dark[s.id]))
+    pipeline.run_pass(AREA, replace(SCENE, acquired=acquired), tmp_path)
+    assert asked == [year]
+
+
+def test_cli_goes_on_after_a_broken_pass_and_exits_non_zero(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(sentinel, "load_areas", lambda: {"t": AREA})
+    monkeypatch.setattr(sentinel, "find_scenes", lambda *a: [BEFORE, SCENE])
+
+    def run(area, scene, out):
+        if scene is BEFORE:
+            raise OSError("disk full")
+        return pipeline._no_data(scene, "no_reference")
+
+    monkeypatch.setattr(pipeline, "run_pass", run)
+    with pytest.raises(SystemExit) as stop:
+        cli.main(["run", "--area", "t", "--since", "2025-10-01", "--out", str(tmp_path)])
+    printed = capsys.readouterr().out
+    assert stop.value.code == 1 and "disk full" in printed and "no_reference" in printed
