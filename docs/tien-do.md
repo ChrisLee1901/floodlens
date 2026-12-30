@@ -18,6 +18,7 @@ v1 = `unet-r18-v1` (INT8), release `model-unet-r18-v1`, `models/production.json`
 
 ## Việc nhỏ còn nợ (không chặn)
 
+- `kaggle/src/evaluate.py` ghi cứng mục đích mở `vn_dev` là "Phase 2: ... single look": sửa trước lần `evaluate` của Phase 2B, nếu không `experiments/dev_uses.csv` ghi sai.
 - Khóa cache reference JSON thiếu `DARK_VH`; `evaluate.py` log tiêu chí 5 chưa nhắc ADR 0011.
 - Chưa đo tốc độ INT8 trên trình duyệt thật.
 - `run_pass`: lượt chỉ phủ vài % vẫn ra số (ví dụ 0,8 km², `low_confidence`, phủ 5%), có thể là 0,0. Định sàn phủ trước khi làm web (Task 5.2).
