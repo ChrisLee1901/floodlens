@@ -1,6 +1,7 @@
 import json
 import re
 
+import data_aux
 import kaggle_run
 import pytest
 
@@ -379,3 +380,26 @@ def test_a_missing_pinned_run_is_not_to_be_built_again(fake):
 
 def test_the_files_of_a_run_with_an_underscore_are_downloaded():
     assert re.search(kaggle_run.WANTED, "m0_750/val_per_tile.json")
+
+
+def test_every_aux_part_has_its_own_slots_and_pushes_data_aux(fake):
+    assert kaggle_run.AUX == tuple(data_aux.PARTS)
+    slots = [s for p in kaggle_run.AUX for s in kaggle_run.SLOTS[f"aux_{p}"]]
+    assert len(set(slots)) == 2 * len(kaggle_run.AUX)
+    done("floodlens-data", fake, progress("data", True))
+    fake.quota = 0.0  # CPU
+    for part in kaggle_run.AUX:
+        fake.plan = [(["COMPLETE"], progress(f"aux_{part}", True))]
+        kaggle_run.main([f"aux_{part}"])
+        meta, book, args = fake.pushed[-1]
+        assert meta["id"] == f"someone/floodlens-aux-{part.replace('_', '-')}"
+        assert meta["code_file"] == "data_aux.ipynb" and meta["is_private"]
+        assert not meta["enable_gpu"] and "--accelerator" not in args
+        assert meta["kernel_sources"] == ["someone/floodlens-data"]
+        cell = book["cells"][0]["source"]
+        assert cell.startswith(f"COMMIT = {COMMIT!r}\n")
+        scope: dict = {}
+        with pytest.MonkeyPatch.context() as m:
+            m.setenv("FLOODLENS_PART", "")
+            exec(cell, scope)
+            assert scope["os"].environ["FLOODLENS_PART"] == part

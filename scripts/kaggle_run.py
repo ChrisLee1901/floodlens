@@ -28,6 +28,7 @@ SLOTS = {"data": ["data", "data-b"], "train": ["train-a", "train-b"], "evaluate"
 SLOTS |= {"sweep": ["sweep-a", "sweep-b"], "diagnose": ["diagnose"]}
 INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"], "sweep": ["data"]}
 INPUTS |= {"diagnose": ["data", "train"]}
+AUX = ("timing", "stats_train", "stats_val")  # = data_aux.PARTS, a test compares them
 GPU = ("train", "sweep")
 KEPT = ("sweep",)  # a session always goes on from the last one, which holds every earlier run
 # what Phase 2B builds on, whatever code has changed since: the tiles and v1 must not move
@@ -48,6 +49,11 @@ USES = {
     "sweep": [*_ALWAYS, *_TRAIN, "kaggle/src/sweep.py", "configs/sweep.toml", "kaggle/sweep.ipynb"],
     "diagnose": [*_ALWAYS, *_TRAIN, "kaggle/src/diagnose.py", "kaggle/diagnose.ipynb"],
 }
+for _part in AUX:  # one notebook file, data_aux, in two slots per part
+    _slug = f"aux-{_part.replace('_', '-')}"
+    SLOTS[f"aux_{_part}"], INPUTS[f"aux_{_part}"] = [_slug, f"{_slug}-b"], ["data"]
+    USES[f"aux_{_part}"] = [*_ALWAYS, "src/floodlens/aux_layers.py", "kaggle/src/data_aux.py"]
+    USES[f"aux_{_part}"] += ["kaggle/data_aux.ipynb"]
 ACTIVE = ("QUEUED", "RUNNING", "NEW_SCRIPT", "CANCEL_REQUESTED")
 # everything but the tiles and the checkpoints, which stay on Kaggle; a training has folders
 WANTED = r"^(\w+/)?[^/]*\.(json|csv|toml|png|onnx|bin)$"
@@ -174,10 +180,11 @@ def check_quota(hours: float = MIN_QUOTA) -> None:
 
 def push(name: str, slot: str, owner: str, sources: list[str], commit: str) -> None:
     gpu = name in GPU
+    file = "data_aux" if name.startswith("aux_") else name
     meta = {
         "id": f"{owner}/floodlens-{slot}",
         "title": f"floodlens {slot.replace('-', ' ')}",
-        "code_file": f"{name}.ipynb",
+        "code_file": f"{file}.ipynb",
         "language": "python",
         "kernel_type": "notebook",
         "is_private": not gpu,  # the training log and curves are public
@@ -185,11 +192,14 @@ def push(name: str, slot: str, owner: str, sources: list[str], commit: str) -> N
         "enable_internet": True,
         "kernel_sources": sources,
     }
-    book = json.loads(notebook(name, commit))
+    book = json.loads(notebook(file, commit))
     (cell,) = [c for c in book["cells"] if c["source"].startswith("COMMIT = ")]
     cell["source"] = f"COMMIT = {commit!r}"
+    if file == "data_aux":  # set here, so that the other notebooks stay as they are
+        part = name.removeprefix("aux_")
+        cell["source"] += f"\nimport os\n\nos.environ['FLOODLENS_PART'] = {part!r}"
     with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / f"{name}.ipynb").write_text(json.dumps(book, ensure_ascii=False), "utf-8")
+        (Path(tmp) / f"{file}.ipynb").write_text(json.dumps(book, ensure_ascii=False), "utf-8")
         (Path(tmp) / "kernel-metadata.json").write_text(json.dumps(meta), "utf-8")
         accelerator = ["--accelerator", "NvidiaTeslaT4"] if gpu else []
         out = must("kernels", "push", "-p", tmp, *accelerator)

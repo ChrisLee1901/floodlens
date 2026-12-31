@@ -1,0 +1,197 @@
+import json
+from datetime import UTC, date, datetime
+from types import SimpleNamespace
+
+import data_aux
+import numpy as np
+import pytest
+
+import data
+from floodlens import aux_layers, context, sentinel
+from floodlens.types import Area, Scene
+
+H = 8
+TRAIN, VAL = data.split_tiles("train", 4), data.split_tiles("val", 2)
+AREA = Area("dry", "dry", "dry", (106.0, 16.0, 106.01, 16.01), 32648)
+
+
+def scene(area):
+    when = datetime(2024, 9, 10, 11, tzinfo=UTC)
+    return Scene(f"{area}_20240910T1100_55", area, when, "s1a", 55, ("i",))
+
+
+class Fake:
+    """Statistics of a tile: `none` has too few passes, `half` covers half of it."""
+
+    def __init__(self, monkeypatch, tmp_path):
+        self.none, self.half, self.fail, self.calls, self.skipped = set(), set(), {}, [], {}
+        dry = SimpleNamespace(area=AREA, scene=scene("dry"), names=("d-0", "d-1"))
+        dry.windows = ((0, 0), (0, H))
+        monkeypatch.setattr(data, "SIZE", H)
+        monkeypatch.setattr(data, "_dry_passes", lambda: {"p": dry})
+        monkeypatch.setattr(data, "download", lambda tiles, layers: None)
+        monkeypatch.setattr(data, "_catalog", lambda: {t: {"pre": [t]} for t in TRAIN + VAL})
+        monkeypatch.setattr(data, "_day", lambda product: date(2024, 8, 5))
+        monkeypatch.setattr(data, "_place", self.place)
+        monkeypatch.setattr(data, "_same_pass", lambda area, image: (scene(area.id), []))
+        monkeypatch.setattr(data, "DEV_LOG", tmp_path / "dev_uses.csv")
+        monkeypatch.setattr(data, "WAITS", ())
+        monkeypatch.setattr(aux_layers, "reference_stats", self.stats)
+        monkeypatch.setattr(aux_layers, "reference_passes", lambda *a: (scene(a[0].id),))
+        monkeypatch.setattr(aux_layers, "single_passes", self.singles)
+        parts = {
+            "stats_train": (("stats", "passes"), {"train": (0, 4)}),
+            "stats_val": (("stats", "passes"), {"val": (0, 2), "dry_train": (0, None)}),
+            "timing": (("stats", "passes"), {"train": (0, 4)}),
+        }
+        monkeypatch.setattr(data_aux, "PARTS", parts)
+        self.tiles = tmp_path / "data"
+        self.tiles.mkdir()
+        for split, names in (("train", TRAIN[:3]), ("val", VAL), ("dry_train", ["d-0", "d-1"])):
+            tile = np.full((5, H, H), 100, "uint8")
+            data.write_split(split, {n: tile for n in names}, self.tiles)
+        (self.tiles / "vn_dev.npz").write_bytes(b"not a zip: opening it fails")
+
+    def place(self, tile):
+        return None, Area(tile, tile, tile, AREA.bbox, AREA.epsg), (..., slice(H), slice(H))
+
+    def stats(self, area, orbit, before, *a, **kw):
+        self.calls.append(area.id)
+        if self.fail.get(area.id):
+            raise self.fail[area.id].pop()
+        if area.id in self.none:
+            return None
+        out = np.full((4, H, 2 * H), -15.0, "float32")
+        if area.id in self.half:
+            out[:, : H // 2] = np.nan
+        return out
+
+    def singles(self, area, scene, skip):
+        self.skipped[area.id] = skip
+        return np.full((4, H, 2 * H), 7, "uint8")
+
+
+@pytest.fixture
+def fake(monkeypatch, tmp_path):
+    return Fake(monkeypatch, tmp_path)
+
+
+def progress(work):
+    return json.loads((work / "progress.json").read_text("utf-8"))
+
+
+def test_one_file_per_layer_of_the_tiles_data_has(fake, tmp_path):
+    work = tmp_path / "out"
+    report = data_aux.main("stats_train", work, fake.tiles)
+    stats = data.load_split("train", work / "stats")
+    assert list(stats) == sorted(TRAIN[:3])  # TRAIN[3] is not in data: not tried
+    assert TRAIN[3] not in fake.calls
+    assert stats[TRAIN[0]].shape == (4, H, H)
+    passes = data.load_split("train", work / "passes")
+    assert (passes[TRAIN[0]] == 7).all() and fake.skipped[TRAIN[0]] == date(2024, 8, 5)
+    entry = report["splits"]["train"]
+    assert (entry["wanted"], entry["built"], entry["missing"]) == (3, 3, {})
+    assert report["tiles"][TRAIN[0]] == {"before": "2024-09-01", "passes": [scene(TRAIN[0]).id]}
+    assert progress(work)["finished"] and progress(work)["job"] == "aux_stats_train"
+    assert not data.DEV_LOG.exists()
+    assert json.loads((work / "aux_report.json").read_text("utf-8")) == report
+
+
+def test_missing_is_reported_and_never_written(fake, tmp_path):
+    fake.none, fake.half = {TRAIN[0]}, {TRAIN[1]}
+    work = tmp_path / "out"
+    entry = data_aux.main("stats_train", work, fake.tiles)["splits"]["train"]
+    assert set(entry["missing"]) == set(TRAIN[:2])
+    assert entry["missing_share"] == pytest.approx(2 / 3, abs=1e-3)
+    for layer in ("stats", "passes"):
+        assert list(data.load_split("train", work / layer)) == [TRAIN[2]]
+    assert progress(work)["finished"]
+
+
+def test_val_gets_no_single_passes_and_dry_windows_are_cut_like_data(fake, tmp_path):
+    work = tmp_path / "out"
+    report = data_aux.main("stats_val", work, fake.tiles)
+    assert list(data.load_split("val", work / "stats")) == sorted(VAL)
+    assert list(data.load_split("dry_train", work / "stats")) == ["d-0", "d-1"]
+    assert list(data.load_split("dry_train", work / "passes")) == ["d-0", "d-1"]
+    assert not (work / "passes/val.npz").exists()
+    assert report["splits"]["dry_train"]["built"] == 2 and fake.skipped["dry"] is None
+
+
+def test_a_dry_pass_without_statistics_loses_all_its_windows(fake, tmp_path):
+    fake.none = {"dry"}
+    entry = data_aux.main("stats_val", tmp_path / "out", fake.tiles)["splits"]["dry_train"]
+    assert set(entry["missing"]) == {"d-0", "d-1"} and entry["built"] == 0
+
+
+def test_a_network_error_is_left_and_the_second_session_goes_on(fake, tmp_path):
+    fake.fail = {TRAIN[1]: [sentinel.ReadFailed("read_failed: timeout")]}
+    first, second = tmp_path / "s1", tmp_path / "s2"
+    fake.none = {TRAIN[0]}
+    data_aux.main("stats_train", first, fake.tiles)
+    p = progress(first)
+    assert not p["finished"] and list(p["left"]) == [TRAIN[1]] and "error" not in p
+    fake.calls.clear()
+    report = data_aux.main("stats_train", second, fake.tiles, previous=first)
+    assert fake.calls == [TRAIN[1]]  # neither the built nor the missing tile again
+    assert progress(second)["finished"] and progress(second)["session"] == 2
+    assert list(report["splits"]["train"]["missing"]) == [TRAIN[0]]
+    assert list(data.load_split("train", second / "stats")) == sorted(TRAIN[1:3])
+    assert set(report["tiles"]) >= set(TRAIN[1:3])
+
+
+def test_an_unexpected_error_is_not_missing(fake, tmp_path):
+    fake.fail = {TRAIN[1]: [ValueError("boom")]}
+    work = tmp_path / "out"
+    entry = data_aux.main("stats_train", work, fake.tiles)["splits"]["train"]
+    assert not entry["missing"] and not progress(work)["finished"]
+    assert "boom" in progress(work)["error"]
+
+
+def test_missing_aux_becomes_a_bad_tile(fake, monkeypatch):
+    def none(*a):
+        raise context.MissingAux("aux_missing: x")
+
+    monkeypatch.setattr(aux_layers, "load_aux", none)
+    with pytest.raises(data.BadTile, match="aux_missing"):
+        data_aux.read_tile(("stats",), TRAIN[0])
+
+
+def test_timing_measures_the_three_levels(fake, tmp_path, monkeypatch):
+    monkeypatch.setattr(data_aux, "STEP", 1)
+    monkeypatch.setattr(data_aux, "GROUP", 1)
+    fake.none = {TRAIN[1]}
+    work = tmp_path / "out"
+    report = data_aux.main("timing", work, fake.tiles)["timing"]
+    assert [g["workers"] for g in report] == [4, 8, 16]
+    assert sorted(fake.calls) == sorted(TRAIN[:3])
+    assert set(report[0]["hours"]) == {"851", "620", "1704"}
+    assert report[1]["errors"] and report[0]["mb_per_tile"]["stats"] > 0
+    assert report[0]["s_per_tile"] >= 0 and "cpu_share" in report[0]
+    assert progress(work)["finished"]
+
+
+def test_stored_readers_refuse_vn_dev(fake):
+    with pytest.raises(PermissionError):
+        data.stored_names("vn_dev", fake.tiles)
+    with pytest.raises(PermissionError):
+        data.stored_valid("vn_dev", fake.tiles, [])
+    assert data.stored_names("train", fake.tiles / "nowhere") == set()
+    assert not data.DEV_LOG.exists()
+
+
+def test_a_window_data_dropped_does_not_make_a_resumed_pass_be_read_again(fake, tmp_path):
+    (fake.tiles / "dry_train.npz").unlink()
+    data.write_split("dry_train", {"d-0": np.full((5, H, H), 100, "uint8")}, fake.tiles)
+    fake.fail = {VAL[0]: [sentinel.ReadFailed("read_failed: timeout")]}
+    first, second = tmp_path / "s1", tmp_path / "s2"
+    data_aux.main("stats_val", first, fake.tiles)
+    fake.calls.clear()
+    data_aux.main("stats_val", second, fake.tiles, previous=first)
+    assert fake.calls == [VAL[0]] and progress(second)["finished"]
+    assert list(data.load_split("dry_train", second / "stats")) == ["d-0"]
+
+
+def test_the_report_names_the_passes_of_each_dry_pass(fake, tmp_path):
+    report = data_aux.main("stats_val", tmp_path / "out", fake.tiles)
+    assert report["tiles"]["p"]["passes"] == [scene("dry").id]

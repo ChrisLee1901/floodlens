@@ -195,6 +195,31 @@ def load_split(split: str, folder: Path, purpose: str | None = None) -> dict[str
         return {name: z[name] for name in sorted(z.files)}
 
 
+def stored_names(split: str, folder: Path) -> set[str]:
+    """Names of the tiles in <split>.npz, none without the file; no array is read."""
+    if split not in UNPACKED:  # vn_dev only opens through its logged load_split
+        raise PermissionError(f"locked or unknown split: {split}")
+    path = folder / f"{split}.npz"
+    if not path.exists():
+        return set()
+    with zipfile.ZipFile(path) as z:
+        names = {n.removesuffix(".npy") for n in z.namelist()}
+    _check(names, split)
+    return names
+
+
+def stored_valid(split: str, folder: Path, names: list[str]) -> dict[str, np.ndarray]:
+    """{tile: (H, W) bool} for those of `names` that are stored: pixels with both S1 images.
+
+    One stored tile in memory at a time.
+    """
+    have = stored_names(split, folder) & set(names)
+    if not have:
+        return {}
+    with np.load(folder / f"{split}.npz") as z:
+        return {n: (z[n][:4] > 0).all(axis=0) for n in sorted(have)}
+
+
 # --- reading
 
 

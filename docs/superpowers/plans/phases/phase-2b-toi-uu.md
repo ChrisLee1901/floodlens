@@ -76,6 +76,8 @@ Gọi U là số giờ phiên của một lượt v1, đọc từ `metrics.csv`.
 
 **Interfaces:** `reference_stats(area_or_bbox, orbit, before, days=365, min_passes=4) -> ndarray (4,H,W) | None` (trung vị và độ lệch chuẩn dB của VV, VH); `load_aux(names, grid) -> ndarray (K,H,W)`; `make_input(pre, post, aux=None) -> ndarray (4+K,H,W)`. Danh sách và thứ tự kênh lúc train nằm trong `configs/inputs.toml`; lúc suy luận đọc `inputs` của model trong `production.json`. Bốn kênh đầu không đổi.
 
+Sửa khi làm (2026-12-31): thống kê cần quỹ đạo và ngày chụp nên là `load_aux(names, area, scene) -> {lớp: (bands,H,W) uint8}`; đổi mã thành kênh nằm ở `preprocess`.
+
 | Id | Thêm gì | Vì sao đáng thử |
 |---|---|---|
 | **I1** | Thống kê nhiều ngày: cùng quỹ đạo, 12-365 ngày trước; 4 kênh: hiệu và z-score của ảnh sau so với trung vị, cho VV và VH | +0,037 IoU trên trận lũ lạ (2026), nhưng so với model **không có** ảnh trước; ta đã có một ảnh trước nên mức tăng có thể nhỏ hơn. Nhắm vào ruộng lúa |

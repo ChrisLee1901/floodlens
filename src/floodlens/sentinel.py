@@ -243,14 +243,17 @@ def coverage(scene: Scene, area: Area) -> float:
     return _reference_stats(scene, scene, area, everywhere)["coverage"]
 
 
-def read_scene(scene: Scene, area: Area) -> np.ndarray:
-    """(2, H, W) linear VV, VH on the area's grid; NaN where there is no image. Cached."""
+def read_scene(scene: Scene, area: Area, hrefs: list[dict[str, str]] | None = None) -> np.ndarray:
+    """(2, H, W) linear VV, VH on the area's grid; NaN where there is no image. Cached.
+
+    `hrefs`, one per item of the scene, saves a catalogue search.
+    """
     path = _cache_path(scene, area, "npy")
     if path.exists():
         return np.load(path)
 
     transform, shape = grid(area)
-    hrefs = _hrefs(scene.items)
+    hrefs = hrefs or _hrefs(scene.items)
     jobs = [h[band] for band in BANDS for h in hrefs]
     with ThreadPoolExecutor(max_workers=4) as pool:
         parts = list(pool.map(lambda href: _read(href, area.epsg, transform, shape), jobs))

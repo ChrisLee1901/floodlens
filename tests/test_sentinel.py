@@ -317,3 +317,16 @@ def test_real_hue_window():
     median = float(10 * np.log10(np.median(vv)))
     print(f"{x.shape} valid {vv.size / x[0].size:.3f} median VV {median:.2f} dB")
     assert -20 <= median <= 0
+
+
+def test_hrefs_given_by_the_caller_are_not_searched_again(tmp_path, monkeypatch):
+    area = Area("t", "t", "t", (106.0, 16.0, 106.01, 16.01), 32648)
+    scene = Scene("t_x", "t", datetime(2024, 9, 10, tzinfo=UTC), "s1a", 55, ("a",))
+    monkeypatch.setattr(sentinel, "CACHE", tmp_path)
+
+    def search(ids):
+        raise AssertionError("searched")
+
+    monkeypatch.setattr(sentinel, "_hrefs", search)
+    monkeypatch.setattr(sentinel, "_read", lambda href, epsg, t, shape: np.ones(shape, "float32"))
+    assert (sentinel.read_scene(scene, area, [{"vv": "v", "vh": "h"}]) == 1).all()
