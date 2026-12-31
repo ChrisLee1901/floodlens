@@ -20,7 +20,8 @@ import data
 from floodlens import aux_layers, context
 from floodlens.types import Area, Scene
 
-BANDS = {"stats": 4, "passes": 4, "static": 3}
+BANDS = {"stats": 4, "passes": 4, "static": 3, "optical": 3}
+DATED = {"stats", "optical"}  # made for the pass of the tile
 # part: (layers written, {split: (first, stop) of data.split_tiles()}); dry_train is always whole
 PARTS = {
     "timing": (("stats", "passes"), {"train": (0, 1000)}),  # 48 of them
@@ -28,9 +29,12 @@ PARTS = {
     "stats_val": (("stats", "passes"), {"val": (0, None), "dry_train": (0, None)}),
     "static_train": (("static",), {"train": (0, 1000)}),
     "static_val": (("static",), {"val": (0, None), "dry_train": (0, None)}),
+    "optical_train": (("optical",), {"train": (0, 1000)}),
+    "optical_val": (("optical",), {"val": (0, None), "dry_train": (0, None)}),
 }
 WORKERS = 16  # tiles read at once; 2.5 s per tile in the timing run (ac9a460)
-COVERED = 0.9  # share of the pixels with both S1 images that must have statistics
+OPTICAL_WORKERS = 8  # 16 files per MGRS tile each; Planetary Computer refuses too many requests
+COVERED = 0.9  # share of the pixels with both S1 images that a dated layer must have
 STEP, GROUP, LEVELS = 17, 16, (4, 8, 16)  # timing: every STEPth tile, GROUP tiles per level
 PROJECTED = (851, 620, 1704)  # tiles: screening `train`, `val`, the rest of `train`
 USED: dict[str, dict] = {}  # tile or dry pass -> the dates its statistics came from
@@ -45,9 +49,14 @@ def _read(layers: list[str], area: Area, scene: Scene | None, skip, key: str) ->
     """(bands, H, W) of all `layers` on the area; the dates used go to USED[key]."""
     if scene:
         before = aux_layers.month_start(scene)
-        # recorded first: a tile with too few passes must be auditable too
-        passes = aux_layers.reference_passes(area, scene.relative_orbit, before, aux_layers.DAYS)
-        USED[key] = {"before": f"{before}", "after": scene.id, "passes": [s.id for s in passes]}
+        # recorded first: a tile whose layer is missing must be auditable too
+        USED[key] = {"before": f"{before}", "after": scene.id}
+        if "stats" in layers:
+            orbit = scene.relative_orbit
+            passes = aux_layers.reference_passes(area, orbit, before, aux_layers.DAYS)
+            USED[key]["passes"] = [s.id for s in passes]
+        if "optical" in layers:
+            USED[key]["scenes"] = [i["id"] for i in aux_layers.optical_scenes(area, before)]
     try:
         out = aux_layers.load_aux([n for n in layers if n != "passes"], area, scene)
     except context.MissingAux as e:  # an answer, not a fault of the network
@@ -63,8 +72,9 @@ def read_tile(layers: tuple[str, ...], tile: str) -> np.ndarray:
     _, area, cut = data._place(tile)
     try:
         scene = skip = None
-        if "stats" in layers:
+        if DATED & set(layers):
             scene = data._same_pass(area, "post")[0]
+        if "passes" in layers:
             skip = data._day(data._catalog()[tile]["pre"][0])
         return _read(list(layers), area, scene, skip, tile)[cut]
     finally:
@@ -75,7 +85,7 @@ def read_dry(layers: tuple[str, ...], pass_id: str) -> np.ndarray:
     """(windows, bands, H, W): computed on the area, then cut like data.dry_pass."""
     p = data._dry_passes()[pass_id]
     try:
-        scene = p.scene if "stats" in layers else None
+        scene = p.scene if DATED & set(layers) else None
         full = _read(list(layers), p.area, scene, None, pass_id)
     finally:
         data._forget(p.area.id)
@@ -116,11 +126,11 @@ def build_split(
                 if name not in valid:  # a window `data` dropped
                     continue
                 share = 1.0  # a static layer with holes is a tile: open sea has no land cover
-                if "stats" in layers:  # its bands come first
-                    has = (stack[: BANDS["stats"]] > 0).all(axis=0)
+                if layers[0] in DATED:  # its bands come first
+                    has = (stack[: BANDS[layers[0]]] > 0).all(axis=0)
                     share = (has & valid[name]).sum() / max(valid[name].sum(), 1)
                 if share < COVERED:
-                    missing[name] = f"BadTile: statistics on {share:.0%} of the image"
+                    missing[name] = f"BadTile: {layers[0]} on {share:.0%} of the image"
                 else:
                     good[name] = stack
         at = 0
@@ -249,8 +259,9 @@ def main(
         missing = dict(old["splits"][split]["missing"]) if old else {}
         read = partial(read_dry if dry else read_tile, tuple(kept))
         # dry passes one at a time: each holds a whole area
+        workers = OPTICAL_WORKERS if "optical" in layers else WORKERS
         more, bad = build_split(
-            split, units, kept, read, work, tiles_dir, session, missing, 1 if dry else WORKERS
+            split, units, kept, read, work, tiles_dir, session, missing, 1 if dry else workers
         )
         left |= more
         bugs |= bad

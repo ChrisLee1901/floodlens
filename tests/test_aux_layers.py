@@ -2,6 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 import pytest
+from rasterio.warp import Resampling
 
 from floodlens import aux_layers, context, sentinel
 from floodlens.preprocess import COVER, DB_RANGE, dequantize, quantize
@@ -217,3 +218,114 @@ def test_a_network_error_is_not_missing(monkeypatch):
     monkeypatch.setattr(sentinel, "_read", fail)
     with pytest.raises(sentinel.ReadFailed):
         sources.static()
+
+
+def s2(day, tile="48QYD", cloud=10.0, baseline="05.00", name=""):
+    name = name or f"{tile}_{day:%Y%m%d}"
+    properties = {
+        "datetime": f"{day}T03:00:00Z",
+        "s2:mgrs_tile": tile,
+        "eo:cloud_cover": cloud,
+        "s2:processing_baseline": baseline,
+    }
+    assets = {b: {"href": f"{name}/{b}"} for b in ("B03", "B08", "B11", "SCL")}
+    return {"id": name, "properties": properties, "assets": assets}
+
+
+class Optical:
+    """S2 items and their rasters: `dn` and `scl` by item id, a number or an (H, W) array."""
+
+    def __init__(self, monkeypatch, items, dn=None, scl=None):
+        self.items, self.dn, self.scl = items, dn or {}, scl or {}
+        self.searches, self.signed, self.read = [], [], []
+        monkeypatch.setattr(sentinel, "_search", self.search)
+        monkeypatch.setattr(context, "_sign", self.sign)
+        monkeypatch.setattr(sentinel, "_read", self.read_band)
+        aux_layers.optical_scenes.cache_clear()
+
+    def search(self, collection, **query):
+        assert collection == "sentinel-2-l2a"
+        self.searches.append(query)
+        return list(self.items)  # whatever the date range: the filter must be ours
+
+    def sign(self, collection, hrefs):
+        self.signed.append(hrefs)
+        return hrefs
+
+    def read_band(self, href, epsg, transform, shape, resampling, src_nodata):
+        name, band = href.split("/")
+        self.read.append((name, band))
+        assert src_nodata == 0 and (resampling == Resampling.nearest) == (band == "SCL")
+        value = self.scl.get(name, 4) if band == "SCL" else self.dn.get(name, 2000)
+        return np.broadcast_to(value, shape).astype("float32").copy()
+
+
+def composite():
+    return aux_layers.load_aux(["optical"], AREA, scene(AFTER))["optical"]
+
+
+def reflectance(codes):
+    return [(int(c) - 1) * hi / 254 for c, hi in zip(codes, (0.3, 0.6, 0.5), strict=True)]
+
+
+def test_optical_takes_no_scene_after_the_month_start_minus_12_or_older_than_a_year(monkeypatch):
+    kept = [s2(ago(d)) for d in (365, 100, 12)]
+    others = [s2(ago(d)) for d in (366, 11, 0, -5)]
+    Optical(monkeypatch, kept + others)
+    used = aux_layers.optical_scenes(AREA, BEFORE)
+    assert sorted(f["id"] for f in used) == sorted(f["id"] for f in kept)
+
+
+def test_optical_takes_the_4_least_cloudy_of_each_mgrs_tile_in_one_search(monkeypatch):
+    a = [s2(ago(20 + d), "48QYD", cloud=d) for d in range(6)]
+    b = [s2(ago(20 + d), "48QZD", cloud=90 - d) for d in range(5)]
+    again = s2(ago(20), "48QYD", cloud=0, baseline="02.00", name="older_processing")
+    fake = Optical(monkeypatch, [again, *a, *b])
+    out = composite()
+    used = [f["id"] for f in aux_layers.optical_scenes(AREA, BEFORE)]
+    assert sorted(used) == sorted(f["id"] for f in a[:4] + b[1:])  # one per acquisition
+    assert len(fake.searches) == 1 and len(fake.signed) == 1
+    assert len(fake.read) == len(set(fake.read)) == 8 * 4
+    assert out.shape == (3, *sentinel.grid(AREA)[1]) and out.dtype == np.uint8
+
+
+def test_both_processing_baselines_give_the_same_reflectance(monkeypatch):
+    old = s2(ago(30), baseline="02.14")
+    Optical(monkeypatch, [old], dn={old["id"]: 1500})
+    before = composite()
+    new = s2(ago(30), baseline="04.00")
+    Optical(monkeypatch, [new], dn={new["id"]: 2500})
+    np.testing.assert_array_equal(before, composite())
+    assert reflectance(before[:, 0, 0]) == pytest.approx([0.15] * 3, abs=0.002)
+
+
+def test_a_cloudy_pixel_is_left_out_and_a_pixel_never_clear_is_0(monkeypatch):
+    items = [s2(ago(d), baseline="02.14") for d in (30, 40, 50)]
+    h, w = sentinel.grid(AREA)[1]
+    scl = {}
+    for item, bad in zip(items, (8, 3, 11), strict=True):
+        scl[item["id"]] = np.full((h, w), 4.0)
+        scl[item["id"]][2, 2] = bad
+    scl[items[0]["id"]][0, 0] = 9  # the brightest look is cloud here
+    scl[items[0]["id"]][1] = np.nan  # outside its footprint
+    dn = {items[0]["id"]: 3000, items[1]["id"]: 1000, items[2]["id"]: 1200}
+    Optical(monkeypatch, items, dn=dn, scl=scl)
+    out = composite()
+    assert reflectance(out[:, 3, 3]) == pytest.approx([0.12] * 3, abs=0.002)
+    assert reflectance(out[:, 0, 0]) == pytest.approx([0.11] * 3, abs=0.002)
+    assert reflectance(out[:, 1, 1]) == pytest.approx([0.11] * 3, abs=0.002)
+    assert out[:, 2, 2].tolist() == [0, 0, 0]
+
+
+def test_no_optical_scene_is_missing_but_a_refused_search_is_not(monkeypatch):
+    Optical(monkeypatch, [])
+    with pytest.raises(context.MissingAux, match="aux_missing"):
+        composite()
+
+    def refused(**query):
+        raise sentinel.ReadFailed("read_failed: Request rate limited or blocked")
+
+    Optical(monkeypatch, [])
+    monkeypatch.setattr(sentinel, "_search", refused)
+    with pytest.raises(sentinel.ReadFailed):
+        composite()

@@ -32,6 +32,7 @@ INPUTS["sweep"] = ["data", *_LAYERS]  # the extra channels of its runs
 INPUTS |= {"diagnose": ["data", "train"]}
 # = data_aux.PARTS, a test compares them
 AUX = ("timing", "stats_train", "stats_val", "static_train", "static_val")
+AUX += ("optical_train", "optical_val")
 GPU = ("train", "sweep")
 KEPT = ("sweep",)  # a session always goes on from the last one, which holds every earlier run
 # what Phase 2B builds on, whatever code has changed since: the tiles and v1 must not move

@@ -31,6 +31,7 @@ class Fake:
         self.none, self.half, self.fail, self.calls, self.skipped = set(), set(), {}, [], {}
         dry = SimpleNamespace(area=AREA, scene=scene("dry"), names=("d-0", "d-1"))
         dry.windows = ((0, 0), (0, H))
+        monkeypatch.setattr(data_aux, "find", lambda job: None)  # not the runs on this PC
         monkeypatch.setattr(data, "SIZE", H)
         monkeypatch.setattr(data, "_dry_passes", lambda: {"p": dry})
         monkeypatch.setattr(data, "download", lambda tiles, layers: None)
@@ -49,7 +50,11 @@ class Fake:
             "timing": (("stats", "passes"), {"train": (0, 4)}),
             "static_train": (("static",), {"train": (0, 4)}),
             "static_val": (("static",), {"val": (0, 2), "dry_train": (0, None)}),
+            "optical_train": (("optical",), {"train": (0, 4)}),
+            "optical_val": (("optical",), {"val": (0, 2), "dry_train": (0, None)}),
         }
+        monkeypatch.setattr(aux_layers, "_optical", self.optical)
+        monkeypatch.setattr(aux_layers, "optical_scenes", self.optical_scenes)
         monkeypatch.setattr(aux_layers, "_static", self.static)
         monkeypatch.setattr(data_aux, "PARTS", parts)
         self.tiles = tmp_path / "data"
@@ -82,6 +87,14 @@ class Fake:
         out = np.stack([CODES, CODES, CODES])
         out[:, : H // 2] = 0  # open sea: no land cover, still a tile
         return out
+
+    def optical_scenes(self, area, before):
+        return ({"id": f"s2-{area.id}"},)
+
+    def optical(self, area, before):
+        assert before == date(2024, 9, 1)
+        out = self.static(area)  # half the area empty, or MissingAux
+        return out if area.id in self.half else np.stack([CODES, CODES, CODES])
 
     def singles(self, area, scene, skip):
         self.skipped[area.id] = skip
@@ -275,4 +288,32 @@ def test_a_static_network_error_is_left_not_missing(fake, tmp_path):
     fake.fail = {TRAIN[1]: [sentinel.ReadFailed("read_failed: timeout")]}
     work = tmp_path / "out"
     entry = data_aux.main("static_train", work, fake.tiles)["splits"]["train"]
+    assert entry["missing"] == {} and list(progress(work)["left"]) == [TRAIN[1]]
+
+
+def test_optical_is_built_for_the_month_of_the_pass_and_its_scenes_recorded(fake, tmp_path):
+    work = tmp_path / "train"
+    fake.none, fake.half = {TRAIN[0]}, {TRAIN[1]}
+    report = data_aux.main("optical_train", work, fake.tiles)
+    assert list(data.load_split("train", work / "optical")) == [TRAIN[2]]
+    entry = report["splits"]["train"]
+    assert set(entry["missing"]) == set(TRAIN[:2])  # no scene, or clear on half the image
+    assert report["tiles"][TRAIN[0]] == {
+        "before": "2024-09-01",
+        "after": scene(TRAIN[0]).id,
+        "scenes": [f"s2-{TRAIN[0]}"],
+    }
+    assert list(report["mb_per_tile"]) == ["optical"] and progress(work)["finished"]
+    fake.none, fake.half = set(), set()
+    work = tmp_path / "val"
+    data_aux.main("optical_val", work, fake.tiles)
+    assert list(data.load_split("val", work / "optical")) == sorted(VAL)
+    stored = data.load_split("dry_train", work / "optical")
+    np.testing.assert_array_equal(stored["d-1"][0], CODES[:H, H:])
+
+
+def test_a_refused_optical_read_is_left_not_missing(fake, tmp_path):
+    fake.fail = {TRAIN[1]: [sentinel.ReadFailed("read_failed: Request rate limited or blocked")]}
+    work = tmp_path / "out"
+    entry = data_aux.main("optical_train", work, fake.tiles)["splits"]["train"]
     assert entry["missing"] == {} and list(progress(work)["left"]) == [TRAIN[1]]

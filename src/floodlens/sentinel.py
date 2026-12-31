@@ -46,13 +46,14 @@ class ReadFailed(Exception):
 
 
 def _retry[T](fn: Callable[[], T]) -> T:
-    for delay in (2, 4, 8, None):
+    for delay, refused in ((2, 30), (4, 60), (8, 120), (0, 0)):
         try:
             return fn()
         except Exception as e:  # STAC, HTTP and GDAL each raise their own types
-            if delay is None:
+            if not delay:
                 raise ReadFailed(f"read_failed: {e}") from e
-            time.sleep(delay)
+            # "Request rate limited or blocked": asking again within seconds only prolongs it
+            time.sleep(refused if "rate limit" in str(e).lower() else delay)
     raise AssertionError("unreachable")
 
 

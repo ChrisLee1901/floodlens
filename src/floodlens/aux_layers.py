@@ -6,7 +6,7 @@ be made raises context.MissingAux, never zeros.
 
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from functools import cache
 
 import numpy as np
@@ -16,6 +16,7 @@ from floodlens import context, sentinel
 from floodlens.preprocess import (
     DB_RANGE,
     HAND_RANGE,
+    OPTICAL_RANGES,
     SD_RANGE,
     SLOPE_RANGE,
     quantize,
@@ -28,6 +29,11 @@ MIN_GAP, DAYS = 12, 365
 N_PASSES, MIN_PASSES = 8, 4  # read per area and month; the fewest that make a statistic
 # GLO-30 HAND (ASF): the same one-degree cells and names as the DEM items, public
 HAND_URL = "https://glo-30-hand.s3.amazonaws.com/v1/2021/{}.tif"
+# Sentinel-2 composite (I4)
+S2 = "sentinel-2-l2a"
+S2_SCENES = 4  # per MGRS tile, the least cloudy
+S2_BANDS = ("B03", "B08", "B11")  # the order of OPTICAL_RANGES
+SCL_BAD = (0, 1, 3, 8, 9, 10, 11)  # no data, defective, cloud shadow, cloud, cirrus, snow
 
 
 def encode(x: np.ndarray, lo: float, hi: float) -> np.ndarray:
@@ -141,6 +147,73 @@ def _static(area: Area) -> np.ndarray:
     )
 
 
+def _baseline(item: dict) -> str:
+    return item["properties"]["s2:processing_baseline"]
+
+
+@cache
+def optical_scenes(area: Area, before: date) -> tuple[dict, ...]:
+    """Catalogue items of the composite: `before - 365` to `before - 12`, the S2_SCENES least cloudy
+    of each MGRS tile."""
+    start, end = before - timedelta(days=DAYS), before - timedelta(days=MIN_GAP)
+    # limit: a year over one area fits in one page, so one request
+    found = sentinel._search(collection=S2, bbox=area.bbox, datetime=f"{start}/{end}", limit=1000)
+    once = {}  # an acquisition processed twice counts once, the newest processing
+    for item in sorted(found, key=_baseline):
+        p = item["properties"]
+        day = datetime.fromisoformat(p["datetime"]).date()
+        if start <= day <= end and all(b in item["assets"] for b in (*S2_BANDS, "SCL")):
+            once[p["s2:mgrs_tile"], p["datetime"]] = item
+    tiles: dict[str, list[dict]] = {}
+    for (tile, _), item in sorted(
+        once.items(), key=lambda kv: (kv[1]["properties"]["eo:cloud_cover"], kv[0])
+    ):
+        tiles.setdefault(tile, []).append(item)
+    return tuple(item for tile in sorted(tiles) for item in tiles[tile][:S2_SCENES])
+
+
+def _optical(area: Area, before: date) -> np.ndarray:
+    """(3, H, W) uint8 codes of B03, B08, B11: per pixel the median reflectance of the clear looks
+    before the month `before`; 0 where never clear. Training, vn_dev and live all use this."""
+    items = optical_scenes(area, before)
+    if not items:
+        raise context.MissingAux(
+            f"aux_missing: no {S2} item over {area.id} in the year before {before}"
+        )
+    names = (*S2_BANDS, "SCL")
+    # one token for all the files of the area
+    hrefs = iter(context._sign(S2, [i["assets"][n]["href"] for i in items for n in names]))
+    signed = [{n: next(hrefs) for n in names} for _ in items]
+    transform, shape = sentinel.grid(area)
+
+    def read(href: str, resampling: Resampling = Resampling.bilinear) -> np.ndarray:
+        return sentinel._read(href, area.epsg, transform, shape, resampling, 0)
+
+    def clear(files: dict[str, str]) -> np.ndarray:
+        scl = read(files["SCL"], Resampling.nearest)
+        return ~(np.isnan(scl) | np.isin(scl, SCL_BAD))
+
+    out = []
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        masks = list(pool.map(clear, signed))
+        for band, (lo, hi) in zip(S2_BANDS, OPTICAL_RANGES.values(), strict=True):
+
+            def one(i: int, band: str = band) -> np.ndarray:
+                # processing baseline 04.00 added 1000 to every value
+                offset = 1000 if _baseline(items[i]) >= "04.00" else 0
+                values = (read(signed[i][band]) - offset) / 10000
+                values[~masks[i]] = np.nan
+                return values
+
+            stack = np.stack(list(pool.map(one, range(len(items)))))  # one band at a time
+            never = np.isnan(stack).all(axis=0)
+            stack[:, never] = 0  # nanmedian warns about an empty pixel
+            median = np.nanmedian(stack, axis=0, overwrite_input=True)
+            median[never] = np.nan
+            out.append(encode(median, lo, hi))
+    return np.stack(out)
+
+
 def load_aux(names: Iterable[str], area: Area, scene: Scene | None) -> dict[str, np.ndarray]:
     """{layer: (bands, H, W) uint8} for the "after" pass `scene`; `static` needs none."""
     layers = {}
@@ -148,10 +221,13 @@ def load_aux(names: Iterable[str], area: Area, scene: Scene | None) -> dict[str,
         if name == "static":
             layers[name] = _static(area)
             continue
-        if name != "stats":
+        if name not in ("stats", "optical"):
             raise ValueError(f"unknown layer: {name}")
         if scene is None:
-            raise ValueError("stats needs the pass")
+            raise ValueError(f"{name} needs the pass")
+        if name == "optical":
+            layers[name] = _optical(area, month_start(scene))
+            continue
         stats = reference_stats(area, scene.relative_orbit, month_start(scene))
         if stats is None:
             raise context.MissingAux(
