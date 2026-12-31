@@ -540,8 +540,10 @@ def main(
         for group in opt.param_groups:
             group["lr"] = lr
         model.train()
-        losses = []
+        losses, waited = [], 0.0
+        asked = time.monotonic()  # not session.elapsed(): the ranks must call that equally often
         for x, y in batches(crops, batch, workers // world, rank, world):
+            waited += time.monotonic() - asked
             opt.zero_grad(set_to_none=True)
             with torch.autocast(device.type, enabled=device.type == "cuda"):
                 logits = net(x.to(device))
@@ -551,6 +553,8 @@ def main(
             scaler.update()
             ema.update_parameters(model)
             losses.append(loss.detach())
+            asked = time.monotonic()
+        print(f"loader wait {waited:.1f} s", flush=True)  # not in history: resumed runs keep theirs
         last = epoch + 1 == epochs  # only this one is scored: val picks no epoch
         mine = dict(list(val_tiles.items())[rank::world]) if last else {}
         loss = torch.stack(losses).mean().item()

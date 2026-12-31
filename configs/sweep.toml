@@ -29,3 +29,8 @@ aux = ["cover"]
 tiles = 1000
 gpus = 1
 aux = ["terrain"]
+
+[runs.i4_screen]
+tiles = 1000
+gpus = 1
+aux = ["optical"]

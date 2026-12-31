@@ -321,13 +321,15 @@ def test_an_unfinished_data_build_goes_on_in_the_second_notebook(fake, tmp_path)
 SWEEP_AUX = [
     f"someone/floodlens-aux-{p}"
     for p in ("stats-train", "stats-val-b", "static-train", "static-val")
+    + ("optical-train", "optical-val")
 ]
 
 
 def sweep_inputs(fake):
     """What a sweep mounts. The first slot of stats_val ran out of time, the second finished."""
     done("floodlens-data", fake, progress("data", True))
-    for slot in ("stats-train", "stats-val", "stats-val-b", "static-train", "static-val"):
+    slots = ["stats-train", "stats-val", "stats-val-b", "static-train", "static-val"]
+    for slot in [*slots, "optical-train", "optical-val"]:
         job = "aux_" + slot.removesuffix("-b").replace("-", "_")
         commit = kaggle_run.PINNED[job] + "0" * 33
         files = progress(job, slot != "stats-val", commit=commit)

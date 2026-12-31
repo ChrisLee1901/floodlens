@@ -8,3 +8,4 @@ m0_screen,Mốc sàng lọc: M0 trên 1.000 tile; dự đoán val_macro nằm gi
 i1_screen,"I1 (thống kê nhiều ngày) làm val_macro cao hơn m0_screen, chủ yếu nhờ bớt sót lũ ở chỗ tối và bớt báo nhầm trên đất trồng","configs/sweep.toml [runs.i1_screen]",,0,,,,,
 i2_screen,"I2 (lớp phủ WorldCover) làm val_macro cao hơn m0_screen, ít hơn I1","configs/sweep.toml [runs.i2_screen]",,0,,,,,
 i3_screen,"I3 (độ dốc, HAND) không làm val_macro cao hơn m0_screen quá 0,01","configs/sweep.toml [runs.i3_screen]",,0,,,,,
+i4_screen,"I4 (ảnh quang học Sentinel-2 trước lũ) làm val_macro cao hơn m0_screen, ít hơn I1",configs/sweep.toml [runs.i4_screen],,0,,,,,

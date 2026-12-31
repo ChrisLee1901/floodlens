@@ -1,6 +1,7 @@
 import csv
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -238,6 +239,16 @@ def test_train_then_resume_gives_the_same_model_as_one_run(folder, tmp_path):
     assert set(per_tile) == set(event_tiles("val", 3))
     macro = train.macro_flood_iou({"e": np.array(list(per_tile.values()))})
     assert float(rows[1]["val_macro"]) == pytest.approx(macro, abs=1e-5)
+
+
+def test_each_epoch_prints_its_wait_for_the_loader_and_records_no_new_column(
+    folder, tmp_path, capsys
+):
+    train.main(tmp_path / "out", folder, epochs=2, **SMALL)
+    out = capsys.readouterr().out
+    assert len(re.findall(r"^loader wait \d+\.\d s$", out, re.M)) == 2
+    header = (tmp_path / "out/metrics.csv").read_text().splitlines()[0]
+    assert header == "epoch,loss,val_macro,val_flood_iou,lr,seconds"
 
 
 def test_the_saved_model_is_the_moving_average(folder, tmp_path):
