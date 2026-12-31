@@ -351,11 +351,18 @@ def test_a_shorter_session_may_ask_for_less_quota(fake):
     assert len(fake.pushed) == 1
 
 
-def test_the_command_line_cannot_start_the_training_that_made_v1(fake, capsys):
+@pytest.mark.parametrize("name", list(kaggle_run.PINNED))
+def test_the_command_line_cannot_overwrite_a_pinned_run(fake, capsys, name):
     with pytest.raises(SystemExit) as stopped:
-        kaggle_run.main(["train"])  # in process: `kaggle` is the fake, nothing can be pushed
+        kaggle_run.main([name])  # in process: `kaggle` is the fake, nothing can be pushed
     assert stopped.value.code == 2 and "invalid choice" in capsys.readouterr().err
     assert not fake.pushed
+
+
+def test_a_missing_pinned_run_is_not_to_be_built_again(fake):
+    with pytest.raises(SystemExit, match="pinned 'data' run .* is missing") as stopped:
+        kaggle_run.run("sweep")
+    assert "kaggle_run.py" not in str(stopped.value) and not fake.pushed
 
 
 def test_the_files_of_a_run_with_an_underscore_are_downloaded():

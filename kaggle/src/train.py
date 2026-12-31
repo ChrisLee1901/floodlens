@@ -598,7 +598,8 @@ def start(
         cmd = [sys.executable, "-m", "torch.distributed.run", *here, ranks]
         code = follow([*cmd, "kaggle/src/train.py", *args])
     else:
-        alone = {"RANK": "0", "WORLD_SIZE": "1", "LOCAL_RANK": "0"}
+        # one thread each, as torch.distributed.run sets: the runs side by side share the CPUs
+        alone = {"RANK": "0", "WORLD_SIZE": "1", "LOCAL_RANK": "0", "OMP_NUM_THREADS": "1"}
         code = follow(
             [sys.executable, "kaggle/src/train.py", *args],
             env=alone | {"CUDA_VISIBLE_DEVICES": str(gpu)},

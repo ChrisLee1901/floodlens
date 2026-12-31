@@ -441,7 +441,13 @@ def test_start_on_one_gpu_needs_no_torch_launcher(tmp_path, monkeypatch):
     ((cmd, env, tag),) = calls
     assert "torch.distributed.run" not in cmd and cmd[1] == "kaggle/src/train.py"
     assert cmd[2:] == ["m0_750", str(tmp_path / "w/m0_750"), str(tmp_path / "tiles")]
-    assert env == {"RANK": "0", "WORLD_SIZE": "1", "LOCAL_RANK": "0", "CUDA_VISIBLE_DEVICES": "1"}
+    assert env == {
+        "RANK": "0",
+        "WORLD_SIZE": "1",
+        "LOCAL_RANK": "0",
+        "CUDA_VISIBLE_DEVICES": "1",
+        "OMP_NUM_THREADS": "1",
+    }
     assert tag == "[m0_750] "
     # a finished run is not started again
     assert train.start("m0_750", tmp_path / "w", tmp_path / "tiles", gpu=1) == (True, None)

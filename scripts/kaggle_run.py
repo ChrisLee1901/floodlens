@@ -1,4 +1,4 @@
-"""Run a notebook on Kaggle until it is finished: python scripts/kaggle_run.py data|evaluate|sweep
+"""Run a notebook on Kaggle until it is finished: python scripts/kaggle_run.py evaluate|sweep
 
 A run counts as current while the files it uses (USES) are unchanged. To feed a notebook from an
 older run on purpose, add: --input-commit <sha of that run>
@@ -153,6 +153,8 @@ def finished_input(owner: str, name: str, commit: str, input_commit: str | None)
     if kernel := newest(found):
         return kernel
     hint = f"; to use an older one add --input-commit {' or '.join(others)}" if others else ""
+    if name in PINNED:  # building it again would overwrite it
+        raise SystemExit(f"the pinned '{name}' run ({PINNED[name]}) is missing on Kaggle{hint}")
     raise SystemExit(
         f"no finished '{name}' run of this code: python scripts/kaggle_run.py {name}{hint}"
     )
@@ -251,8 +253,8 @@ def run(name: str, input_commit: str | None = None, gpu_hours: float = MIN_QUOTA
 
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    # not `train`: its session would overwrite v1's checkpoint on Kaggle
-    parser.add_argument("name", choices=[n for n in SLOTS if n != "train"])
+    # no pinned name: its session would overwrite the tiles or v1's checkpoint on Kaggle
+    parser.add_argument("name", choices=[n for n in SLOTS if n not in PINNED])
     parser.add_argument("--input-commit", help="use the input run of this commit")
     hours = "GPU hours this session needs, unpacking included"
     parser.add_argument("--gpu-hours", type=float, default=MIN_QUOTA, help=hours)
