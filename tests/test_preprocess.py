@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from floodlens import preprocess
 from floodlens.preprocess import make_input, normalize, to_db
@@ -34,10 +35,63 @@ def test_make_input_channel_order_is_pre_then_post():
     np.testing.assert_allclose(out[:, 0, 0], expected, atol=1e-5)
 
 
-def test_make_input_appends_aux_channels():
-    x = np.ones((2, 3, 3))
-    out = make_input(x, x, aux=np.full((2, 3, 3), 0.5))
-    assert out.shape == (6, 3, 3) and (out[4:] == 0.5).all()
+def channel(name, lo, hi):
+    return {"name": name, "min": lo, "max": hi}
+
+
+DIFF = [channel("diff_vv", -10, 10), channel("z_vv", -5, 5)]
+
+
+def stats(median_db, sd_db):
+    """(4, 1, n) codes: the same median and sd for VV and VH."""
+    median = preprocess.quantize(10 ** (np.asarray(median_db, "float32") / 10))
+    sd = np.rint((np.asarray(sd_db) - 0.5) * 254 / 9.5 + 1).astype("uint8")
+    return np.stack([median, median, sd, sd])[:, None]
+
+
+def test_the_difference_is_post_minus_median_and_follows_a_shift_of_the_after_image():
+    pre = np.full((2, 1, 2), 10 ** (-10 / 10))
+    post = np.full((2, 1, 2), 10 ** (-16 / 10))
+    layers = {"stats": stats([-10, -10], [2, 2])}
+    out = make_input(pre, post, aux=layers, channels=DIFF)
+    assert out.shape == (6, 1, 2) and out.dtype == np.float32
+    np.testing.assert_array_equal(out[:4], make_input(pre, post))
+    # -6 dB of -10..10 is -1.2; z = -6 / 2 = -3 of -5..5 is -1.2 as well
+    np.testing.assert_allclose(out[4:], -1.2, atol=0.05)
+    brighter = make_input(pre, post * 10**0.1, aux=layers, channels=DIFF)  # +1 dB
+    np.testing.assert_allclose(brighter[4] - out[4], 4 / 20, atol=1e-5)
+
+
+def test_z_is_clipped_at_5_and_missing_is_0():
+    pre = np.full((2, 1, 3), 0.1)
+    post = np.full((2, 1, 3), 10 ** (-30 / 10))
+    post[:, :, 2] = np.nan  # no "after" image
+    layers = {"stats": stats([-10, -10, -10], [0.5, 0.5, 0.5])}
+    layers["stats"][:, :, 1] = 0  # no statistics
+    out = make_input(pre, post, aux=layers, channels=DIFF)
+    assert out[4, 0].tolist() == [-2, 0, 0] and out[5, 0].tolist() == [-2, 0, 0]
+
+
+def test_land_cover_is_one_hot_and_slope_hand_and_optical_are_scaled():
+    cover = [channel(n, 0, 1) for n in preprocess.COVER]
+    more = [channel("slope", 0, 30), channel("hand", 0, 30), channel("b08", 0, 0.6)]
+    static = np.array([[40, 10, 0], [1, 255, 0], [128, 1, 0]], "uint8")[:, None]
+    optical = np.array([[9, 9, 9], [255, 1, 0], [9, 9, 9]], "uint8")[:, None]
+    x = np.zeros((4, 1, 3), "float32")
+    out = preprocess.aux_channels(x, {"static": static, "optical": optical}, cover + more)
+    assert out[:5, 0, 0].tolist() == [2, -2, -2, -2, -2]  # cropland
+    assert out[:5, 0, 1].tolist() == [-2, 2, -2, -2, -2]  # trees
+    assert out[:, 0, 2].tolist() == [0] * 8  # missing everywhere
+    np.testing.assert_allclose(out[5:, 0, :2], [[-2, 2], [4 * 127 / 254 - 2, -2], [2, -2]])
+
+
+@pytest.mark.parametrize(
+    "layers, name", [({}, "slope"), (None, "slope"), ({"static": np.zeros((3, 1, 1))}, "ndvi")]
+)
+def test_a_missing_layer_or_an_unknown_channel_raises(layers, name):
+    x = np.ones((2, 1, 1))
+    with pytest.raises(KeyError):
+        make_input(x, x, aux=layers, channels=[channel(name, 0, 30)])
 
 
 def test_uint8_round_trip_is_within_a_tenth_of_a_db_and_keeps_nodata():

@@ -774,3 +774,26 @@ def test_a_missing_slice_is_a_gap_but_two_passes_are_refused(monkeypatch, produc
         return
     out = data.dev_tile(tile)
     assert (out[:4, 600:] == 0).all() and (out[:4, :400] > 0).all()  # a gap, not dry land
+
+
+def test_unpack_joins_the_parts_of_a_layer(tmp_path):
+    one, two, tiles = tmp_path / "one", tmp_path / "two", tmp_path / "tiles"
+    one.mkdir()
+    two.mkdir()
+    a, b, c = data.split_tiles("train", 3)
+    val = data.split_tiles("val")[0]
+    data.write_split(
+        "train", {c: np.full((5, 8, 8), 3, "uint8"), a: np.full((5, 8, 8), 1, "uint8")}, one
+    )
+    data.write_split("train", {b: np.full((5, 8, 8), 2, "uint8")}, two)
+    data.write_split("val", {val: np.full((5, 8, 8), 4, "uint8")}, two)
+    data.write_split("dry_train", {}, two)  # no dry_train anywhere else
+    data.unpack([one, two], tiles)
+    got = data.load_split("train", tiles)
+    assert list(got) == sorted([a, b, c])
+    assert [int(got[n][0, 0, 0]) for n in (a, b, c)] == [1, 2, 3]
+    assert int(data.load_split("val", tiles)[val][0, 0, 0]) == 4
+    assert not list(tiles.glob("dry_train*"))
+    data.write_split("train", {a: codes(np.zeros((8, 8)))}, two)
+    with pytest.raises(ValueError, match="two"):
+        data.unpack([one, two], tmp_path / "again")

@@ -1,7 +1,9 @@
+import json
+
 import numpy as np
 import pytest
 
-from floodlens.experiments import counted_events, paired_event_ci, verdict
+from floodlens.experiments import compare, counted_events, paired_event_ci, verdict
 from floodlens.metrics import FLOOD, macro_flood_iou
 
 
@@ -83,3 +85,24 @@ def test_ci_rejects_inputs_with_nothing_to_count():
 )
 def test_verdict(diff, lo, dry_new, dry_old, expected):
     assert verdict(diff, (lo, 0.1), dry_new, dry_old) == expected
+
+
+def per_tile(path, events: dict[str, np.ndarray], skip=()):
+    tiles = {f"{e}-{i}": m.tolist() for e, s in events.items() for i, m in enumerate(s)}
+    path.write_text(json.dumps({n: c for n, c in tiles.items() if n not in skip}))
+    return path
+
+
+def test_compare_scores_only_the_tiles_both_runs_have(tmp_path):
+    old = {"a": event(2000, 2000, tiles=4), "b": event(4000), "c": event(3000, 1000, tiles=4)}
+    new = {"a": event(3000, 1000, tiles=4), "b": event(4000), "c": event(3000, 1000, tiles=4)}
+    got = compare(
+        per_tile(tmp_path / "new", new, skip=["b-0", "c-3"]), per_tile(tmp_path / "old", old)
+    )
+    assert got["tiles"] == 9 and got["events"] == ["a", "c"] and got["fell_out"] == ["b"]
+    assert got["new"] == pytest.approx(0.75) and got["old"] == pytest.approx((0.5 + 0.75) / 2)
+    assert got["diff"] == pytest.approx(0.125)
+    cut = {"a": old["a"], "b": old["b"][:2], "c": old["c"][:3]}
+    assert got["ci"] == list(
+        paired_event_ci({"a": new["a"], "b": cut["b"], "c": new["c"][:3]}, cut)
+    )

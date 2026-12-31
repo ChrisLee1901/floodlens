@@ -1,12 +1,14 @@
 """Keep-or-drop rules for Phase 2B experiments (phase-2b-toi-uu.md)."""
 
+import json
+from pathlib import Path
 from typing import Literal
 
 import numpy as np
 
-from floodlens.metrics import counted_events, flood_iou
+from floodlens.metrics import counted_events, flood_iou, macro_flood_iou
 
-__all__ = ["counted_events", "paired_event_ci", "verdict"]
+__all__ = ["compare", "counted_events", "paired_event_ci", "verdict"]
 
 MIN_GAIN = 0.01  # val_macro
 DRY_LIMIT = 0.05  # dry_fp as a fraction
@@ -41,6 +43,35 @@ def paired_event_ci(
     tail = 100 * (1 - level) / 2
     lo, hi = np.percentile(diff[picks].mean(axis=1), [tail, 100 - tail])
     return float(lo), float(hi)
+
+
+def compare(new: Path, old: Path) -> dict:
+    """Two val_per_tile.json on the tiles both have (a run with extra inputs may lack some).
+
+    `events` are the activations counted after that cut, `fell_out` those counted in one of the
+    full files and not after it; `diff` and `ci` are new minus old.
+    """
+    full = [json.loads(p.read_text("utf-8")) for p in (new, old)]
+    both = sorted(full[0].keys() & full[1].keys())
+
+    def by_event(tiles: dict, names: list[str]) -> dict[str, np.ndarray]:
+        events: dict[str, list] = {}
+        for name in names:
+            events.setdefault(name.split("-")[0], []).append(tiles[name])
+        return {e: np.array(m) for e, m in events.items()}
+
+    a, b = (by_event(t, both) for t in full)
+    before = {e for t in full for e in counted_events(by_event(t, list(t)))}
+    scores = macro_flood_iou(a), macro_flood_iou(b)
+    return {
+        "tiles": len(both),
+        "events": counted_events(a),
+        "fell_out": sorted(before - set(counted_events(a))),
+        "new": scores[0],
+        "old": scores[1],
+        "diff": scores[0] - scores[1],
+        "ci": list(paired_event_ci(a, b)),
+    }
 
 
 def verdict(

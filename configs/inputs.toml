@@ -1,0 +1,74 @@
+# Channels a model may get after the four radar ones, by the names used in `aux` of
+# configs/sweep.toml. Order here = order of the channels. min, max: values are clipped to them and
+# spread over -2..2 (preprocess.aux_channels); a missing value is 0. Read by kaggle/src/train.py;
+# the entries have the form of `inputs` in models/production.json.
+
+[[stats]] # "after" minus the median of the year before, dB
+name = "diff_vv"
+min = -10.0
+max = 10.0
+
+[[stats]]
+name = "diff_vh"
+min = -10.0
+max = 10.0
+
+[[stats]] # the same, in standard deviations
+name = "z_vv"
+min = -5.0
+max = 5.0
+
+[[stats]]
+name = "z_vh"
+min = -5.0
+max = 5.0
+
+[[cover]] # WorldCover 2021, one-hot
+name = "cropland"
+min = 0.0
+max = 1.0
+
+[[cover]]
+name = "trees"
+min = 0.0
+max = 1.0
+
+[[cover]]
+name = "urban"
+min = 0.0
+max = 1.0
+
+[[cover]]
+name = "wetland_water"
+min = 0.0
+max = 1.0
+
+[[cover]]
+name = "other"
+min = 0.0
+max = 1.0
+
+[[terrain]] # degrees
+name = "slope"
+min = 0.0
+max = 30.0
+
+[[terrain]] # metres above the nearest drainage
+name = "hand"
+min = 0.0
+max = 30.0
+
+[[optical]] # Sentinel-2 reflectance before the flood
+name = "b03"
+min = 0.0
+max = 0.3
+
+[[optical]]
+name = "b08"
+min = 0.0
+max = 0.6
+
+[[optical]]
+name = "b11"
+min = 0.0
+max = 0.5

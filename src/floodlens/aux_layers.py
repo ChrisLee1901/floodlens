@@ -13,15 +13,19 @@ import numpy as np
 from rasterio.warp import Resampling
 
 from floodlens import context, sentinel
-from floodlens.preprocess import DB_RANGE, quantize, to_db
+from floodlens.preprocess import (
+    DB_RANGE,
+    HAND_RANGE,
+    SD_RANGE,
+    SLOPE_RANGE,
+    quantize,
+    to_db,
+)
 from floodlens.types import Area, Scene
 
 # "before" = first day of the month of the "after" pass; passes of the same orbit, this much earlier
 MIN_GAP, DAYS = 12, 365
 N_PASSES, MIN_PASSES = 8, 4  # read per area and month; the fewest that make a statistic
-SD_RANGE = (0.5, 10.0)  # dB; the lower end is the floor of the z-score
-SLOPE_RANGE = (0.0, 30.0)  # degrees
-HAND_RANGE = (0.0, 30.0)  # metres above the nearest drainage
 # GLO-30 HAND (ASF): the same one-degree cells and names as the DEM items, public
 HAND_URL = "https://glo-30-hand.s3.amazonaws.com/v1/2021/{}.tif"
 

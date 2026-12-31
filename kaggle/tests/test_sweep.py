@@ -106,3 +106,20 @@ def test_a_changed_setting_of_a_finished_run_is_an_error(fake, tmp_path):
     fake[3].write_text("[runs.a]\ngpus = 1\ntiles = 5\n", "utf-8")
     with pytest.raises(ValueError, match="tiles"):
         sweep.main(tmp_path / "s2", tmp_path / "s1", gpus=1)
+
+
+def test_the_layers_the_runs_need_are_unpacked_from_every_part_that_has_them(
+    fake, tmp_path, monkeypatch
+):
+    for part, layer in (("stats_train", "stats"), ("stats_val", "stats"), ("timing", "stats"),
+                        ("static_val", "static")):  # fmt: skip
+        (tmp_path / f"aux_{part}" / layer).mkdir(parents=True)
+    found = lambda job: tmp_path / job if (tmp_path / job).is_dir() else None  # noqa: E731
+    monkeypatch.setattr(sweep, "find", found)
+    seen = []
+    monkeypatch.setattr(data, "unpack", lambda src, dst: seen.append((src, dst)))
+    fake[0]["x"] = "none"
+    fake[3].write_text('[runs.a]\ngpus = 1\naux = ["stats"]\n', "utf-8")
+    sweep.main(tmp_path / "out", unpacked=tmp_path / "tiles", gpus=1)
+    parts = [tmp_path / f"aux_{p}" / "stats" for p in ("stats_train", "stats_val")]
+    assert seen == [(tmp_path / "data", tmp_path / "tiles"), (parts, tmp_path / "tiles/stats")]

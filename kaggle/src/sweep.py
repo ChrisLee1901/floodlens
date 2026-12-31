@@ -13,9 +13,11 @@ from pathlib import Path
 
 import torch
 import train
+from data_aux import PARTS
 from session import Session, find, need, work_dir
 
 import data
+from floodlens.preprocess import LAYER
 
 
 def main(
@@ -43,6 +45,11 @@ def main(
         session.write(finished=True)
         return train.ended(work)
     data.unpack(need("data"), unpacked)
+    # the layers the runs' extra channels are made from, joined from every mounted part
+    channels = [c for r in todo for c in train.run_config(r).get("channels", [])]
+    parts = [f for p in PARTS if p != "timing" and (f := find(f"aux_{p}"))]
+    for layer in sorted({LAYER[c["name"]] for c in channels}):
+        data.unpack([f / layer for f in parts if (f / layer).is_dir()], unpacked / layer)
 
     errors: list[str] = []
     out_of_time = threading.Event()

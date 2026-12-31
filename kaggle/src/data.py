@@ -133,49 +133,63 @@ def write_split(split: str, tiles: dict[str, np.ndarray], folder: Path) -> None:
         )
 
 
-def _read_into(out: np.ndarray, path: Path, names: list[str]) -> None:
-    """out[i] = tile names[i] of the npz at `path`, four at a time (zlib releases the GIL)."""
+def _read_into(out: np.ndarray, path: Path, index: dict[str, int]) -> None:
+    """out[index[name]] = tile `name` of the npz at `path`, four at a time (zlib frees the GIL)."""
     local, handles = threading.local(), []
 
-    def one(i: int) -> None:
+    def one(name: str) -> None:
         if not hasattr(local, "z"):  # a handle per thread
             local.z = np.load(path)
             handles.append(local.z)
-        out[i] = local.z[names[i]]
+        out[index[name]] = local.z[name]
 
     try:
         with ThreadPoolExecutor(4) as pool:
-            list(pool.map(one, range(len(names))))
+            list(pool.map(one, index))
     finally:
         for z in handles:
             z.close()
 
 
-def unpack(src: Path, dst: Path) -> None:
+def unpack(src: Path | list[Path], dst: Path) -> None:
     """One array file per split under `dst`, for load_split to memory-map.
 
     All tiles are about 17 GB: the training processes share the pages instead of each holding them.
+    A list is the parts of one layer: a split joins those that have it, and may be in none.
     """
     dst.mkdir(parents=True, exist_ok=True)
     for split in UNPACKED:
         target = dst / f"{split}.npy"
         if target.exists():
             continue
-        with np.load(src / f"{split}.npz") as z:
-            names = sorted(z.files)
-            _check(names, split)
-            if not names:
-                continue
-            shape = (len(names), *z[names[0]].shape)
-            need, free = math.prod(shape), shutil.disk_usage(dst).free
-            print(f"unpack {split}: {need / 1e9:.1f} GB, {free / 1e9:.1f} GB free", flush=True)
-            if need > free:
-                raise RuntimeError(f"not enough free space in {dst} to unpack {split}")
-            part = dst / f"{split}.part"
-            out = np.lib.format.open_memmap(part, "w+", np.uint8, shape)
-            _read_into(out, src / f"{split}.npz", names)
-            out.flush()
-            del out  # close the map before the rename
+        if isinstance(src, list):
+            paths = [p for p in (folder / f"{split}.npz" for folder in src) if p.exists()]
+        else:
+            paths = [src / f"{split}.npz"]
+        held, shape = {}, ()
+        for path in paths:
+            with np.load(path) as z:
+                held[path] = z.files
+                if z.files:
+                    shape = z[z.files[0]].shape
+        names = sorted(n for own in held.values() for n in own)
+        _check(names, split)
+        if len(set(names)) != len(names):
+            raise ValueError(f"tiles of {split} in two sources: {paths}")
+        if not names:
+            continue
+        shape = (len(names), *shape)
+        need, free = math.prod(shape), shutil.disk_usage(dst).free
+        print(f"unpack {split}: {need / 1e9:.1f} GB, {free / 1e9:.1f} GB free", flush=True)
+        if need > free:
+            raise RuntimeError(f"not enough free space in {dst} to unpack {split}")
+        part = dst / f"{split}.part"
+        out = np.lib.format.open_memmap(part, "w+", np.uint8, shape)
+        index = {n: i for i, n in enumerate(names)}
+        for path, own in held.items():
+            _read_into(out, path, {n: index[n] for n in own})
+        out.flush()
+        del out  # close the map before the rename
         (dst / f"{split}.json").write_text(json.dumps(names), "utf-8")
         part.replace(target)  # only a complete split has this name
 

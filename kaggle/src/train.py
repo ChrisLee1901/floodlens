@@ -1,6 +1,6 @@
 """Train the runs of configs/train.toml and configs/sweep.toml: U-Net ResNet18, 4 channels (pre VV,
-VH, post VV, VH), 3 classes. After the last epoch the moving average of the weights is scored by
-val_macro, kept and exported to ONNX.
+VH, post VV, VH) plus those a run's `aux` names, 3 classes. After the last epoch the moving average
+of the weights is scored by val_macro, kept and exported to ONNX.
 
 Checkpoint after every epoch; a session that runs out of time is continued by the next one.
 The train notebook runs launch() (train.toml), the sweep notebook kaggle/src/sweep.py; both train a
@@ -42,7 +42,7 @@ from torch.utils.data import DataLoader, Dataset
 import data
 from floodlens.infer import WINDOW
 from floodlens.metrics import confusion, flood_iou, macro_flood_iou
-from floodlens.preprocess import STD, dequantize, make_input
+from floodlens.preprocess import LAYER, STD, aux_channels, dequantize, make_input
 
 matplotlib.use("Agg")
 from matplotlib import pyplot as plt  # noqa: E402
@@ -50,8 +50,12 @@ from matplotlib.colors import ListedColormap  # noqa: E402
 
 CONFIG = Path("configs/train.toml")
 SWEEP = Path("configs/sweep.toml")
+INPUTS = Path("configs/inputs.toml")
+# share of a split's tiles that may lack a layer; above it the idea is dropped (Task 2B.2)
+MAX_MISSING = {"train": 0.02, "val": 0.10, "dry_train": 0.02}
+MAX_MISSING_OF = {("stats", "train"): 0.05}  # ADR 0015
 # what a run may set beside the keys of configs/train.toml; the defaults are v1
-DEFAULTS = {"pre": True, "dry": True, "tiles": 3000, "gpus": 2}
+DEFAULTS = {"pre": True, "dry": True, "aux": [], "tiles": 3000, "gpus": 2}
 SEED = 0
 # a guard for the weekly quota, not a verdict on the model (ADR 0004): speed the run up or raise
 # this, push, and the next run goes on from the checkpoint
@@ -93,6 +97,7 @@ class Crops(Dataset):
 
     With `weights` the tiles of an epoch are drawn with replacement, else taken in turn.
     `noise` shifts each date and adds speckle: for training, not for calibration.
+    `aux` is {layer: {tile: array}}, cut as the tile is; `channels` are appended from it.
     """
 
     def __init__(
@@ -103,8 +108,11 @@ class Crops(Dataset):
         seed: int,
         weights: np.ndarray | None = None,
         noise: bool = True,
+        aux: dict[str, dict[str, np.ndarray]] | None = None,
+        channels: list[dict] | tuple = (),
     ):
-        self.tiles = list(tiles.values())
+        self.names, self.tiles = list(tiles), list(tiles.values())
+        self.aux, self.channels = aux or {}, list(channels)
         self.size, self.per_tile, self.seed = size, per_tile, seed
         self.weights, self.noise = weights, noise
         self.epoch = 0
@@ -129,18 +137,23 @@ class Crops(Dataset):
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
         rng = np.random.default_rng([self.seed, self.epoch, index])
         tile = self.tiles[self.order[index]]
-        crop, share = tile, -1.0
+        crop, share, at = tile, -1.0, (0, 0)
         for _ in range(20):  # keep the best draw if none is good enough
             i, j = rng.integers(0, np.array(tile.shape[1:]) - self.size + 1)
             draw = tile[:, i : i + self.size, j : j + self.size]
             valid = float((draw[4] != data.IGNORE).mean())
             if valid > share:
-                crop, share = draw, valid
+                crop, share, at = draw, valid, (i, j)
             if share >= MIN_VALID:
                 break
-        crop = np.rot90(crop, rng.integers(4), axes=(1, 2))
-        if rng.random() < 0.5:
-            crop = crop[:, :, ::-1]
+        turns = rng.integers(4)
+        flip = rng.random() < 0.5
+
+        def turned(a: np.ndarray) -> np.ndarray:
+            a = np.rot90(a, turns, axes=(1, 2))
+            return a[:, :, ::-1] if flip else a
+
+        crop = turned(crop)
         x = _normalised(crop[:4])
         if self.noise:
             shift = rng.uniform(-SHIFT_DB, SHIFT_DB, 2).astype("float32")
@@ -150,6 +163,11 @@ class Crops(Dataset):
             std = np.tile(STD, (2, 1, 1))
             lo, hi = (np.tile(_LUT[:, k], 2)[:, None, None] for k in (1, 255))  # DB_RANGE
             x = np.where(crop[:4] > 0, np.clip(x + add / std, lo, hi), x)  # no data stays 0
+        if self.channels:  # after the noise: the differences follow the image the model sees
+            name, (i, j) = self.names[self.order[index]], at
+            window = (slice(None), slice(i, i + self.size), slice(j, j + self.size))
+            layers = {k: turned(v[name][window]) for k, v in self.aux.items()}
+            x = np.concatenate([x, aux_channels(x, layers, self.channels)])
         return torch.from_numpy(x), torch.from_numpy(crop[4].astype("int64"))
 
 
@@ -195,9 +213,12 @@ class PostOnly(smp.Unet):
         return super().forward(x)  # pyright: ignore[reportReturnType]
 
 
-def build_model(weights: str | None, pre: bool = True) -> torch.nn.Module:
+def build_model(weights: str | None, pre: bool = True, channels: int = 4) -> torch.nn.Module:
+    if not pre and channels != 4:
+        raise ValueError("a post-only model takes the 4 radar channels only")
     model = smp.Unet if pre else PostOnly
-    return model("resnet18", encoder_weights=weights, in_channels=4, classes=3)
+    # smp repeats the RGB weights over the channels and rescales them
+    return model("resnet18", encoder_weights=weights, in_channels=channels, classes=3)
 
 
 def loss_fn(logits: torch.Tensor, label: torch.Tensor) -> torch.Tensor:
@@ -214,12 +235,21 @@ def loss_fn(logits: torch.Tensor, label: torch.Tensor) -> torch.Tensor:
     return ce + dice.sum() / present.sum().clamp(min=1)
 
 
-def _quarters(tile: np.ndarray) -> tuple[torch.Tensor, np.ndarray]:
-    """((4, 4, 512, 512) input, (4, 512, 512) label) of a 1024 tile."""
-    parts = np.concatenate([_normalised(tile[:4]), tile[4:5]])
+def _quarters(
+    tile: np.ndarray,
+    name: str = "",
+    aux: dict[str, dict[str, np.ndarray]] | None = None,
+    channels: list[dict] | tuple = (),
+) -> tuple[torch.Tensor, np.ndarray]:
+    """((4, 4+K, 512, 512) input, (4, 512, 512) label) of the 1024 tile `name`."""
+    x = _normalised(tile[:4])
+    if channels:
+        layers = {k: v[name] for k, v in (aux or {}).items()}
+        x = np.concatenate([x, aux_channels(x, layers, list(channels))])
+    parts = np.concatenate([x, tile[4:5]])
     cuts = [parts[:, i : i + WINDOW, j : j + WINDOW] for i in (0, WINDOW) for j in (0, WINDOW)]
     stacked = np.stack(cuts)
-    return torch.from_numpy(stacked[:, :4]), stacked[:, 4].astype("uint8")
+    return torch.from_numpy(stacked[:, :-1]), stacked[:, -1].astype("uint8")
 
 
 @torch.no_grad()
@@ -230,13 +260,17 @@ def _predict(model: torch.nn.Module, x: torch.Tensor, device: torch.device) -> n
 
 
 def validate(
-    model: torch.nn.Module, tiles: dict[str, np.ndarray], device: torch.device
+    model: torch.nn.Module,
+    tiles: dict[str, np.ndarray],
+    device: torch.device,
+    aux: dict[str, dict[str, np.ndarray]] | None = None,
+    channels: list[dict] | tuple = (),
 ) -> dict[str, np.ndarray]:
     """{tile: 4x4 confusion matrix} over all four quarters of every tile."""
     model.eval()
     out = {}
     for name, tile in tiles.items():
-        x, label = _quarters(tile)
+        x, label = _quarters(tile, name, aux, channels)
         out[name] = confusion(_predict(model, x, device), label)
     return out
 
@@ -279,7 +313,14 @@ def _curves(work: Path, history: list[dict]) -> None:
     plt.close(fig)
 
 
-def _samples(work: Path, model: torch.nn.Module, tiles: dict, device: torch.device) -> None:
+def _samples(
+    work: Path,
+    model: torch.nn.Module,
+    tiles: dict,
+    device: torch.device,
+    aux: dict[str, dict[str, np.ndarray]] | None = None,
+    channels: list[dict] | tuple = (),
+) -> None:
     """First quarter-tiles of val that contain flood: images, label and prediction."""
     model.eval()
     flooded = [(n, t) for n, t in tiles.items() if (t[4] == 2).any()][:4]
@@ -289,7 +330,7 @@ def _samples(work: Path, model: torch.nn.Module, tiles: dict, device: torch.devi
     )
     colours = ListedColormap(["#e8e8e8", "#1f5fa8", "#d1495b", "#ffffff"])  # last: not labelled
     for row, (name, tile) in zip(axes, flooded, strict=True):
-        x, label = _quarters(tile)
+        x, label = _quarters(tile, name, aux, channels)
         q = int((label == 2).sum((1, 2)).argmax())
         pred = _predict(model, x[q : q + 1], device)[0]
         truth = np.where(label[q] == data.IGNORE, 3, label[q])
@@ -326,22 +367,64 @@ def environment() -> dict:
 
 
 def run_config(run: str) -> dict:
-    """The settings of one run: DEFAULTS, configs/train.toml, then the run's own table."""
+    """The settings of one run: DEFAULTS, configs/train.toml, then the run's own table.
+
+    A run with `aux` also holds its `channels`, resolved from configs/inputs.toml: stored with the
+    run, so a later edit of that file cannot change it unnoticed.
+    """
     config = tomllib.loads(CONFIG.read_text("utf-8"))
     own = (config.pop("runs") | tomllib.loads(SWEEP.read_text("utf-8"))["runs"])[run]
     if unknown := own.keys() - config.keys() - DEFAULTS.keys():
         raise ValueError(f"run {run}: unknown settings {sorted(unknown)}")  # else it trains M0
-    return DEFAULTS | config | own
+    config = DEFAULTS | config | own
+    if aux := config["aux"]:
+        groups = tomllib.loads(INPUTS.read_text("utf-8"))
+        if unknown := set(aux) - groups.keys():
+            raise ValueError(f"run {run}: no inputs {sorted(unknown)} in {INPUTS}")
+        config["channels"] = [c for g, cs in groups.items() if g in aux for c in cs]
+    return config
 
 
 def stored_config(run: str, work: Path) -> Path:
     """work/<run>/config.json, checked against run_config on the keys it has."""
     config, path = run_config(run), work / run / "config.json"
     if path.exists():
-        old = json.loads(path.read_text("utf-8"))
+        old = {"aux": []} | json.loads(path.read_text("utf-8"))  # none before there was `aux`
         if changed := [k for k, v in old.items() if config.get(k) != v]:
             raise ValueError(f"run {run} started with other settings {changed}: add a new run id")
     return path
+
+
+def limit(layer: str, split: str) -> float:
+    return MAX_MISSING_OF.get((layer, split), MAX_MISSING[split])
+
+
+def load_layers(
+    channels: list[dict], splits: dict[str, dict], tiles_dir: Path
+) -> tuple[dict[str, dict[str, np.ndarray]], dict[str, list[str]]]:
+    """({layer: {tile: array}}, {split: tiles lacking a layer}) for what `channels` are made from.
+
+    Raises when a layer misses more of a split than `limit`: also the guard against a run whose
+    layers are not mounted.
+    """
+    aux: dict[str, dict[str, np.ndarray]] = {}
+    lost: dict[str, set[str]] = {split: set() for split in splits}
+    for layer in sorted({LAYER[c["name"]] for c in channels}):
+        aux[layer] = {}
+        for split, tiles in splits.items():
+            try:
+                have = data.load_split(split, tiles_dir / layer)
+            except FileNotFoundError:  # no part of this layer holds the split
+                have = {}
+            gone = [n for n in tiles if n not in have]
+            if len(gone) > limit(layer, split) * len(tiles):
+                raise RuntimeError(
+                    f"layer {layer} is missing for {len(gone) / len(tiles):.0%} of {split} "
+                    f"({len(gone)} tiles), the limit is {limit(layer, split):.0%}"
+                )
+            aux[layer] |= {n: have[n] for n in tiles if n in have}
+            lost[split] |= set(gone)
+    return aux, {split: sorted(names) for split, names in lost.items()}
 
 
 def ended(folder: Path) -> dict:
@@ -399,6 +482,15 @@ def main(
     names = set(data.split_tiles("train", config["tiles"]))  # the first by rank
     train_tiles = {n: t for n, t in train_tiles.items() if n in names}
     dry_tiles = data.load_split("dry_train", tiles_dir) if config["dry"] else {}
+    channels, aux, missing = config.get("channels", []), {}, {}
+    if channels:  # a tile without a layer is left out of this run
+        splits = {"train": train_tiles, "dry_train": dry_tiles, "val": val_tiles}
+        aux, missing = load_layers(channels, splits, tiles_dir)
+        train_tiles, dry_tiles, val_tiles = (
+            {n: t for n, t in tiles.items() if n not in missing[split]}
+            for split, tiles in splits.items()
+        )
+        print("left out for a missing layer:", {s: len(m) for s, m in missing.items()})
     train_tiles |= dry_tiles  # ADR 0011: the same arrays, not a copy
     # val_macro is NaN or not by the labels alone: fail here, not after an epoch
     scores({n: confusion(t[4], t[4]) for n, t in val_tiles.items()})
@@ -407,13 +499,15 @@ def main(
         for n, t in train_tiles.items()
     ]
     print(f"run {run}: train tiles {dict(Counter(groups))}, {len(val_tiles)} val tiles")
-    crops = Crops(train_tiles, crop, per_tile, SEED, tile_weights(groups, config["shares"]))
+    weight = tile_weights(groups, config["shares"])
+    crops = Crops(train_tiles, crop, per_tile, SEED, weight, aux=aux, channels=channels)
 
     if max_hours is None:
         max_hours = MAX_GPU_HOURS if device.type == "cuda" else math.inf
     torch.manual_seed(SEED)
     checkpoint = next(previous.glob("checkpoint.pt"), None) if previous else None
-    model = build_model(None if checkpoint else weights, config["pre"]).to(device)
+    inputs = 4 + len(channels)
+    model = build_model(None if checkpoint else weights, config["pre"], inputs).to(device)
     if world > 1 and device.type == "cuda":
         model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model)  # GPU only
     average = get_ema_multi_avg_fn(config["ema"])
@@ -460,7 +554,7 @@ def main(
         last = epoch + 1 == epochs  # only this one is scored: val picks no epoch
         mine = dict(list(val_tiles.items())[rank::world]) if last else {}
         loss = torch.stack(losses).mean().item()
-        parts = _gathered((loss, validate(ema.module, mine, device)))
+        parts = _gathered((loss, validate(ema.module, mine, device, aux, channels)))
         per_tile_val, macro, pooled = {}, None, None
         if last:
             scored = {n: c for _, part in parts for n, c in part.items()}
@@ -514,12 +608,13 @@ def main(
         return json.loads((work / "progress.json").read_text("utf-8"))
 
     try:
-        model = build_model(None, config["pre"]).to(device)  # without the training wrappers
+        model = build_model(None, config["pre"], inputs).to(device)  # without the training wrappers
         model.load_state_dict(torch.load(work / "best.pt", weights_only=True)["model"])
         _curves(work, history)
-        _samples(work, model, val_tiles, device)
-        fp32 = export(model, work / "model-fp32.onnx")  # moves the model to the CPU
-        gap = check_gap(model, fp32, _quarters(next(iter(val_tiles.values())))[0][:1].numpy())
+        _samples(work, model, val_tiles, device, aux, channels)
+        fp32 = export(model, work / "model-fp32.onnx", inputs)  # moves the model to the CPU
+        name, tile = next(iter(val_tiles.items()))
+        gap = check_gap(model, fp32, _quarters(tile, name, aux, channels)[0][:1].numpy())
         env |= {
             "run": run,
             "train_tiles": len(train_tiles),
@@ -535,6 +630,8 @@ def main(
             "weights": weights,
             "onnx_vs_torch_max_logit_gap": gap,
         }
+        if channels:
+            env["missing"] = missing
         (work / "env.json").write_text(json.dumps(env, indent=1), "utf-8")
     except Exception as e:  # returning keeps the output, so only this part is run again
         traceback.print_exc()

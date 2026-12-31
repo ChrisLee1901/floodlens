@@ -15,7 +15,7 @@ import train
 from session import Session
 
 import data
-from floodlens.preprocess import STD, dequantize, make_input
+from floodlens.preprocess import MEAN, STD, dequantize, make_input
 
 
 def fake_tile(seed, size=1024):
@@ -178,7 +178,8 @@ def event_tiles(split, n):
 def data_folder(out, n_val=3):
     """The output of the data notebook: 2 train tiles, 1 dry_train tile and n_val val tiles."""
     out.mkdir()
-    for split, names in (("train", data.split_tiles("train", 2)), ("val", event_tiles("val", 3))):
+    val = event_tiles("val", max(3, n_val))
+    for split, names in (("train", data.split_tiles("train", 2)), ("val", val)):
         names = names if split == "train" else names[:n_val]
         data.write_split(split, {t: fake_tile(k) for k, t in enumerate(names)}, out)
     name = next(iter(data._dry_passes().values())).names[0]
@@ -266,7 +267,7 @@ def no_training(*args):
 def test_a_failed_export_is_not_finished_and_only_the_export_is_redone(
     folder, tmp_path, monkeypatch
 ):
-    def broken(model, path):
+    def broken(model, path, channels):
         progress = json.loads((path.parent / "progress.json").read_text())
         assert not progress["finished"]  # a killed process must not leave a finished run
         raise RuntimeError("no ONNX today")
@@ -389,6 +390,7 @@ def test_the_runs_of_v1_keep_their_settings_and_the_curve_runs_are_small():
         "shares": {"flood": 0.5, "no_flood": 0.4, "dry": 0.1},
         "pre": True,
         "dry": True,
+        "aux": [],
         "tiles": 3000,
         "gpus": 2,
     }
@@ -604,3 +606,125 @@ def test_too_slow_a_run_stops_after_one_epoch_and_can_be_resumed(folder, tmp_pat
     assert "projected" in p["error"] and "MAX_GPU_HOURS" in p["error"]
     rest = train.main(tmp_path / "s2", folder, previous=tmp_path / "slow", epochs=2, **SMALL)
     assert rest["finished"] and rest["epoch"] == 2 and "error" not in rest
+
+
+# --- extra input channels (Task 2B.2)
+
+
+def test_the_channels_of_a_run_follow_the_order_of_inputs_toml(tmp_path, monkeypatch):
+    sweep_file(tmp_path, monkeypatch, '[runs.x]\naux = ["terrain", "stats"]\n[runs.y]\n')
+    config = train.run_config("x")
+    names = [c["name"] for c in config["channels"]]
+    assert names == ["diff_vv", "diff_vh", "z_vv", "z_vh", "slope", "hand"]
+    assert config["channels"][2] == {"name": "z_vv", "min": -5.0, "max": 5.0}
+    assert "channels" not in train.run_config("y")
+    sweep_file(tmp_path, monkeypatch, '[runs.x]\naux = ["ndvi"]\n')
+    with pytest.raises(ValueError, match="ndvi"):
+        train.run_config("x")
+
+
+def test_aux_added_to_or_removed_from_a_started_run_is_an_error(tmp_path, monkeypatch):
+    for before, after in (("", 'aux = ["stats"]'), ('aux = ["stats"]', "")):
+        sweep_file(tmp_path, monkeypatch, f"[runs.x]\n{before}\n")
+        config = train.run_config("x")
+        config.pop("aux" if not before else "nothing", None)  # a run older than `aux`
+        (tmp_path / "x").mkdir(exist_ok=True)
+        (tmp_path / "x/config.json").write_text(json.dumps(config), "utf-8")
+        train.stored_config("x", tmp_path)
+        sweep_file(tmp_path, monkeypatch, f"[runs.x]\n{after}\n")
+        with pytest.raises(ValueError, match="aux"):
+            train.stored_config("x", tmp_path)
+
+
+SLOPE = [{"name": "slope", "min": 0.0, "max": 30.0}]
+
+
+def test_the_aux_crop_is_the_image_crop_and_the_first_four_channels_do_not_change():
+    tile = np.random.default_rng(0).integers(1, 256, (5, 256, 256)).astype("uint8")
+    aux = {"static": {"a": np.stack([tile[0], tile[3], tile[0]])}}  # "slope" copies post_vh
+    plain, more = (
+        train.Crops({"a": tile}, 64, per_tile=30, seed=0, noise=False, **extra)
+        for extra in ({}, {"aux": aux, "channels": SLOPE})
+    )
+    for i in range(30):
+        (x, y), (z, w) = plain[i], more[i]
+        assert z.shape == (5, 64, 64) and torch.equal(z[:4], x) and torch.equal(w, y)
+        db = x[3].numpy() * STD[1, 0, 0] + MEAN[1, 0, 0]
+        np.testing.assert_allclose(z[4].numpy(), 4 * (db + 35) / 40 - 2, atol=1e-4)
+
+
+def layer_folders(folder, without=()):
+    """stats and static for every tile of data_folder; `without` are left out."""
+    bands = {"stats": 4, "static": 3}
+    for layer, k in bands.items():
+        (folder / layer).mkdir()
+        for split in ("train", "val", "dry_train"):
+            tiles = {
+                n: np.full((k, 1024, 1024), 100, "uint8")
+                for n in data.stored_names(split, folder)
+                if n not in without
+            }
+            data.write_split(split, tiles, folder / layer)
+
+
+def test_a_run_with_aux_trains_exports_and_resumes(tmp_path, monkeypatch):
+    sweep_file(tmp_path, monkeypatch, '[runs.x]\naux = ["stats", "cover"]\ngpus = 1\n')
+    folder = data_folder(tmp_path / "data")
+    layer_folders(folder)
+
+    class OutOfTime(Session):
+        def run_epochs(self, start, total, step):
+            super().run_epochs(start, 1, step)
+            return False
+
+    train.main(tmp_path / "s1", folder, run="x", epochs=2, session_class=OutOfTime, **SMALL)
+    p = train.main(tmp_path / "s2", folder, previous=tmp_path / "s1", run="x", epochs=2, **SMALL)
+    assert p["finished"], p
+    session = ort.InferenceSession(tmp_path / "s2/model-fp32.onnx")
+    assert session.get_inputs()[0].shape[1:] == [4 + 9, 512, 512]
+    env = json.loads((tmp_path / "s2/env.json").read_text())
+    assert [c["name"] for c in env["settings"]["channels"]][3:5] == ["z_vh", "cropland"]
+    assert env["missing"] == {"train": [], "dry_train": [], "val": []}
+
+
+def test_tiles_without_a_layer_leave_all_three_splits(tmp_path, monkeypatch):
+    sweep_file(tmp_path, monkeypatch, '[runs.x]\naux = ["terrain"]\n')
+    folder = data_folder(tmp_path / "data", n_val=4)
+    gone = [data.split_tiles("train", 2)[1], event_tiles("val", 4)[3]]
+    gone += [next(iter(data._dry_passes().values())).names[0]]
+    layer_folders(folder, without=gone)
+    monkeypatch.setattr(train, "MAX_MISSING", dict.fromkeys(("train", "val", "dry_train"), 1.0))
+    seen = []
+
+    class Spy(train.Crops):
+        def __init__(self, tiles, *args, **kwargs):
+            seen.extend(tiles)
+            super().__init__(tiles, *args, **kwargs)
+
+    monkeypatch.setattr(train, "Crops", Spy)
+    assert train.main(tmp_path / "out", folder, run="x", epochs=1, **SMALL)["finished"]
+    assert seen == data.split_tiles("train", 1)
+    env = json.loads((tmp_path / "out/env.json").read_text())
+    assert env["missing"] == {"train": [gone[0]], "dry_train": [gone[2]], "val": [gone[1]]}
+    assert (env["train_tiles"], env["dry_train_tiles"], env["val_tiles"]) == (1, 0, 3)
+    assert gone[1] not in json.loads((tmp_path / "out/val_per_tile.json").read_text())
+
+
+@pytest.mark.parametrize("group", ["terrain", "stats"])
+def test_more_missing_than_the_limit_stops_the_run(tmp_path, monkeypatch, group):
+    sweep_file(tmp_path, monkeypatch, f'[runs.x]\naux = ["{group}"]\n')
+    monkeypatch.setattr(train, "loss_fn", no_training)
+    folder = data_folder(tmp_path / "data")  # no layer at all: every tile is missing
+    with pytest.raises(RuntimeError, match="100% of train"):
+        train.main(tmp_path / "out", folder, run="x", epochs=1, **SMALL)
+
+
+def test_only_the_statistics_may_miss_5_percent_of_train():
+    assert train.limit("stats", "train") == 0.05  # ADR 0015
+    assert [train.limit("static", s) for s in ("train", "val", "dry_train")] == [0.02, 0.1, 0.02]
+    assert train.limit("stats", "val") == 0.1
+
+
+def test_post_only_takes_no_extra_channel():
+    with pytest.raises(ValueError, match="post"):
+        train.build_model(None, pre=False, channels=5)

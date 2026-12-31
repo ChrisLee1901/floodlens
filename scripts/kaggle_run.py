@@ -41,13 +41,14 @@ _ALWAYS += ["src/floodlens/dry.py", "src/floodlens/context.py"]  # dry_train
 _ALWAYS += ["data/dry_passes.csv", "configs/areas.toml"]
 _TRAIN = [f"src/floodlens/{m}.py" for m in ("infer", "postprocess")]
 _TRAIN += ["kaggle/src/train.py", "kaggle/src/export.py"]
-_TRAIN += ["configs/train.toml", "configs/postprocess.toml"]
+_TRAIN += ["configs/train.toml", "configs/inputs.toml", "configs/postprocess.toml"]
 # the files whose change makes a notebook's finished run old; the notebooks contain the setup cell
 USES = {
     "data": [*_ALWAYS, "kaggle/data.ipynb"],
     "train": [*_ALWAYS, *_TRAIN, "kaggle/train.ipynb"],
     "evaluate": [*_ALWAYS, *_TRAIN, "kaggle/evaluate.ipynb", "configs/baseline.toml"],
-    "sweep": [*_ALWAYS, *_TRAIN, "kaggle/src/sweep.py", "configs/sweep.toml", "kaggle/sweep.ipynb"],
+    "sweep": [*_ALWAYS, *_TRAIN, "kaggle/src/sweep.py", "configs/sweep.toml", "kaggle/sweep.ipynb"]
+    + ["src/floodlens/aux_layers.py", "kaggle/src/data_aux.py"],
     "diagnose": [*_ALWAYS, *_TRAIN, "kaggle/src/diagnose.py", "kaggle/diagnose.ipynb"],
 }
 for _part in AUX:  # one notebook file, data_aux, in two slots per part
