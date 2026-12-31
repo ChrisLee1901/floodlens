@@ -1,5 +1,7 @@
 """The one preprocessing used by training, live runs and web samples. Input: linear backscatter."""
 
+from functools import cache
+
 import numpy as np
 
 # GEOID-Flood s1rtc statistics, order (VV, VH)
@@ -19,6 +21,7 @@ SD_RANGE = (0.5, 10.0)  # dB; the lower end is the floor of the z-score
 SLOPE_RANGE = (0.0, 30.0)  # degrees
 HAND_RANGE = (0.0, 30.0)  # metres above the nearest drainage
 OPTICAL_RANGES = {"b03": (0.0, 0.3), "b08": (0.0, 0.6), "b11": (0.0, 0.5)}  # reflectance
+ROWS = 64  # worked on at a time: the arrays in between stay in the CPU cache
 # channel of configs/inputs.toml -> the stored layer it is computed from
 LAYER = (
     dict.fromkeys(("diff_vv", "diff_vh", "z_vv", "z_vh"), "stats")
@@ -50,6 +53,7 @@ _MEDIAN = np.where(_CODES > 0, _decoded(_CODES, *DB_RANGE), np.nan).astype("floa
 _PER_SD = np.where(_CODES > 0, 1 / _decoded(_CODES, *SD_RANGE), np.nan).astype("float32")
 
 
+@cache
 def _table(name: str, lo: float, hi: float) -> tuple[int, np.ndarray]:
     """(band of its layer, the channel's value for every code) of a static or optical channel."""
     if name in COVER:
@@ -64,21 +68,37 @@ def _table(name: str, lo: float, hi: float) -> tuple[int, np.ndarray]:
     return band, np.where(_CODES > 0, scaled, 0).astype("float32")
 
 
-def aux_channels(x: np.ndarray, layers: dict[str, np.ndarray], channels: list[dict]) -> np.ndarray:
+def aux_channels(
+    x: np.ndarray,
+    layers: dict[str, np.ndarray],
+    channels: list[dict],
+    out: np.ndarray | None = None,
+) -> np.ndarray:
     """(K, H, W) float32 in -2..2, 0 where missing, one per entry {name, min, max} of `channels`.
 
     x is the (4, H, W) model input, augmented or not: differences are taken from its "after" image.
-    layers is {layer: (bands, H, W) codes} of `aux_layers`.
+    layers is {layer: (bands, H, W) codes} of `aux_layers`. Written to `out` if given.
     Lookup tables by code: this runs for every training crop, on few CPUs.
     """
-    out = np.empty((len(channels), *x.shape[1:]), "float32")
+    if out is None:
+        out = np.empty((len(channels), *x.shape[1:]), "float32")
+    for top in range(0, x.shape[1], ROWS):
+        rows = slice(top, top + ROWS)
+        part = {layer: codes[:, rows] for layer, codes in layers.items()}
+        _aux_rows(x[:, rows], part, channels, out[:, rows])
+    return out
+
+
+def _aux_rows(
+    x: np.ndarray, layers: dict[str, np.ndarray], channels: list[dict], out: np.ndarray
+) -> None:
     diffs: dict[int, np.ndarray] = {}  # "after" minus median, shared by diff_* and z_*
-    for k, channel in enumerate(channels):
+    for value, channel in zip(out, channels, strict=True):
         name, lo, hi = channel["name"], channel["min"], channel["max"]
         codes = layers[LAYER[name]]
         if LAYER[name] != "stats":
             band, table = _table(name, lo, hi)
-            table.take(codes[band], out=out[k], mode="clip")  # uint8: nothing to clip, faster
+            table.take(codes[band], out=value, mode="clip")  # uint8: nothing to clip, faster
             continue
         pol = ("vv", "vh").index(name[-2:])  # bands: median VV, VH, standard deviation VV, VH
         post = x[2 + pol]
@@ -86,16 +106,15 @@ def aux_channels(x: np.ndarray, layers: dict[str, np.ndarray], channels: list[di
             diffs[pol] = post * STD[pol] + MEAN[pol]
             diffs[pol] -= _MEDIAN.take(codes[pol], mode="clip")
         if name.startswith("z_"):
-            value = diffs[pol] * _PER_SD.take(codes[2 + pol], mode="clip")
+            np.multiply(diffs[pol], _PER_SD.take(codes[2 + pol], mode="clip"), out=value)
         else:
-            value = diffs[pol].copy()
+            value[:] = diffs[pol]
+        missing = (post == 0) | np.isnan(value)  # no image, no statistics
         np.clip(value, lo, hi, out=value)
         value -= lo
         value *= 4 / (hi - lo)
         value -= 2
-        np.copyto(value, 0, where=(post == 0) | np.isnan(value))  # no image, no statistics
-        out[k] = value
-    return out
+        np.copyto(value, 0, where=missing)
 
 
 def make_input(

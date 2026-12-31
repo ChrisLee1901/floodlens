@@ -42,7 +42,7 @@ from torch.utils.data import DataLoader, Dataset
 import data
 from floodlens.infer import WINDOW
 from floodlens.metrics import confusion, flood_iou, macro_flood_iou
-from floodlens.preprocess import LAYER, STD, aux_channels, dequantize, make_input
+from floodlens.preprocess import LAYER, ROWS, STD, aux_channels, dequantize, make_input
 
 matplotlib.use("Agg")
 from matplotlib import pyplot as plt  # noqa: E402
@@ -154,20 +154,30 @@ class Crops(Dataset):
             return a[:, :, ::-1] if flip else a
 
         crop = turned(crop)
-        x = _normalised(crop[:4])
+        x = np.empty((4 + len(self.channels), self.size, self.size), "float32")
+        shift, speckle = np.zeros(2, "float32"), None
         if self.noise:
             shift = rng.uniform(-SHIFT_DB, SHIFT_DB, 2).astype("float32")
-            add = np.broadcast_to(shift.repeat(2)[:, None, None], x.shape)
             if rng.random() < 0.5:
-                add = add + SPECKLE_DB * rng.standard_normal(x.shape, dtype="float32")
-            std = np.tile(STD, (2, 1, 1))
-            lo, hi = (np.tile(_LUT[:, k], 2)[:, None, None] for k in (1, 255))  # DB_RANGE
-            x = np.where(crop[:4] > 0, np.clip(x + add / std, lo, hi), x)  # no data stays 0
+                speckle = rng.standard_normal((4, self.size, self.size), dtype="float32")
+        for c in range(4):
+            lut, std = _LUT[c % 2], STD[c % 2, 0, 0]
+            for top in range(0, self.size, ROWS):
+                rows = slice(top, top + ROWS)
+                codes, value = crop[c, rows], x[c, rows]
+                lut.take(codes, out=value, mode="clip")
+                if self.noise:
+                    add = shift[c // 2]
+                    if speckle is not None:
+                        add = add + SPECKLE_DB * speckle[c, rows]
+                    value += add / std
+                    np.clip(value, lut[1], lut[255], out=value)  # DB_RANGE
+                    np.copyto(value, 0, where=codes == 0)  # no data stays 0
         if self.channels:  # after the noise: the differences follow the image the model sees
             name, (i, j) = self.names[self.order[index]], at
             window = (slice(None), slice(i, i + self.size), slice(j, j + self.size))
             layers = {k: turned(v[name][window]) for k, v in self.aux.items()}
-            x = np.concatenate([x, aux_channels(x, layers, self.channels)])
+            aux_channels(x, layers, self.channels, out=x[4:])
         return torch.from_numpy(x), torch.from_numpy(crop[4].astype("int64"))
 
 

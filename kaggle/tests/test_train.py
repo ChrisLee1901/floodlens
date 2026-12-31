@@ -5,6 +5,7 @@ import re
 import socket
 import subprocess
 import sys
+import tomllib
 from collections import Counter
 from pathlib import Path
 
@@ -16,6 +17,7 @@ import train
 from session import Session
 
 import data
+from floodlens import preprocess
 from floodlens.preprocess import MEAN, STD, dequantize, make_input
 
 
@@ -119,6 +121,110 @@ def test_noise_never_leaves_the_range_of_the_codes():
     for i in range(20):
         x = crops[i][0].numpy()
         assert (x.min(axis=(1, 2)) >= lo).all() and (x.max(axis=(1, 2)) <= hi).all()
+
+
+def first_crop(crops, index):
+    """Crops.__getitem__ as the runs up to i4_screen were trained; frozen, never edit."""
+    rng = np.random.default_rng([crops.seed, crops.epoch, index])
+    tile = crops.tiles[crops.order[index]]
+    crop, share, at = tile, -1.0, (0, 0)
+    for _ in range(20):
+        i, j = rng.integers(0, np.array(tile.shape[1:]) - crops.size + 1)
+        draw = tile[:, i : i + crops.size, j : j + crops.size]
+        valid = float((draw[4] != 255).mean())
+        if valid > share:
+            crop, share, at = draw, valid, (i, j)
+        if share >= 0.10:
+            break
+    turns = rng.integers(4)
+    flip = rng.random() < 0.5
+
+    def turned(a):
+        a = np.rot90(a, turns, axes=(1, 2))
+        return a[:, :, ::-1] if flip else a
+
+    crop = turned(crop)
+    x = train._normalised(crop[:4])
+    if crops.noise:
+        shift = rng.uniform(-1.0, 1.0, 2).astype("float32")
+        add = np.broadcast_to(shift.repeat(2)[:, None, None], x.shape)
+        if rng.random() < 0.5:
+            add = add + 1.0 * rng.standard_normal(x.shape, dtype="float32")
+        std = np.tile(STD, (2, 1, 1))
+        lo, hi = (np.tile(train._LUT[:, k], 2)[:, None, None] for k in (1, 255))
+        x = np.where(crop[:4] > 0, np.clip(x + add / std, lo, hi), x)
+    if crops.channels:
+        name, (i, j) = crops.names[crops.order[index]], at
+        window = (slice(None), slice(i, i + crops.size), slice(j, j + crops.size))
+        layers = {k: turned(v[name][window]) for k, v in crops.aux.items()}
+        x = np.concatenate([x, first_aux_channels(x, layers, crops.channels)])
+    return x, crop[4].astype("int64")
+
+
+def first_aux_channels(x, layers, channels):
+    """preprocess.aux_channels of the same runs; frozen, never edit."""
+    out = np.empty((len(channels), *x.shape[1:]), "float32")
+    diffs = {}
+    for k, channel in enumerate(channels):
+        name, lo, hi = channel["name"], channel["min"], channel["max"]
+        codes = layers[preprocess.LAYER[name]]
+        if preprocess.LAYER[name] != "stats":
+            band, table = preprocess._table(name, lo, hi)
+            out[k] = table[codes[band]]
+            continue
+        pol = ("vv", "vh").index(name[-2:])
+        post = x[2 + pol]
+        if pol not in diffs:
+            diffs[pol] = post * STD[pol] + MEAN[pol]
+            diffs[pol] -= preprocess._MEDIAN[codes[pol]]
+        if name.startswith("z_"):
+            value = diffs[pol] * preprocess._PER_SD[codes[2 + pol]]
+        else:
+            value = diffs[pol].copy()
+        np.clip(value, lo, hi, out=value)
+        value -= lo
+        value *= 4 / (hi - lo)
+        value -= 2
+        np.copyto(value, 0, where=(post == 0) | np.isnan(value))
+        out[k] = value
+    return out
+
+
+@pytest.mark.parametrize("noise", [True, False])
+@pytest.mark.parametrize(
+    "aux", [[], ["stats"], ["cover"], ["stats", "cover", "terrain", "optical"]]
+)
+def test_crops_stay_bit_identical_to_those_of_the_first_runs(aux, noise):
+    """Runs are compared with baselines trained on these very crops."""
+    rng = np.random.default_rng(0)
+    groups = tomllib.loads(train.INPUTS.read_text("utf-8"))
+    channels = [c for g in aux for c in groups[g]]
+    bands = {"stats": 4, "static": 3, "optical": 3}
+    tiles, layers = {}, {k: {} for k in bands}
+    for name in "abc":
+        tile = rng.integers(0, 256, (5, 220, 220), dtype="uint8")  # 0: no data, missing
+        tile[:4, :50] = 0
+        tile[4] = np.where(rng.random((220, 220)) < 0.88, 255, 2)  # some crops are drawn again
+        tiles[name] = tile
+        for layer, k in bands.items():
+            layers[layer][name] = rng.integers(0, 256, (k, 220, 220), dtype="uint8")
+        cover = [0, *(c for codes in preprocess.COVER.values() for c in codes)]
+        layers["static"][name][0] = rng.choice(np.array(cover, "uint8"), (220, 220))
+        layers["stats"][name][:, :, :30] = 0
+    for size in (150, 64):  # 150 is no multiple of preprocess.ROWS
+        crops = train.Crops(tiles, size, 8, seed=1, noise=noise, aux=layers, channels=channels)
+        for epoch in (0, 5):
+            crops.epoch = epoch
+            for i in range(len(crops)):
+                (x, y), (want_x, want_y) = crops[i], first_crop(crops, i)
+                assert x.dtype == torch.float32 and y.dtype == torch.int64
+                assert x.shape == want_x.shape and x.numpy().tobytes() == want_x.tobytes()
+                assert np.array_equal(y.numpy(), want_y)
+    if channels:  # as in validation and live runs: a whole image, not square
+        x = train._normalised(tiles["a"][:4, :, :90])
+        cut = {k: v["a"][:, :, :90] for k, v in layers.items()}
+        got = preprocess.aux_channels(x, cut, channels)
+        assert got.tobytes() == first_aux_channels(x, cut, channels).tobytes()
 
 
 def test_draws_follow_the_shares_of_the_groups():
