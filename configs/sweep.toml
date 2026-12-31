@@ -39,3 +39,8 @@ aux = ["optical"]
 [runs.i1_full]
 gpus = 2
 aux = ["stats"]
+
+# Confirmation of I2 against v1, as i1_full
+[runs.i2_full]
+gpus = 2
+aux = ["cover"]
