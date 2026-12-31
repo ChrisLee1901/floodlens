@@ -41,15 +41,16 @@ def _layers_of(layers: tuple[str, ...], split: str) -> list[str]:
 
 def _read(layers: list[str], area: Area, scene: Scene, skip, key: str) -> np.ndarray:
     """(bands, H, W) of all `layers` on the area; the dates used go to USED[key]."""
+    before = aux_layers.month_start(scene)
+    # recorded first: a tile with too few passes must be auditable too
+    passes = aux_layers.reference_passes(area, scene.relative_orbit, before, aux_layers.DAYS)
+    USED[key] = {"before": f"{before}", "after": scene.id, "passes": [s.id for s in passes]}
     try:
         out = aux_layers.load_aux([n for n in layers if n != "passes"], area, scene)
     except context.MissingAux as e:  # an answer, not a fault of the network
         raise data.BadTile(str(e)) from e
     if "passes" in layers:
         out["passes"] = aux_layers.single_passes(area, scene, skip)
-    before = aux_layers.month_start(scene)
-    passes = aux_layers.reference_passes(area, scene.relative_orbit, before, aux_layers.DAYS)
-    USED[key] = {"before": f"{before}", "passes": [s.id for s in passes]}
     return np.concatenate([out[n] for n in layers])
 
 
@@ -121,7 +122,8 @@ def build_split(
 
     broken: dict[str, str] = {}
     left = data.read_split(todo, read, session, set(), broken, keep, workers)
-    bugs = {u: why for u, why in broken.items() if not why.startswith("BadTile")}
+    # any other BadTile (catalogue, label, grid) is a fault for a tile `data` holds: never dropped
+    bugs = {u: why for u, why in broken.items() if not why.startswith("BadTile: aux_missing")}
     for unit, why in broken.items():
         if unit not in bugs:
             missing |= {name: why for name in units[unit] if name in valid}

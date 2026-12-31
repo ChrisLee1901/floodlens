@@ -8,9 +8,13 @@ import pytest
 
 import data
 from floodlens import aux_layers, context, sentinel
+from floodlens.preprocess import DB_RANGE
 from floodlens.types import Area, Scene
 
 H = 8
+# every pixel of the area grid differs, so a window cut from the wrong place shows
+MEDIAN = np.arange(2 * H * H).reshape(H, 2 * H) / 8 - 30  # dB
+CODES = (np.arange(2 * H * H) % 250 + 1).astype("uint8").reshape(H, 2 * H)
 TRAIN, VAL = data.split_tiles("train", 4), data.split_tiles("val", 2)
 AREA = Area("dry", "dry", "dry", (106.0, 16.0, 106.01, 16.01), 32648)
 
@@ -61,14 +65,14 @@ class Fake:
             raise self.fail[area.id].pop()
         if area.id in self.none:
             return None
-        out = np.full((4, H, 2 * H), -15.0, "float32")
+        out = np.tile(MEDIAN, (4, 1, 1)).astype("float32")
         if area.id in self.half:
             out[:, : H // 2] = np.nan
         return out
 
     def singles(self, area, scene, skip):
         self.skipped[area.id] = skip
-        return np.full((4, H, 2 * H), 7, "uint8")
+        return np.tile(CODES, (4, 1, 1))
 
 
 @pytest.fixture
@@ -88,10 +92,14 @@ def test_one_file_per_layer_of_the_tiles_data_has(fake, tmp_path):
     assert TRAIN[3] not in fake.calls
     assert stats[TRAIN[0]].shape == (4, H, H)
     passes = data.load_split("train", work / "passes")
-    assert (passes[TRAIN[0]] == 7).all() and fake.skipped[TRAIN[0]] == date(2024, 8, 5)
+    assert (passes[TRAIN[0]] == CODES[:, :H]).all() and fake.skipped[TRAIN[0]] == date(2024, 8, 5)
     entry = report["splits"]["train"]
     assert (entry["wanted"], entry["built"], entry["missing"]) == (3, 3, {})
-    assert report["tiles"][TRAIN[0]] == {"before": "2024-09-01", "passes": [scene(TRAIN[0]).id]}
+    assert report["tiles"][TRAIN[0]] == {
+        "before": "2024-09-01",
+        "after": scene(TRAIN[0]).id,
+        "passes": [scene(TRAIN[0]).id],
+    }
     assert progress(work)["finished"] and progress(work)["job"] == "aux_stats_train"
     assert not data.DEV_LOG.exists()
     assert json.loads((work / "aux_report.json").read_text("utf-8")) == report
@@ -116,6 +124,11 @@ def test_val_gets_no_single_passes_and_dry_windows_are_cut_like_data(fake, tmp_p
     assert list(data.load_split("dry_train", work / "passes")) == ["d-0", "d-1"]
     assert not (work / "passes/val.npz").exists()
     assert report["splits"]["dry_train"]["built"] == 2 and fake.skipped["dry"] is None
+    stats = data.load_split("dry_train", work / "stats")
+    passes = data.load_split("dry_train", work / "passes")
+    for name, cols in (("d-0", slice(0, H)), ("d-1", slice(H, 2 * H))):  # dry.windows
+        np.testing.assert_array_equal(stats[name][0], aux_layers.encode(MEDIAN[:, cols], *DB_RANGE))
+        np.testing.assert_array_equal(passes[name][0], CODES[:, cols])
 
 
 def test_a_dry_pass_without_statistics_loses_all_its_windows(fake, tmp_path):
@@ -195,3 +208,30 @@ def test_a_window_data_dropped_does_not_make_a_resumed_pass_be_read_again(fake, 
 def test_the_report_names_the_passes_of_each_dry_pass(fake, tmp_path):
     report = data_aux.main("stats_val", tmp_path / "out", fake.tiles)
     assert report["tiles"]["p"]["passes"] == [scene("dry").id]
+
+
+@pytest.mark.parametrize(
+    "reason", ["post_not_in_catalog", "post_mixes_passes", "label: missing", "grid_mismatch"]
+)
+def test_only_a_missing_layer_counts_as_missing(fake, tmp_path, monkeypatch, reason):
+    def same_pass(area, image):
+        if area.id == TRAIN[1]:
+            raise data.BadTile(reason)
+        return scene(area.id), []
+
+    monkeypatch.setattr(data, "_same_pass", same_pass)
+    first, second = tmp_path / "s1", tmp_path / "s2"
+    entry = data_aux.main("stats_train", first, fake.tiles)["splits"]["train"]
+    assert entry["missing"] == {} and entry["built"] == 2
+    assert not progress(first)["finished"] and reason in progress(first)["error"]
+    monkeypatch.setattr(data, "_same_pass", lambda area, image: (scene(area.id), []))
+    fake.calls.clear()
+    entry = data_aux.main("stats_train", second, fake.tiles, previous=first)["splits"]["train"]
+    assert fake.calls == [TRAIN[1]] and entry["built"] == 3 and progress(second)["finished"]
+
+
+def test_a_tile_with_too_few_passes_keeps_its_dates_for_audit(fake, tmp_path):
+    fake.none = {TRAIN[0]}
+    report = data_aux.main("stats_train", tmp_path / "out", fake.tiles)
+    assert report["tiles"][TRAIN[0]]["after"] == scene(TRAIN[0]).id
+    assert report["tiles"][TRAIN[0]]["passes"] == [scene(TRAIN[0]).id]
