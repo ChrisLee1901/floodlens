@@ -48,7 +48,7 @@ uv sync --all-extras
 uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q -m "not network"
 uv run floodlens run --area hue --since 2026-12-20 --out runs/live
 uv run python kaggle/build_notebooks.py          # sinh lại notebook
-uv run python scripts/kaggle_run.py train        # chạy trên Kaggle, tải kết quả về runs/
+uv run python scripts/kaggle_run.py sweep        # train trên Kaggle (configs/sweep.toml), tải kết quả về runs/
 pnpm -C web dev
 ```
 
