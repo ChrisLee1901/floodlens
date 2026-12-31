@@ -95,11 +95,15 @@ def _layer(
     return out
 
 
-def _slope(dem: np.ndarray) -> np.ndarray:
+def _degrees(dem: np.ndarray) -> np.ndarray:
     dy: np.ndarray  # annotated: the inferred np.gradient types take pyright minutes
     dx: np.ndarray
     dy, dx = np.gradient(dem, 10)
-    return np.ceil(np.degrees(np.arctan(np.hypot(dx, dy)))).astype("uint8")
+    return np.degrees(np.arctan(np.hypot(dx, dy)))
+
+
+def _slope(dem: np.ndarray) -> np.ndarray:
+    return np.ceil(_degrees(dem)).astype("uint8")
 
 
 def permanent_water(area: Area) -> np.ndarray:

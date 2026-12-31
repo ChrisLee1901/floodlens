@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from functools import cache
 
 import numpy as np
+from rasterio.warp import Resampling
 
 from floodlens import context, sentinel
 from floodlens.preprocess import DB_RANGE, quantize, to_db
@@ -19,6 +20,10 @@ from floodlens.types import Area, Scene
 MIN_GAP, DAYS = 12, 365
 N_PASSES, MIN_PASSES = 8, 4  # read per area and month; the fewest that make a statistic
 SD_RANGE = (0.5, 10.0)  # dB; the lower end is the floor of the z-score
+SLOPE_RANGE = (0.0, 30.0)  # degrees
+HAND_RANGE = (0.0, 30.0)  # metres above the nearest drainage
+# GLO-30 HAND (ASF): the same one-degree cells and names as the DEM items, public
+HAND_URL = "https://glo-30-hand.s3.amazonaws.com/v1/2021/{}.tif"
 
 
 def encode(x: np.ndarray, lo: float, hi: float) -> np.ndarray:
@@ -96,12 +101,53 @@ def single_passes(area: Area, scene: Scene, skip: date | None) -> np.ndarray:
     return np.concatenate(out)
 
 
-def load_aux(names: Iterable[str], area: Area, scene: Scene) -> dict[str, np.ndarray]:
-    """{layer: (bands, H, W) uint8} for the "after" pass `scene`."""
+def _static(area: Area) -> np.ndarray:
+    """(3, H, W) uint8: WorldCover 2021 code, slope and HAND codes; 0 where there is none.
+    MissingAux only without any item: open sea has no land cover, in training as live."""
+    cover = context._sparse_layer(
+        area,
+        "esa-worldcover",
+        "map",
+        Resampling.nearest,
+        src_nodata=0,
+        keep=lambda item_id: "2021" in item_id,
+    )
+    cells: list[str] = []  # the DEM's item ids name the HAND files
+    dem = context._sparse_layer(
+        area,
+        "cop-dem-glo-30",
+        "data",
+        Resampling.bilinear,
+        keep=lambda item_id: not cells.append(item_id),
+    )
+    slope = context._degrees(dem)
+    slope[np.isnan(dem)] = np.nan  # the gradient does not look at the pixel itself
+    transform, shape = sentinel.grid(area)
+    hand = np.full(shape, np.nan, dtype="float32")
+    for cell in cells:
+        url = HAND_URL.format(cell.replace("_DEM", "_HAND"))
+        part = sentinel._read(url, area.epsg, transform, shape, Resampling.bilinear)
+        np.copyto(hand, part, where=np.isnan(hand))
+    return np.stack(
+        [
+            np.nan_to_num(cover, nan=0).astype("uint8"),
+            encode(slope, *SLOPE_RANGE),
+            encode(hand, *HAND_RANGE),
+        ]
+    )
+
+
+def load_aux(names: Iterable[str], area: Area, scene: Scene | None) -> dict[str, np.ndarray]:
+    """{layer: (bands, H, W) uint8} for the "after" pass `scene`; `static` needs none."""
     layers = {}
     for name in names:
+        if name == "static":
+            layers[name] = _static(area)
+            continue
         if name != "stats":
             raise ValueError(f"unknown layer: {name}")
+        if scene is None:
+            raise ValueError("stats needs the pass")
         stats = reference_stats(area, scene.relative_orbit, month_start(scene))
         if stats is None:
             raise context.MissingAux(

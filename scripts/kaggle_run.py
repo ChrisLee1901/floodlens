@@ -28,7 +28,8 @@ SLOTS = {"data": ["data", "data-b"], "train": ["train-a", "train-b"], "evaluate"
 SLOTS |= {"sweep": ["sweep-a", "sweep-b"], "diagnose": ["diagnose"]}
 INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"], "sweep": ["data"]}
 INPUTS |= {"diagnose": ["data", "train"]}
-AUX = ("timing", "stats_train", "stats_val")  # = data_aux.PARTS, a test compares them
+# = data_aux.PARTS, a test compares them
+AUX = ("timing", "stats_train", "stats_val", "static_train", "static_val")
 GPU = ("train", "sweep")
 KEPT = ("sweep",)  # a session always goes on from the last one, which holds every earlier run
 # what Phase 2B builds on, whatever code has changed since: the tiles and v1 must not move

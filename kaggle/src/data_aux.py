@@ -20,12 +20,14 @@ import data
 from floodlens import aux_layers, context
 from floodlens.types import Area, Scene
 
-BANDS = {"stats": 4, "passes": 4}
+BANDS = {"stats": 4, "passes": 4, "static": 3}
 # part: (layers written, {split: (first, stop) of data.split_tiles()}); dry_train is always whole
 PARTS = {
     "timing": (("stats", "passes"), {"train": (0, 1000)}),  # 48 of them
     "stats_train": (("stats", "passes"), {"train": (0, 1000)}),
     "stats_val": (("stats", "passes"), {"val": (0, None), "dry_train": (0, None)}),
+    "static_train": (("static",), {"train": (0, 1000)}),
+    "static_val": (("static",), {"val": (0, None), "dry_train": (0, None)}),
 }
 WORKERS = 16  # tiles read at once; 2.5 s per tile in the timing run (ac9a460)
 COVERED = 0.9  # share of the pixels with both S1 images that must have statistics
@@ -39,17 +41,19 @@ def _layers_of(layers: tuple[str, ...], split: str) -> list[str]:
     return [name for name in layers if not (name == "passes" and split == "val")]
 
 
-def _read(layers: list[str], area: Area, scene: Scene, skip, key: str) -> np.ndarray:
+def _read(layers: list[str], area: Area, scene: Scene | None, skip, key: str) -> np.ndarray:
     """(bands, H, W) of all `layers` on the area; the dates used go to USED[key]."""
-    before = aux_layers.month_start(scene)
-    # recorded first: a tile with too few passes must be auditable too
-    passes = aux_layers.reference_passes(area, scene.relative_orbit, before, aux_layers.DAYS)
-    USED[key] = {"before": f"{before}", "after": scene.id, "passes": [s.id for s in passes]}
+    if scene:
+        before = aux_layers.month_start(scene)
+        # recorded first: a tile with too few passes must be auditable too
+        passes = aux_layers.reference_passes(area, scene.relative_orbit, before, aux_layers.DAYS)
+        USED[key] = {"before": f"{before}", "after": scene.id, "passes": [s.id for s in passes]}
     try:
         out = aux_layers.load_aux([n for n in layers if n != "passes"], area, scene)
     except context.MissingAux as e:  # an answer, not a fault of the network
         raise data.BadTile(str(e)) from e
     if "passes" in layers:
+        assert scene  # only the static parts have none
         out["passes"] = aux_layers.single_passes(area, scene, skip)
     return np.concatenate([out[n] for n in layers])
 
@@ -58,8 +62,10 @@ def read_tile(layers: tuple[str, ...], tile: str) -> np.ndarray:
     """(bands, H, W) of one `train` or `val` tile; GEOID's own "before" day is no single pass."""
     _, area, cut = data._place(tile)
     try:
-        scene = data._same_pass(area, "post")[0]
-        skip = data._day(data._catalog()[tile]["pre"][0])
+        scene = skip = None
+        if "stats" in layers:
+            scene = data._same_pass(area, "post")[0]
+            skip = data._day(data._catalog()[tile]["pre"][0])
         return _read(list(layers), area, scene, skip, tile)[cut]
     finally:
         data._forget(tile)
@@ -69,7 +75,8 @@ def read_dry(layers: tuple[str, ...], pass_id: str) -> np.ndarray:
     """(windows, bands, H, W): computed on the area, then cut like data.dry_pass."""
     p = data._dry_passes()[pass_id]
     try:
-        full = _read(list(layers), p.area, p.scene, None, pass_id)
+        scene = p.scene if "stats" in layers else None
+        full = _read(list(layers), p.area, scene, None, pass_id)
     finally:
         data._forget(p.area.id)
     size = data.SIZE
@@ -108,8 +115,10 @@ def build_split(
             for name, stack in zip(units[unit], stacks, strict=True):
                 if name not in valid:  # a window `data` dropped
                     continue
-                has = (stack[: BANDS["stats"]] > 0).all(axis=0)
-                share = (has & valid[name]).sum() / max(valid[name].sum(), 1)
+                share = 1.0  # a static layer with holes is a tile: open sea has no land cover
+                if "stats" in layers:  # its bands come first
+                    has = (stack[: BANDS["stats"]] > 0).all(axis=0)
+                    share = (has & valid[name]).sum() / max(valid[name].sum(), 1)
                 if share < COVERED:
                     missing[name] = f"BadTile: statistics on {share:.0%} of the image"
                 else:

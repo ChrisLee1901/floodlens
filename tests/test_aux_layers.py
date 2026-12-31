@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from floodlens import aux_layers, context, sentinel
-from floodlens.preprocess import DB_RANGE, dequantize, quantize
+from floodlens.preprocess import COVER, DB_RANGE, dequantize, quantize
 from floodlens.types import Area, Scene
 
 AREA = Area("t", "t", "t", (106.0, 16.0, 106.01, 16.01), 32648)
@@ -137,3 +137,83 @@ def test_no_single_pass_gives_zeros(monkeypatch):
 
 def test_month_start_is_the_first_day_of_the_month_of_the_pass():
     assert aux_layers.month_start(scene(AFTER)) == BEFORE
+
+
+DEM_ID = "Copernicus_DSM_COG_10_N16_00_E106_00_DEM"
+HAND_URL = "https://glo-30-hand.s3.amazonaws.com/v1/2021/" + DEM_ID[:-4] + "_HAND.tif"
+
+
+class Sources:
+    """WorldCover, DEM and HAND rasters by href; `items` is what the catalogue has."""
+
+    def __init__(
+        self,
+        monkeypatch,
+        cover: float | np.ndarray = 40.0,
+        dem: np.ndarray | None = None,
+        hand: float | np.ndarray = 0.0,
+    ):
+        h, w = sentinel.grid(AREA)[1]
+        ramp = np.tile(np.arange(w) * 10 * np.tan(np.radians(12.3)), (h, 1))
+        self.arrays = {
+            "wc": np.broadcast_to(cover, (h, w)),
+            "dem": np.broadcast_to(ramp if dem is None else dem, (h, w)),
+            HAND_URL: np.broadcast_to(hand, (h, w)),
+        }
+        self.items = {
+            "esa-worldcover": [{"id": "ESA_2021", "assets": {"map": {"href": "wc"}}}],
+            "cop-dem-glo-30": [{"id": DEM_ID, "assets": {"data": {"href": "dem"}}}],
+        }
+        monkeypatch.setattr(sentinel, "_search", lambda collection, **_: self.items[collection])
+        monkeypatch.setattr(context, "_sign", lambda collection, hrefs: hrefs)
+        monkeypatch.setattr(sentinel, "_read", lambda href, *a: self.arrays[href].astype("float32"))
+
+    def static(self):
+        return aux_layers.load_aux(["static"], AREA, None)["static"]
+
+
+def test_static_is_cover_slope_and_hand_codes_with_0_for_missing(monkeypatch):
+    h, w = sentinel.grid(AREA)[1]
+    cover = np.full((h, w), 80.0)
+    cover[0] = np.nan
+    hand = np.full((h, w), 15.0)
+    hand[0], hand[1], hand[2] = np.nan, 0, 99
+    out = Sources(monkeypatch, cover=cover, hand=hand).static()
+    assert out.shape == (3, h, w) and out.dtype == np.uint8
+    assert (out[0, 0] == 0).all() and (out[0, 1:] == 80).all()
+    # slope is not rounded up for the model: 12.3 degrees, not 13
+    assert out[1, 3, 3] == aux_layers.encode(np.array(12.3), 0, 30)
+    assert [out[2, r, 0] for r in range(4)] == [0, 1, 255, 128]  # HAND 0 m is not "missing"
+
+
+def test_a_height_that_is_missing_gives_no_slope(monkeypatch):
+    h, w = sentinel.grid(AREA)[1]
+    dem = np.zeros((h, w))
+    dem[5, 5] = np.nan
+    out = Sources(monkeypatch, dem=dem).static()
+    assert out[1, 5, 5] == 0 and out[1, 5, 6] == 0 and out[1, 0, 0] == 1
+
+
+def test_every_worldcover_code_is_in_one_group_and_missing_in_none():
+    codes = [c for group in COVER.values() for c in group]
+    assert sorted(codes) == [10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100]
+    assert list(COVER) == ["cropland", "trees", "urban", "wetland_water", "other"]
+
+
+@pytest.mark.parametrize("collection", ["esa-worldcover", "cop-dem-glo-30"])
+def test_no_item_is_missing(monkeypatch, collection):
+    sources = Sources(monkeypatch)
+    sources.items[collection] = []
+    with pytest.raises(context.MissingAux, match=f"aux_missing: no {collection}"):
+        sources.static()
+
+
+def test_a_network_error_is_not_missing(monkeypatch):
+    sources = Sources(monkeypatch)
+
+    def fail(*a):
+        raise sentinel.ReadFailed("read_failed: timeout")
+
+    monkeypatch.setattr(sentinel, "_read", fail)
+    with pytest.raises(sentinel.ReadFailed):
+        sources.static()

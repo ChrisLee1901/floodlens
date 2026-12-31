@@ -47,7 +47,10 @@ class Fake:
             "stats_train": (("stats", "passes"), {"train": (0, 4)}),
             "stats_val": (("stats", "passes"), {"val": (0, 2), "dry_train": (0, None)}),
             "timing": (("stats", "passes"), {"train": (0, 4)}),
+            "static_train": (("static",), {"train": (0, 4)}),
+            "static_val": (("static",), {"val": (0, 2), "dry_train": (0, None)}),
         }
+        monkeypatch.setattr(aux_layers, "_static", self.static)
         monkeypatch.setattr(data_aux, "PARTS", parts)
         self.tiles = tmp_path / "data"
         self.tiles.mkdir()
@@ -68,6 +71,16 @@ class Fake:
         out = np.tile(MEDIAN, (4, 1, 1)).astype("float32")
         if area.id in self.half:
             out[:, : H // 2] = np.nan
+        return out
+
+    def static(self, area):
+        self.calls.append(area.id)
+        if self.fail.get(area.id):
+            raise self.fail[area.id].pop()
+        if area.id in self.none:
+            raise context.MissingAux(f"aux_missing: no item over {area.id}")
+        out = np.stack([CODES, CODES, CODES])
+        out[:, : H // 2] = 0  # open sea: no land cover, still a tile
         return out
 
     def singles(self, area, scene, skip):
@@ -235,3 +248,31 @@ def test_a_tile_with_too_few_passes_keeps_its_dates_for_audit(fake, tmp_path):
     report = data_aux.main("stats_train", tmp_path / "out", fake.tiles)
     assert report["tiles"][TRAIN[0]]["after"] == scene(TRAIN[0]).id
     assert report["tiles"][TRAIN[0]]["passes"] == [scene(TRAIN[0]).id]
+
+
+def test_static_needs_no_pass_and_no_coverage(fake, tmp_path, monkeypatch):
+    def never(*a, **kw):
+        raise AssertionError("no pass for a static layer")
+
+    monkeypatch.setattr(data, "_same_pass", never)
+    monkeypatch.setattr(aux_layers, "reference_passes", never)
+    work = tmp_path / "train"
+    fake.none = {TRAIN[0]}
+    report = data_aux.main("static_train", work, fake.tiles)
+    static = data.load_split("train", work / "static")
+    assert list(static) == sorted(TRAIN[1:3]) and static[TRAIN[1]].shape == (3, H, H)
+    assert list(report["splits"]["train"]["missing"]) == [TRAIN[0]]
+    assert list(report["mb_per_tile"]) == ["static"] and progress(work)["finished"]
+    work = tmp_path / "val"
+    fake.none = set()
+    data_aux.main("static_val", work, fake.tiles)
+    assert list(data.load_split("val", work / "static")) == sorted(VAL)
+    static = data.load_split("dry_train", work / "static")
+    np.testing.assert_array_equal(static["d-1"][0][H // 2 :], CODES[H // 2 : H, H:])
+
+
+def test_a_static_network_error_is_left_not_missing(fake, tmp_path):
+    fake.fail = {TRAIN[1]: [sentinel.ReadFailed("read_failed: timeout")]}
+    work = tmp_path / "out"
+    entry = data_aux.main("static_train", work, fake.tiles)["splits"]["train"]
+    assert entry["missing"] == {} and list(progress(work)["left"]) == [TRAIN[1]]

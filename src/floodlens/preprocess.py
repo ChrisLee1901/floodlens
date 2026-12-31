@@ -5,6 +5,14 @@ import numpy as np
 # GEOID-Flood s1rtc statistics, order (VV, VH)
 MEAN = np.array([-10.586, -17.680], dtype="float32").reshape(2, 1, 1)
 STD = np.array([4.651, 5.936], dtype="float32").reshape(2, 1, 1)
+# WorldCover 2021 classes of the one-hot land cover channels; missing (0) is in none
+COVER = {
+    "cropland": (40,),
+    "trees": (10,),
+    "urban": (50,),
+    "wetland_water": (80, 90, 95),
+    "other": (20, 30, 60, 70, 100),
+}
 DB_RANGE = (-35.0, 5.0)
 
 
