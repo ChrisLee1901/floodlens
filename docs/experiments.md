@@ -34,3 +34,25 @@ Luật giữ/bỏ: `docs/superpowers/plans/phases/phase-2b-toi-uu.md`, mục "Lu
 | 3.000 (v1) | 2.555 | 0,3776 |
 
 Từ 1.500 lên 3.000: +0,0104 (khoảng 90% theo activation: +0,0048 đến +0,0161), vượt ngưỡng 0,010 nên **bật E1** (6.000 tile). Sát ngưỡng, và như ghi ở trên, phép so này nghiêng về phía "thêm dữ liệu có ích" vì ít tile cũng là ít bước.
+
+## 2B.1: v1 mất điểm ở đâu
+
+Notebook `diagnose` (commit `40dfedd`, [bản riêng tư](https://www.kaggle.com/code/danhthin/floodlens-diagnose)), số đầy đủ: `experiments/diagnose/v1.json`. Mỗi dòng là mức `val_macro` tăng thêm **nếu sửa hoàn hảo** đúng một loại lỗi. Các dòng chồng nhau nên không cộng được; dòng `edge` và `permanent` theo định nghĩa có thể làm một số trận giảm điểm.
+
+| Loại lỗi | Tăng nếu sửa hết |
+|---|---|
+| Bỏ sót lũ ở chỗ radar thấy **sáng** (cây, nhà, hoặc nước đã rút) | +0,335 |
+| Bỏ dải biên 2 điểm ảnh quanh vùng lũ | +0,084 |
+| Bỏ sót lũ ở chỗ radar thấy **tối** (model sai) | +0,063 |
+| Ngưỡng riêng cho từng trận | +0,031 (một ngưỡng chung: +0,001) |
+| Báo nhầm trên đất trồng | +0,024 |
+| Nước thường xuyên lấy từ nhãn | +0,007 |
+| Bỏ cụm báo nhầm nhỏ hơn 0,5 ha | +0,001 (luật thật bỏ mọi cụm nhỏ: -0,000) |
+
+Ba loại tốn điểm nhất: sót lũ ở chỗ sáng, dải biên, sót lũ ở chỗ tối. Theo bảng ý ↔ loại lỗi đã chốt trước: I1 (chỗ tối) và I4 (chỗ sáng) chạm tới ba loại này; I2 và I3 không chạm, nên xếp cuối vòng. Thứ tự này chỉ quan trọng khi phải cắt vì hết giờ; mọi ý vẫn được sàng lọc.
+
+Số mô tả thêm, không dùng để quyết:
+
+- Cặp ảnh cách nhau > 200 ngày: flood IoU gộp 0,41; ≤ 60 ngày (giống lúc chạy thật): 0,55.
+- Đất trồng: 0,56; nước và đất ngập nước: 0,25; cây: 0,15; đô thị: 0,12. Dốc > 5°: 0,18.
+- E0: trọng số thường 0,3783, EMA 0,3776. Coi như bằng nhau, giữ EMA.
