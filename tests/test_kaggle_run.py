@@ -331,7 +331,8 @@ def sweep_inputs(fake):
     """What a sweep mounts. The first slot of stats_val ran out of time, the second finished."""
     done("floodlens-data", fake, progress("data", True))
     slots = ["stats-train", "stats-val", "stats-val-b", "static-train", "static-val"]
-    for slot in [*slots, "optical-train", "optical-val", *(kaggle_run.SLOTS[n][0] for n in REST)]:
+    rest = [kaggle_run.SLOTS[n][0].removeprefix("aux-") for n in REST]
+    for slot in [*slots, "optical-train", "optical-val", *rest]:
         job = "aux_" + slot.removesuffix("-b").replace("-", "_")
         commit = kaggle_run.PINNED[job] + "0" * 33
         files = progress(job, slot != "stats-val", commit=commit)

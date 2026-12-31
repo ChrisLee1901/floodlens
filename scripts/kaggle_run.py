@@ -39,6 +39,7 @@ KEPT = ("sweep",)  # a session always goes on from the last one, which holds eve
 PINNED = {"data": "ad59e25", "train": "b5b2003"}
 PINNED |= {"aux_stats_train": "18c1031", "aux_stats_val": "18c1031"}
 PINNED |= {"aux_static_train": "43bf090", "aux_static_val": "43bf090"}
+PINNED |= {"aux_stats_train_rest": "29fcea1"}
 PINNED |= {"aux_optical_train": "06272a8", "aux_optical_val": "06272a8"}
 # the extra channels of the sweep's runs. A _rest part is mounted once it is pinned: before that,
 # listing it would stop every sweep with "no finished run"

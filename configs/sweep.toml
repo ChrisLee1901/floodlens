@@ -34,3 +34,8 @@ aux = ["terrain"]
 tiles = 1000
 gpus = 1
 aux = ["optical"]
+
+# Confirmation of I1 against v1 (configs/train.toml [runs.full]): all 3,000 tiles (the default), both GPUs
+[runs.i1_full]
+gpus = 2
+aux = ["stats"]
