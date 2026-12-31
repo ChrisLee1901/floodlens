@@ -27,7 +27,7 @@ PARTS = {
     "stats_train": (("stats", "passes"), {"train": (0, 1000)}),
     "stats_val": (("stats", "passes"), {"val": (0, None), "dry_train": (0, None)}),
 }
-WORKERS = 8  # tiles read at once; set from the timing run
+WORKERS = 16  # tiles read at once; 2.5 s per tile in the timing run (ac9a460)
 COVERED = 0.9  # share of the pixels with both S1 images that must have statistics
 STEP, GROUP, LEVELS = 17, 16, (4, 8, 16)  # timing: every STEPth tile, GROUP tiles per level
 PROJECTED = (851, 620, 1704)  # tiles: screening `train`, `val`, the rest of `train`
