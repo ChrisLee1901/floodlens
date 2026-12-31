@@ -323,13 +323,15 @@ SWEEP_AUX = [
     for p in ("stats-train", "stats-val-b", "static-train", "static-val")
     + ("optical-train", "optical-val")
 ]
+REST = [n for n in kaggle_run.INPUTS["sweep"] if n.endswith("_rest")]  # the pinned ones
+SWEEP_AUX += [f"someone/floodlens-{kaggle_run.SLOTS[n][0]}" for n in REST]
 
 
 def sweep_inputs(fake):
     """What a sweep mounts. The first slot of stats_val ran out of time, the second finished."""
     done("floodlens-data", fake, progress("data", True))
     slots = ["stats-train", "stats-val", "stats-val-b", "static-train", "static-val"]
-    for slot in [*slots, "optical-train", "optical-val"]:
+    for slot in [*slots, "optical-train", "optical-val", *(kaggle_run.SLOTS[n][0] for n in REST)]:
         job = "aux_" + slot.removesuffix("-b").replace("-", "_")
         commit = kaggle_run.PINNED[job] + "0" * 33
         files = progress(job, slot != "stats-val", commit=commit)
@@ -423,3 +425,9 @@ def test_every_aux_part_has_its_own_slots_and_pushes_data_aux(fake):
             m.setenv("FLOODLENS_PART", "")
             exec(cell, scope)
             assert scope["os"].environ["FLOODLENS_PART"] == part
+
+
+def test_a_rest_part_is_mounted_by_the_sweep_only_once_it_is_pinned():
+    """Until then listing it would stop every sweep, whatever it trains."""
+    assert set(kaggle_run.REST_PARTS) <= {f"aux_{p}" for p in kaggle_run.AUX}
+    assert REST == [n for n in kaggle_run.REST_PARTS if n in kaggle_run.PINNED]

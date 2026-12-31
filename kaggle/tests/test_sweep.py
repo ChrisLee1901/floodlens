@@ -2,12 +2,15 @@ import json
 import threading
 import time
 
+import numpy as np
 import pytest
 import sweep
 import train
 from session import Session
 
 import data
+
+UNPACK = data.unpack  # `fake` replaces it
 
 RUNS = """
 [runs.a]
@@ -123,3 +126,19 @@ def test_the_layers_the_runs_need_are_unpacked_from_every_part_that_has_them(
     sweep.main(tmp_path / "out", unpacked=tmp_path / "tiles", gpus=1)
     parts = [tmp_path / f"aux_{p}" / "stats" for p in ("stats_train", "stats_val")]
     assert seen == [(tmp_path / "data", tmp_path / "tiles"), (parts, tmp_path / "tiles/stats")]
+
+
+def test_the_two_train_parts_of_a_layer_are_joined(fake, tmp_path, monkeypatch):
+    tiles = data.split_tiles("train", 2)
+    for i, part in enumerate(("stats_train", "stats_train_rest")):
+        folder = tmp_path / f"aux_{part}" / "stats"
+        folder.mkdir(parents=True)
+        data.write_split("train", {tiles[i]: np.full((4, 2, 2), i + 1, "uint8")}, folder)
+    found = lambda job: tmp_path / job if (tmp_path / job).is_dir() else None  # noqa: E731
+    monkeypatch.setattr(sweep, "find", found)
+    monkeypatch.setattr(data, "unpack", lambda src, dst: isinstance(src, list) and UNPACK(src, dst))
+    fake[0]["x"] = "none"
+    fake[3].write_text('[runs.a]\ngpus = 1\naux = ["stats"]\n', "utf-8")
+    sweep.main(tmp_path / "out", unpacked=tmp_path / "tiles", gpus=1)
+    joined = data.load_split("train", tmp_path / "tiles/stats")
+    assert {n: int(a[0, 0, 0]) for n, a in joined.items()} == {tiles[0]: 1, tiles[1]: 2}

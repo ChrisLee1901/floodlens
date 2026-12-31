@@ -31,6 +31,9 @@ PARTS = {
     "static_val": (("static",), {"val": (0, None), "dry_train": (0, None)}),
     "optical_train": (("optical",), {"train": (0, 1000)}),
     "optical_val": (("optical",), {"val": (0, None), "dry_train": (0, None)}),
+    # the train tiles after the screens', for the confirmations on all 3,000
+    "stats_train_rest": (("stats", "passes"), {"train": (1000, None)}),
+    "static_train_rest": (("static",), {"train": (1000, None)}),
 }
 WORKERS = 16  # tiles read at once; 2.5 s per tile in the timing run (ac9a460)
 OPTICAL_WORKERS = 8  # 16 files per MGRS tile each; Planetary Computer refuses too many requests

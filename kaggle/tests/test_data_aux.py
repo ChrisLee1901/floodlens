@@ -317,3 +317,11 @@ def test_a_refused_optical_read_is_left_not_missing(fake, tmp_path):
     work = tmp_path / "out"
     entry = data_aux.main("optical_train", work, fake.tiles)["splits"]["train"]
     assert entry["missing"] == {} and list(progress(work)["left"]) == [TRAIN[1]]
+
+
+@pytest.mark.parametrize("layer", ["stats", "static"])
+def test_the_rest_part_of_a_layer_takes_the_train_tiles_after_the_screens(layer):
+    layers, splits = data_aux.PARTS[f"{layer}_train"]
+    first, stop = splits["train"]
+    assert (first, stop) == (0, 1000)
+    assert data_aux.PARTS[f"{layer}_train_rest"] == (layers, {"train": (stop, None)})

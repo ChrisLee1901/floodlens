@@ -29,11 +29,10 @@ SLOTS |= {"sweep": ["sweep-a", "sweep-b"], "diagnose": ["diagnose"]}
 INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"]}
 _LAYERS = ["aux_stats_train", "aux_stats_val", "aux_static_train", "aux_static_val"]
 _LAYERS += ["aux_optical_train", "aux_optical_val"]
-INPUTS["sweep"] = ["data", *_LAYERS]  # the extra channels of its runs
 INPUTS |= {"diagnose": ["data", "train"]}
 # = data_aux.PARTS, a test compares them
 AUX = ("timing", "stats_train", "stats_val", "static_train", "static_val")
-AUX += ("optical_train", "optical_val")
+AUX += ("optical_train", "optical_val", "stats_train_rest", "static_train_rest")
 GPU = ("train", "sweep")
 KEPT = ("sweep",)  # a session always goes on from the last one, which holds every earlier run
 # what Phase 2B builds on, whatever code has changed since: the tiles and v1 must not move
@@ -41,6 +40,10 @@ PINNED = {"data": "ad59e25", "train": "b5b2003"}
 PINNED |= {"aux_stats_train": "18c1031", "aux_stats_val": "18c1031"}
 PINNED |= {"aux_static_train": "43bf090", "aux_static_val": "43bf090"}
 PINNED |= {"aux_optical_train": "06272a8", "aux_optical_val": "06272a8"}
+# the extra channels of the sweep's runs. A _rest part is mounted once it is pinned: before that,
+# listing it would stop every sweep with "no finished run"
+REST_PARTS = ("aux_stats_train_rest", "aux_static_train_rest")
+INPUTS["sweep"] = ["data", *_LAYERS, *(p for p in REST_PARTS if p in PINNED)]
 _ALWAYS = ["pyproject.toml", "data/splits.csv", "kaggle/src/session.py", "kaggle/src/data.py"]
 _ALWAYS += [f"src/floodlens/{m}.py" for m in ("types", "preprocess", "metrics", "baselines")]
 _ALWAYS += ["src/floodlens/sentinel.py", "scripts/fetch_gfm.py"]
