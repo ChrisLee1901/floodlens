@@ -334,7 +334,13 @@ def test_hrefs_given_by_the_caller_are_not_searched_again(tmp_path, monkeypatch)
 
 @pytest.mark.parametrize(
     ("message", "waits"),
-    [("503 Service Unavailable", [2, 4, 8]), ("Request rate limited or blocked.", [30, 60, 120])],
+    [
+        ("503 Service Unavailable", [2, 4, 8]),
+        ("Request rate limited or blocked.", [30, 60, 120]),
+        ("HTTP Error 429: Too Many Requests", [30, 60, 120]),
+        ("HTTP response code: 429", [30, 60, 120]),
+        ("no item S1A_054290_rtc", [2, 4, 8]),
+    ],
 )
 def test_a_rate_limit_is_waited_out_much_longer(monkeypatch, message, waits):
     slept: list[float] = []

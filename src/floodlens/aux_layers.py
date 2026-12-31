@@ -4,12 +4,16 @@ Training (kaggle/src/data_aux.py) and live runs store and read the same codes. A
 be made raises context.MissingAux, never zeros.
 """
 
+import re
+import urllib.request
 from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from functools import cache
 
 import numpy as np
+from rasterio.features import geometry_mask
+from rasterio.transform import from_bounds
 from rasterio.warp import Resampling
 
 from floodlens import context, sentinel
@@ -33,6 +37,9 @@ HAND_URL = "https://glo-30-hand.s3.amazonaws.com/v1/2021/{}.tif"
 S2 = "sentinel-2-l2a"
 S2_SCENES = 4  # per MGRS tile, the least cloudy
 S2_BANDS = ("B03", "B08", "B11")  # the order of OPTICAL_RANGES
+S2_BAND_IDS = (2, 7, 11)  # their band_id in the product metadata
+# some older items of baseline >= 04.00 hold values without its +1000: ask their metadata
+BOA_DOUBT = "2022-01-25"  # acquisitions before the day the baseline came into use
 SCL_BAD = (0, 1, 3, 8, 9, 10, 11)  # no data, defective, cloud shadow, cloud, cirrus, snow
 
 
@@ -151,10 +158,18 @@ def _baseline(item: dict) -> str:
     return item["properties"]["s2:processing_baseline"]
 
 
+def _covered(item: dict, area: Area) -> float:
+    """Share of the area's box inside the item's footprint, to two decimals."""
+    inside = geometry_mask(
+        [item["geometry"]], (100, 100), from_bounds(*area.bbox, 100, 100), invert=True
+    )
+    return round(float(inside.mean()), 2)
+
+
 @cache
 def optical_scenes(area: Area, before: date) -> tuple[dict, ...]:
-    """Catalogue items of the composite: `before - 365` to `before - 12`, the S2_SCENES least cloudy
-    of each MGRS tile."""
+    """Catalogue items of the composite: `before - 365` to `before - 12`, S2_SCENES of each MGRS
+    tile: the ones covering most of the area first, then the least cloudy."""
     start, end = before - timedelta(days=DAYS), before - timedelta(days=MIN_GAP)
     # limit: a year over one area fits in one page, so one request
     found = sentinel._search(collection=S2, bbox=area.bbox, datetime=f"{start}/{end}", limit=1000)
@@ -165,11 +180,25 @@ def optical_scenes(area: Area, before: date) -> tuple[dict, ...]:
         if start <= day <= end and all(b in item["assets"] for b in (*S2_BANDS, "SCL")):
             once[p["s2:mgrs_tile"], p["datetime"]] = item
     tiles: dict[str, list[dict]] = {}
+    # a cloudless sliver at an orbit edge must not take the place of a scene of the whole area
     for (tile, _), item in sorted(
-        once.items(), key=lambda kv: (kv[1]["properties"]["eo:cloud_cover"], kv[0])
+        once.items(),
+        key=lambda kv: (-_covered(kv[1], area), kv[1]["properties"]["eo:cloud_cover"], kv[0]),
     ):
         tiles.setdefault(tile, []).append(item)
     return tuple(item for tile in sorted(tiles) for item in tiles[tile][:S2_SCENES])
+
+
+def _boa_offsets(href: str) -> list[int]:
+    """BOA_ADD_OFFSET of S2_BANDS as the product metadata has them; 0 where it has none."""
+
+    def fetch() -> str:
+        with urllib.request.urlopen(href, timeout=30) as r:
+            return r.read().decode()
+
+    text = sentinel._retry(fetch)  # unreadable is ReadFailed, never "no offset"
+    found = dict(re.findall(r'<BOA_ADD_OFFSET band_id="(\d+)">(-?\d+)<', text))
+    return [int(found.get(str(i), 0)) for i in S2_BAND_IDS]
 
 
 def _optical(area: Area, before: date) -> np.ndarray:
@@ -181,9 +210,19 @@ def _optical(area: Area, before: date) -> np.ndarray:
             f"aux_missing: no {S2} item over {area.id} in the year before {before}"
         )
     names = (*S2_BANDS, "SCL")
+    new = [_baseline(i) >= "04.00" for i in items]
+    doubt = [n and i["properties"]["datetime"] < BOA_DOUBT for n, i in zip(new, items, strict=True)]
+    wanted = [i["assets"][n]["href"] for i in items for n in names]
+    wanted += [
+        i["assets"]["product-metadata"]["href"] for i, d in zip(items, doubt, strict=True) if d
+    ]
     # one token for all the files of the area
-    hrefs = iter(context._sign(S2, [i["assets"][n]["href"] for i in items for n in names]))
+    hrefs = iter(context._sign(S2, wanted))
     signed = [{n: next(hrefs) for n in names} for _ in items]
+    # what is added to each band's values: -1000 since baseline 04.00
+    offsets = [
+        _boa_offsets(next(hrefs)) if d else [-1000 * n] * 3 for n, d in zip(new, doubt, strict=True)
+    ]
     transform, shape = sentinel.grid(area)
 
     def read(href: str, resampling: Resampling = Resampling.bilinear) -> np.ndarray:
@@ -196,12 +235,10 @@ def _optical(area: Area, before: date) -> np.ndarray:
     out = []
     with ThreadPoolExecutor(max_workers=4) as pool:
         masks = list(pool.map(clear, signed))
-        for band, (lo, hi) in zip(S2_BANDS, OPTICAL_RANGES.values(), strict=True):
+        for b, (band, (lo, hi)) in enumerate(zip(S2_BANDS, OPTICAL_RANGES.values(), strict=True)):
 
-            def one(i: int, band: str = band) -> np.ndarray:
-                # processing baseline 04.00 added 1000 to every value
-                offset = 1000 if _baseline(items[i]) >= "04.00" else 0
-                values = (read(signed[i][band]) - offset) / 10000
+            def one(i: int, b: int = b, band: str = band) -> np.ndarray:
+                values = (read(signed[i][band]) + offsets[i][b]) / 10000
                 values[~masks[i]] = np.nan
                 return values
 

@@ -1,3 +1,4 @@
+import io
 from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
@@ -220,7 +221,13 @@ def test_a_network_error_is_not_missing(monkeypatch):
         sources.static()
 
 
-def s2(day, tile="48QYD", cloud=10.0, baseline="05.00", name=""):
+def box(east):
+    """A footprint from west of AREA to `east`."""
+    ring = [(105.9, 15.9), (east, 15.9), (east, 16.1), (105.9, 16.1), (105.9, 15.9)]
+    return {"type": "Polygon", "coordinates": [ring]}
+
+
+def s2(day, tile="48QYD", cloud=10.0, baseline="05.00", name="", east=106.1):
     name = name or f"{tile}_{day:%Y%m%d}"
     properties = {
         "datetime": f"{day}T03:00:00Z",
@@ -229,7 +236,8 @@ def s2(day, tile="48QYD", cloud=10.0, baseline="05.00", name=""):
         "s2:processing_baseline": baseline,
     }
     assets = {b: {"href": f"{name}/{b}"} for b in ("B03", "B08", "B11", "SCL")}
-    return {"id": name, "properties": properties, "assets": assets}
+    assets["product-metadata"] = {"href": f"{name}/xml"}
+    return {"id": name, "properties": properties, "assets": assets, "geometry": box(east)}
 
 
 class Optical:
@@ -329,3 +337,60 @@ def test_no_optical_scene_is_missing_but_a_refused_search_is_not(monkeypatch):
     monkeypatch.setattr(sentinel, "_search", refused)
     with pytest.raises(sentinel.ReadFailed):
         composite()
+
+
+def test_scenes_that_cover_the_area_go_before_clearer_slivers(monkeypatch):
+    slivers = [s2(ago(20 + d), cloud=0, east=106.002, name=f"sliver{d}") for d in range(4)]
+    wider = s2(ago(40), cloud=80, east=106.006, name="wider")
+    full = [s2(ago(50 + d), cloud=60 + d, name=f"full{d}") for d in range(3)]
+    Optical(monkeypatch, [*slivers, wider, *full])
+    used = [f["id"] for f in aux_layers.optical_scenes(AREA, BEFORE)]
+    assert used == ["full0", "full1", "full2", "wider"]
+
+
+XML = """<n1:Level-2A_User_Product><PROCESSING_BASELINE>04.00</PROCESSING_BASELINE>
+<BOA_ADD_OFFSET_VALUES_LIST>
+<BOA_ADD_OFFSET band_id="2">-1000</BOA_ADD_OFFSET>
+<BOA_ADD_OFFSET band_id="7">-1000</BOA_ADD_OFFSET>
+<BOA_ADD_OFFSET band_id="11">-1000</BOA_ADD_OFFSET>
+</BOA_ADD_OFFSET_VALUES_LIST></n1:Level-2A_User_Product>"""
+OLD = date(2021, 12, 1)  # the month of a pass before the baseline 04.00 era
+
+
+def metadata(monkeypatch, answer):
+    asked: list[str] = []
+
+    def urlopen(url, timeout):
+        asked.append(url)
+        if isinstance(answer, Exception):
+            raise answer
+        return io.BytesIO(answer.encode())
+
+    monkeypatch.setattr(aux_layers.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(sentinel.time, "sleep", lambda s: None)
+    return asked
+
+
+@pytest.mark.parametrize(("xml", "dn"), [(XML, 2500), ("<PROCESSING_BASELINE/>", 1500)])
+def test_an_old_item_of_baseline_04_has_the_offset_its_metadata_says(monkeypatch, xml, dn):
+    item = s2(ago(30, OLD), baseline="04.00")
+    fake = Optical(monkeypatch, [item], dn={item["id"]: dn})
+    asked = metadata(monkeypatch, xml)
+    out = aux_layers._optical(AREA, OLD)
+    assert reflectance(out[:, 0, 0]) == pytest.approx([0.15] * 3, abs=0.002)
+    assert asked == [f"{item['id']}/xml"] and asked[0] in fake.signed[0]
+
+
+def test_newer_items_and_old_baselines_need_no_metadata(monkeypatch):
+    for before, baseline in ((BEFORE, "05.00"), (OLD, "02.14")):
+        Optical(monkeypatch, [s2(ago(30, before), baseline=baseline)])
+        asked = metadata(monkeypatch, AssertionError("asked"))
+        aux_layers._optical(AREA, before)
+        assert not asked
+
+
+def test_metadata_that_cannot_be_read_is_not_an_offset_of_0(monkeypatch):
+    Optical(monkeypatch, [s2(ago(30, OLD), baseline="04.00")])
+    metadata(monkeypatch, OSError("timeout"))
+    with pytest.raises(sentinel.ReadFailed):
+        aux_layers._optical(AREA, OLD)

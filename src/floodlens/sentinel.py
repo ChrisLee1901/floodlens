@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import time
 import tomllib
 import urllib.request
@@ -52,8 +53,9 @@ def _retry[T](fn: Callable[[], T]) -> T:
         except Exception as e:  # STAC, HTTP and GDAL each raise their own types
             if not delay:
                 raise ReadFailed(f"read_failed: {e}") from e
-            # "Request rate limited or blocked": asking again within seconds only prolongs it
-            time.sleep(refused if "rate limit" in str(e).lower() else delay)
+            # "rate limited", HTTP 429: asking again within seconds only prolongs it
+            limited = re.search(r"rate limit|too many requests|\b429\b", str(e), re.IGNORECASE)
+            time.sleep(refused if limited else delay)
     raise AssertionError("unreachable")
 
 
