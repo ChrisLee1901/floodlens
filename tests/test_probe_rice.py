@@ -1,10 +1,14 @@
+import json
 from datetime import UTC, datetime
 
 import numpy as np
 import probe_rice
 import pytest
 
+from floodlens import aux_layers, sentinel
 from floodlens.context import Context
+from floodlens.preprocess import make_input
+from floodlens.types import CLASSES, Area
 
 
 def context(shape, cropland, seasonal=False):
@@ -61,3 +65,76 @@ def test_rates_are_pooled_over_passes_not_averaged():
 def test_no_valid_cropland_is_not_a_zero_rate():
     got = probe_rice.pooled([{"cropland": 0, "raw": 0, "final": 0}])
     assert got["dry_fp_raw"] is None
+
+
+STATS = [
+    {"name": "diff_vv", "min": -10.0, "max": 10.0},
+    {"name": "z_vh", "min": -5.0, "max": 5.0},
+]
+
+
+class Session:
+    """Stands in for onnxruntime.InferenceSession; keeps what the model was given."""
+
+    def __init__(self, channels):
+        self.name, self.shape, self.seen = "input", ["n", channels, 512, 512], []
+
+    def get_inputs(self):
+        return [self]
+
+    def run(self, _, feed):
+        self.seen.append(feed["input"][0])
+        return [np.zeros((1, 3, 512, 512), "float32")]
+
+
+def test_channels_come_from_the_env_json_beside_the_model(tmp_path):
+    model, env = tmp_path / "model-fp32.onnx", tmp_path / "env.json"
+    assert probe_rice.channels_of(model, Session(4)) == []  # a released file stands alone
+    env.write_text(json.dumps({"settings": {"pre": True}}), "utf-8")  # v1
+    assert probe_rice.channels_of(model, Session(4)) == []
+    with pytest.raises(ValueError, match="takes 6 channels"):  # never scored on a guess
+        probe_rice.channels_of(model, Session(6))
+    env.write_text(json.dumps({"settings": {"aux": ["stats"], "channels": STATS}}), "utf-8")
+    assert probe_rice.channels_of(model, Session(6)) == STATS
+
+
+def test_each_model_gets_its_own_channels_from_the_layers_of_the_pass(monkeypatch):
+    area = Area("a", "a", "a", (108.0, 15.0, 108.1, 15.1), 32649)
+    scene = probe_rice.passes()[0]
+    shape = (512, 512)
+    rng = np.random.default_rng(0)
+    images = {k: rng.uniform(0.001, 0.3, (2, *shape)).astype("float32") for k in ("pre", "post")}
+    codes = {"stats": rng.integers(0, 256, (4, *shape), "uint8")}
+    past = ["one", "two"]
+    read, asked = [], []
+
+    def read_scene(s, _):
+        read.append(s)
+        return images["post" if s is scene else "pre"]
+
+    def load_aux(names, *place):
+        asked.append((list(names), place, list(read)))
+        return codes
+
+    monkeypatch.setattr(sentinel, "read_scene", read_scene)
+    monkeypatch.setattr(aux_layers, "load_aux", load_aux)
+    monkeypatch.setattr(aux_layers, "reference_passes", lambda *a: past)
+    monkeypatch.setattr(probe_rice, "find_reference", lambda *a: scene_before)
+    scene_before = probe_rice.passes()[1]
+    monkeypatch.setattr(probe_rice.context, "load", lambda *a: context(shape, True))
+    gfm = np.full(shape, CLASSES["nodata"], "uint8")
+    monkeypatch.setattr(probe_rice.fetch_gfm, "fetch", lambda *a: (gfm,))
+
+    v1, new = Session(4), Session(6)
+    probe_rice.score_pass(scene, area, {"v1": (v1, []), "new": (new, STATS)}, None)
+    # the passes of the statistics are read one by one before all are held at once
+    assert asked == [(["stats"], (area, scene), past)]
+    plain = make_input(images["pre"], images["post"])
+    np.testing.assert_array_equal(v1.seen[0], plain)
+    want = make_input(images["pre"], images["post"], aux=codes, channels=STATS)
+    assert want.shape[0] == 6
+    np.testing.assert_array_equal(new.seen[0], want)
+
+    asked.clear()
+    probe_rice.score_pass(scene, area, {"v1": (v1, [])}, None)
+    assert asked == []  # a 4-channel model needs no layer
