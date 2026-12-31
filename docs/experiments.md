@@ -69,3 +69,14 @@ Số mô tả thêm, không dùng để quyết:
 | I4 ảnh quang học trước lũ | 0,3682 | +0,005 | -0,005..+0,017 |
 
 Cửa sổ "trước lũ" của I1 và I4 kết thúc ở đầu tháng của ảnh sau (trừ 12 ngày), không theo ngày lũ, vì bản chạy thật không biết ngày đó. Một số ít tile có thể chứa vài lượt chụp lúc đang lũ.
+
+## 2B.2: xác nhận I1 và I2
+
+Đủ dữ liệu, 20 epoch, so với v1 (0,3776) trên 620 tile `val`.
+
+| Ý | val_macro | Chênh với v1 | CI90 | dry_fp_raw |
+|---|---|---|---|---|
+| I1 | 0,4132 | +0,036 | +0,020..+0,054 | chờ đo |
+| I2 | 0,4031 | +0,026 | +0,013..+0,040 | chờ đo |
+
+**Không chạy bước gộp I1+I2.** Trần vòng 2B.2 là 5U = 6,45 giờ phiên, đã dùng 5,56; lượt gộp cần khoảng 1,5 giờ. Theo luật đã chốt, ý chưa xác nhận xong coi là bỏ, nên lấy ý đơn tốt nhất: I1, nếu `dry_fp_raw` qua cổng.
