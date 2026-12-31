@@ -44,35 +44,58 @@ def _decoded(codes: np.ndarray, lo: float, hi: float) -> np.ndarray:
     return lo + (codes.astype("float32") - 1) * ((hi - lo) / 254)
 
 
+_CODES = np.arange(256, dtype="uint8")
+# by code, NaN at 0 (missing): the median in dB and one over the standard deviation
+_MEDIAN = np.where(_CODES > 0, _decoded(_CODES, *DB_RANGE), np.nan).astype("float32")
+_PER_SD = np.where(_CODES > 0, 1 / _decoded(_CODES, *SD_RANGE), np.nan).astype("float32")
+
+
+def _table(name: str, lo: float, hi: float) -> tuple[int, np.ndarray]:
+    """(band of its layer, the channel's value for every code) of a static or optical channel."""
+    if name in COVER:
+        band, value = 0, np.isin(_CODES, COVER[name])
+    elif name in OPTICAL_RANGES:
+        band = list(OPTICAL_RANGES).index(name)
+        value = _decoded(_CODES, *OPTICAL_RANGES[name])
+    else:
+        band = 1 if name == "slope" else 2
+        value = _decoded(_CODES, *(SLOPE_RANGE if name == "slope" else HAND_RANGE))
+    scaled = 4 * (np.clip(value, lo, hi) - lo) / (hi - lo) - 2
+    return band, np.where(_CODES > 0, scaled, 0).astype("float32")
+
+
 def aux_channels(x: np.ndarray, layers: dict[str, np.ndarray], channels: list[dict]) -> np.ndarray:
     """(K, H, W) float32 in -2..2, 0 where missing, one per entry {name, min, max} of `channels`.
 
     x is the (4, H, W) model input, augmented or not: differences are taken from its "after" image.
     layers is {layer: (bands, H, W) codes} of `aux_layers`.
+    Lookup tables by code: this runs for every training crop, on few CPUs.
     """
-    out = []
-    for channel in channels:
+    out = np.empty((len(channels), *x.shape[1:]), "float32")
+    diffs: dict[int, np.ndarray] = {}  # "after" minus median, shared by diff_* and z_*
+    for k, channel in enumerate(channels):
         name, lo, hi = channel["name"], channel["min"], channel["max"]
         codes = layers[LAYER[name]]
-        if name in COVER:
-            value, have = np.isin(codes[0], COVER[name]), codes[0] > 0
-        elif LAYER[name] == "stats":  # bands: median VV, VH, standard deviation VV, VH
-            pol = ("vv", "vh").index(name[-2:])
-            value = x[2 + pol] * STD[pol] + MEAN[pol] - _decoded(codes[pol], *DB_RANGE)
-            have = (x[2 + pol] != 0) & (codes[pol] > 0)
-            if name.startswith("z_"):
-                value = value / _decoded(codes[2 + pol], *SD_RANGE)
-                have &= codes[2 + pol] > 0
-        elif name in OPTICAL_RANGES:
-            band = codes[list(OPTICAL_RANGES).index(name)]
-            value, have = _decoded(band, *OPTICAL_RANGES[name]), band > 0
+        if LAYER[name] != "stats":
+            band, table = _table(name, lo, hi)
+            table.take(codes[band], out=out[k], mode="clip")  # uint8: nothing to clip, faster
+            continue
+        pol = ("vv", "vh").index(name[-2:])  # bands: median VV, VH, standard deviation VV, VH
+        post = x[2 + pol]
+        if pol not in diffs:
+            diffs[pol] = post * STD[pol] + MEAN[pol]
+            diffs[pol] -= _MEDIAN.take(codes[pol], mode="clip")
+        if name.startswith("z_"):
+            value = diffs[pol] * _PER_SD.take(codes[2 + pol], mode="clip")
         else:
-            band = codes[1 if name == "slope" else 2]
-            value = _decoded(band, *(SLOPE_RANGE if name == "slope" else HAND_RANGE))
-            have = band > 0
-        scaled = 4 * (np.clip(value, lo, hi) - lo) / (hi - lo) - 2
-        out.append(np.where(have, scaled, 0).astype("float32"))
-    return np.stack(out)
+            value = diffs[pol].copy()
+        np.clip(value, lo, hi, out=value)
+        value -= lo
+        value *= 4 / (hi - lo)
+        value -= 2
+        np.copyto(value, 0, where=(post == 0) | np.isnan(value))  # no image, no statistics
+        out[k] = value
+    return out
 
 
 def make_input(

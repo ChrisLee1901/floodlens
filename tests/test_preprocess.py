@@ -1,3 +1,6 @@
+import tomllib
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -105,3 +108,61 @@ def test_uint8_round_trip_is_within_a_tenth_of_a_db_and_keeps_nodata():
     np.testing.assert_allclose(preprocess.to_db(back[:-2]), db, atol=0.1)
     # out of range is clipped, never turned into "no data"
     assert preprocess.quantize(np.array([1e-9, 1e3])).tolist() == [1, 255]
+
+
+def straightforward(x, layers, channels):
+    """aux_channels written out value by value: what the lookup tables must give."""
+
+    def decode(codes, lo, hi):
+        return lo + (codes.astype("float32") - 1) * (hi - lo) / 254
+
+    out = []
+    for c in channels:
+        name, lo, hi = c["name"], c["min"], c["max"]
+        codes = layers[preprocess.LAYER[name]]
+        if name in preprocess.COVER:
+            value, have = np.isin(codes[0], preprocess.COVER[name]), codes[0] > 0
+        elif preprocess.LAYER[name] == "stats":
+            pol = ("vv", "vh").index(name[-2:])
+            post = x[2 + pol]
+            value = post * preprocess.STD[pol] + preprocess.MEAN[pol]
+            value = value - decode(codes[pol], *preprocess.DB_RANGE)
+            have = (post != 0) & (codes[pol] > 0)
+            if name.startswith("z_"):
+                value = value / decode(codes[2 + pol], *preprocess.SD_RANGE)
+                have &= codes[2 + pol] > 0
+        else:
+            optical = preprocess.OPTICAL_RANGES
+            ranges = {"slope": preprocess.SLOPE_RANGE, "hand": preprocess.HAND_RANGE} | optical
+            band = {"slope": 1, "hand": 2, "b03": 0, "b08": 1, "b11": 2}[name]
+            value, have = decode(codes[band], *ranges[name]), codes[band] > 0
+        scaled = 4 * (np.clip(value, lo, hi) - lo) / (hi - lo) - 2
+        out.append(np.where(have, scaled, 0))
+    return np.stack(out)
+
+
+def test_the_lookup_tables_give_the_straightforward_values_for_every_code():
+    groups = tomllib.loads(Path("configs/inputs.toml").read_text("utf-8"))
+    channels = [c for group in groups.values() for c in group]
+    rng = np.random.default_rng(0)
+    every = np.arange(256, dtype="uint8").reshape(16, 16)
+    bands = {"stats": 4, "static": 3, "optical": 3}
+    for trial in range(4):
+        layers = {
+            name: np.stack([every if trial == 0 else rng.permutation(every.ravel()).reshape(16, 16)
+                            for _ in range(k)])
+            for name, k in bands.items()
+        }  # fmt: skip
+        x = rng.normal(0, 2, (4, 16, 16)).astype("float32")
+        x[:, 0] = 0  # no image
+        got = preprocess.aux_channels(x, layers, channels)
+        assert got.dtype == np.float32
+        np.testing.assert_allclose(got, straightforward(x, layers, channels), rtol=0, atol=1e-6)
+        turned = {k: np.rot90(v, 1, axes=(1, 2))[:, :, ::-1] for k, v in layers.items()}
+        spun = np.rot90(x, 1, axes=(1, 2))[:, :, ::-1]
+        np.testing.assert_allclose(
+            preprocess.aux_channels(spun, turned, channels),
+            np.rot90(got, 1, axes=(1, 2))[:, :, ::-1],
+            rtol=0,
+            atol=1e-6,
+        )
