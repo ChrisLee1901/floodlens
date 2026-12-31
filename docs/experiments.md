@@ -57,14 +57,15 @@ Số mô tả thêm, không dùng để quyết:
 - Đất trồng: 0,56; nước và đất ngập nước: 0,25; cây: 0,15; đô thị: 0,12. Dốc > 5°: 0,18.
 - E0: trọng số thường 0,3783, EMA 0,3776. Coi như bằng nhau, giữ EMA.
 
-## 2B.2: sàng lọc I1-I3 (2026-12-31)
+## 2B.2: sàng lọc I1-I4 (2026-12-31)
 
-1.000 tile, 20 epoch, seed 0, so với `m0_screen` (0,3627) trên 620 tile `val`. Đây là sàng lọc, chưa phải kết luận giữ/bỏ. Chưa chọn ý nào tới khi có I4.
+1.000 tile, 20 epoch, seed 0, so với `m0_screen` (0,3627) trên 620 tile `val`. Đây là sàng lọc, chưa phải kết luận giữ/bỏ. I1 và I2 (hai ý tăng nhiều nhất) vào vòng xác nhận.
 
 | Ý | val_macro | Chênh | CI90 (bootstrap theo đợt) |
 |---|---|---|---|
 | I1 thống kê nhiều ngày | 0,3968 | +0,034 | +0,018..+0,053 |
 | I2 lớp phủ WorldCover | 0,3727 | +0,010 | -0,005..+0,025 |
 | I3 độ dốc, HAND | 0,3595 | -0,003 | -0,009..+0,002 |
+| I4 ảnh quang học trước lũ | 0,3682 | +0,005 | -0,005..+0,017 |
 
 Cửa sổ "trước lũ" của I1 và I4 kết thúc ở đầu tháng của ảnh sau (trừ 12 ngày), không theo ngày lũ, vì bản chạy thật không biết ngày đó. Một số ít tile có thể chứa vài lượt chụp lúc đang lũ.
