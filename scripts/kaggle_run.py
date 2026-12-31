@@ -1,4 +1,4 @@
-"""Run a notebook on Kaggle until it is finished: python scripts/kaggle_run.py evaluate|sweep
+"""Run a notebook on Kaggle until it is finished: python scripts/kaggle_run.py <notebook>
 
 A run counts as current while the files it uses (USES) are unchanged. To feed a notebook from an
 older run on purpose, add: --input-commit <sha of that run>
@@ -25,8 +25,9 @@ MAX_SESSIONS = 4
 # by the quota can lose its output
 MIN_QUOTA = 6.0
 SLOTS = {"data": ["data", "data-b"], "train": ["train-a", "train-b"], "evaluate": ["evaluate"]}
-SLOTS |= {"sweep": ["sweep-a", "sweep-b"]}
+SLOTS |= {"sweep": ["sweep-a", "sweep-b"], "diagnose": ["diagnose"]}
 INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"], "sweep": ["data"]}
+INPUTS |= {"diagnose": ["data", "train"]}
 GPU = ("train", "sweep")
 KEPT = ("sweep",)  # a session always goes on from the last one, which holds every earlier run
 # what Phase 2B builds on, whatever code has changed since: the tiles and v1 must not move
@@ -45,6 +46,7 @@ USES = {
     "train": [*_ALWAYS, *_TRAIN, "kaggle/train.ipynb"],
     "evaluate": [*_ALWAYS, *_TRAIN, "kaggle/evaluate.ipynb", "configs/baseline.toml"],
     "sweep": [*_ALWAYS, *_TRAIN, "kaggle/src/sweep.py", "configs/sweep.toml", "kaggle/sweep.ipynb"],
+    "diagnose": [*_ALWAYS, *_TRAIN, "kaggle/src/diagnose.py", "kaggle/diagnose.ipynb"],
 }
 ACTIVE = ("QUEUED", "RUNNING", "NEW_SCRIPT", "CANCEL_REQUESTED")
 # everything but the tiles and the checkpoints, which stay on Kaggle; a training has folders

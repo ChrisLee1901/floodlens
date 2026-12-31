@@ -59,7 +59,7 @@ def _sign(collection: str, hrefs: list[str]) -> list[str]:
     return [f"{h}?{token}" for h in hrefs]
 
 
-def _layer(
+def _sparse_layer(
     area: Area,
     collection: str,
     asset: str,
@@ -67,6 +67,7 @@ def _layer(
     src_nodata: float | None = None,
     keep: Callable[[str], bool] = lambda item_id: True,
 ) -> np.ndarray:
+    """One layer on the area's grid, NaN where no item has data; raises only when there is none."""
     items = sentinel._search(collection=collection, bbox=area.bbox)
     hrefs = [f["assets"][asset]["href"] for f in items if keep(f["id"])]
     if not hrefs:
@@ -76,6 +77,19 @@ def _layer(
     for href in _sign(collection, hrefs):
         part = sentinel._read(href, area.epsg, transform, shape, resampling, src_nodata)
         np.copyto(out, part, where=np.isnan(out))
+    return out
+
+
+def _layer(
+    area: Area,
+    collection: str,
+    asset: str,
+    resampling: Resampling,
+    src_nodata: float | None = None,
+    keep: Callable[[str], bool] = lambda item_id: True,
+) -> np.ndarray:
+    """The same, but a single empty pixel raises: a live run never guesses."""
+    out = _sparse_layer(area, collection, asset, resampling, src_nodata, keep)
     if missing := int(np.isnan(out).sum()):
         raise MissingAux(f"aux_missing: {collection} leaves {missing} pixels of {area.id} empty")
     return out

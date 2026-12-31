@@ -259,6 +259,18 @@ def test_only_files_a_notebook_uses_make_its_run_old(tmp_path, monkeypatch):
     assert not kaggle_run.same_code("data", trained, locked)
 
 
+def test_diagnose_is_a_private_cpu_notebook_on_the_pinned_inputs(fake):
+    done("floodlens-data", fake, progress("data", True, commit=kaggle_run.PINNED["data"]))
+    done("floodlens-train-a", fake, progress("train", True, commit=kaggle_run.PINNED["train"]))
+    fake.quota = 0.0  # CPU: no GPU quota needed
+    fake.plan = [(["COMPLETE"], progress("diagnose", True))]
+    kaggle_run.main(["diagnose"])
+    ((meta, _, args),) = fake.pushed
+    assert meta["id"] == "someone/floodlens-diagnose"
+    assert meta["is_private"] and not meta["enable_gpu"] and "--accelerator" not in args
+    assert meta["kernel_sources"] == ["someone/floodlens-data", "someone/floodlens-train-a"]
+
+
 def test_the_listed_files_exist():
     for paths in kaggle_run.USES.values():
         for path in paths:

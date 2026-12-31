@@ -13,6 +13,7 @@ TITLES = {
     "train": "floodlens: train the flood segmentation model (GPU)",
     "evaluate": "floodlens: export to ONNX and score on Vietnam 2024 (CPU)",
     "sweep": "floodlens: train and compare the ideas of Phase 2B (GPU)",
+    "diagnose": "floodlens: where the model loses points (CPU)",
 }
 COMMIT_LINE = "COMMIT = "
 SETUP = f"""\
