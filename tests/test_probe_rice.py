@@ -138,3 +138,28 @@ def test_each_model_gets_its_own_channels_from_the_layers_of_the_pass(monkeypatc
     asked.clear()
     probe_rice.score_pass(scene, area, {"v1": (v1, [])}, None)
     assert asked == []  # a 4-channel model needs no layer
+
+
+def test_land_cover_channels_come_from_the_static_layer_of_the_pass(monkeypatch):
+    """The path of i2: one-hot WorldCover, next to a model that needs no layer."""
+    area = Area("a", "a", "a", (108.0, 15.0, 108.1, 15.1), 32649)
+    scene = probe_rice.passes()[0]
+    shape = (512, 512)
+    image = np.full((2, *shape), 0.05, "float32")
+    static = np.zeros((3, *shape), "uint8")
+    static[0, :256] = 40  # cropland above, 80 (water) below
+    static[0, 256:] = 80
+    asked = []
+    monkeypatch.setattr(sentinel, "read_scene", lambda *a: image)
+    monkeypatch.setattr(aux_layers, "load_aux", lambda n, *a: asked.append(n) or {"static": static})
+    monkeypatch.setattr(probe_rice, "find_reference", lambda *a: scene)
+    monkeypatch.setattr(probe_rice.context, "load", lambda *a: context(shape, True))
+    monkeypatch.setattr(probe_rice.fetch_gfm, "fetch", lambda *a: (np.zeros(shape, "uint8"),))
+    cover = [{"name": n, "min": 0.0, "max": 1.0} for n in ("cropland", "wetland_water")]
+    v1, new = Session(4), Session(6)
+    probe_rice.score_pass(scene, area, {"v1": (v1, []), "i2": (new, cover)}, None)
+    assert asked == [["static"]]
+    assert v1.seen[0].shape == (4, *shape)
+    on, off = new.seen[0][4:, 0, 0], new.seen[0][4:, 511, 0]
+    np.testing.assert_array_equal(on, [2.0, -2.0])
+    np.testing.assert_array_equal(off, [-2.0, 2.0])

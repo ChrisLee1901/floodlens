@@ -130,7 +130,13 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--model", action="append", required=True, help="name=path.onnx")
     args = parser.parse_args()
-    paths = {name: Path(p) for name, p in (m.split("=", 1) for m in args.model)}
+    result = probe({name: Path(p) for name, p in (m.split("=", 1) for m in args.model)})
+    args.out.write_text(json.dumps(result, indent=1) + "\n", "utf-8", newline="\n")
+    print(json.dumps(result["pooled"], indent=1))
+
+
+def probe(paths: dict[str, Path]) -> dict:
+    """The result of the models {name: path.onnx} over all passes."""
     sessions = {name: ort.InferenceSession(p) for name, p in paths.items()}
     models = {name: (s, channels_of(paths[name], s)) for name, s in sessions.items()}
     areas, cfg = sentinel.load_areas(), load_config()
@@ -150,8 +156,7 @@ def main() -> None:
         },
         "passes": rows,
     }
-    args.out.write_text(json.dumps(result, indent=1) + "\n", "utf-8", newline="\n")
-    print(json.dumps(result["pooled"], indent=1))
+    return result
 
 
 if __name__ == "__main__":

@@ -432,3 +432,18 @@ def test_a_rest_part_is_mounted_by_the_sweep_only_once_it_is_pinned():
     """Until then listing it would stop every sweep, whatever it trains."""
     assert set(kaggle_run.REST_PARTS) <= {f"aux_{p}" for p in kaggle_run.AUX}
     assert REST == [n for n in kaggle_run.REST_PARTS if n in kaggle_run.PINNED]
+
+
+def test_probe_is_a_private_cpu_notebook_on_the_pinned_models(fake, tmp_path):
+    pins = kaggle_run.PINNED_FOR["probe"]
+    done("floodlens-evaluate", fake, progress("evaluate", True, commit=pins["evaluate"] + "0" * 33))
+    done("floodlens-sweep-a", fake, progress("sweep", True, commit=pins["sweep"] + "0" * 33))
+    (tmp_path / "experiments").mkdir()
+    fake.quota = 0.0  # CPU
+    fake.plan = [(["COMPLETE"], progress("probe", True) | {"dry_fp.json": "{}"})]
+    kaggle_run.main(["probe"])
+    ((meta, _, args),) = fake.pushed
+    assert meta["id"] == "someone/floodlens-probe" and meta["code_file"] == "probe.ipynb"
+    assert meta["is_private"] and not meta["enable_gpu"] and "--accelerator" not in args
+    assert meta["kernel_sources"] == ["someone/floodlens-evaluate", "someone/floodlens-sweep-a"]
+    assert (tmp_path / "experiments/dry_fp-i1_full.json").read_text() == "{}"

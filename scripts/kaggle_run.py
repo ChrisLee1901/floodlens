@@ -25,11 +25,11 @@ MAX_SESSIONS = 4
 # by the quota can lose its output
 MIN_QUOTA = 6.0
 SLOTS = {"data": ["data", "data-b"], "train": ["train-a", "train-b"], "evaluate": ["evaluate"]}
-SLOTS |= {"sweep": ["sweep-a", "sweep-b"], "diagnose": ["diagnose"]}
+SLOTS |= {"sweep": ["sweep-a", "sweep-b"], "diagnose": ["diagnose"], "probe": ["probe"]}
 INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"]}
 _LAYERS = ["aux_stats_train", "aux_stats_val", "aux_static_train", "aux_static_val"]
 _LAYERS += ["aux_optical_train", "aux_optical_val"]
-INPUTS |= {"diagnose": ["data", "train"]}
+INPUTS |= {"diagnose": ["data", "train"], "probe": ["evaluate", "sweep"]}
 # = data_aux.PARTS, a test compares them
 AUX = ("timing", "stats_train", "stats_val", "static_train", "static_val")
 AUX += ("optical_train", "optical_val", "stats_train_rest", "static_train_rest")
@@ -41,6 +41,8 @@ PINNED |= {"aux_stats_train": "18c1031", "aux_stats_val": "18c1031"}
 PINNED |= {"aux_static_train": "43bf090", "aux_static_val": "43bf090"}
 PINNED |= {"aux_stats_train_rest": "29fcea1", "aux_static_train_rest": "a7751b9"}
 PINNED |= {"aux_optical_train": "06272a8", "aux_optical_val": "06272a8"}
+# the runs holding the models a notebook scores; their names stay commands, unlike PINNED's
+PINNED_FOR = {"probe": {"evaluate": "3e177fb", "sweep": "02389dc"}}
 # the extra channels of the sweep's runs. A _rest part is mounted once it is pinned: before that,
 # listing it would stop every sweep with "no finished run"
 REST_PARTS = ("aux_stats_train_rest", "aux_static_train_rest")
@@ -61,6 +63,9 @@ USES = {
     "sweep": [*_ALWAYS, *_TRAIN, "kaggle/src/sweep.py", "configs/sweep.toml", "kaggle/sweep.ipynb"]
     + ["src/floodlens/aux_layers.py", "kaggle/src/data_aux.py"],
     "diagnose": [*_ALWAYS, *_TRAIN, "kaggle/src/diagnose.py", "kaggle/diagnose.ipynb"],
+    "probe": [*_ALWAYS, *_TRAIN, "kaggle/src/probe.py", "kaggle/probe.ipynb"]
+    + ["scripts/probe_rice.py", "src/floodlens/aux_layers.py", "src/floodlens/pipeline.py"]
+    + ["configs/baseline.toml"],
 }
 for _part in AUX:  # one notebook file, data_aux, in two slots per part
     _slug = f"aux-{_part.replace('_', '-')}"
@@ -240,6 +245,10 @@ def run(name: str, input_commit: str | None = None, gpu_hours: float = MIN_QUOTA
                 if name == "data":
                     shutil.copy(folder / "baseline.toml", ROOT / "configs" / "baseline.toml")
                     print("configs/baseline.toml updated: commit and push it before `evaluate`")
+                if name == "probe":
+                    shutil.copy(
+                        folder / "dry_fp.json", ROOT / "experiments" / "dry_fp-i1_full.json"
+                    )
                 print(f"finished: {folder}")
                 return
             # other code, but there is a checkpoint or earlier runs to go on from
@@ -252,7 +261,10 @@ def run(name: str, input_commit: str | None = None, gpu_hours: float = MIN_QUOTA
             goes_on = latest and not error and not ends[latest]["finished"]
             commit = ends[latest]["commit"] if latest and goes_on else here
             current = next(s for s in SLOTS[name] if s != latest or len(SLOTS[name]) == 1)
-            sources = [finished_input(owner, i, commit, input_commit) for i in INPUTS[name]]
+            pins = PINNED_FOR.get(name, {})
+            sources = [
+                finished_input(owner, i, commit, input_commit or pins.get(i)) for i in INPUTS[name]
+            ]
             if name in GPU:
                 check_quota(gpu_hours)
             push(name, current, owner, sources + ([kernels[latest]] if latest else []), commit)

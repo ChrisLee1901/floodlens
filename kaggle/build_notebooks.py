@@ -15,6 +15,7 @@ TITLES = {
     "sweep": "floodlens: train and compare the ideas of Phase 2B (GPU)",
     "diagnose": "floodlens: where the model loses points (CPU)",
     "data_aux": "floodlens: extra input layers (CPU)",
+    "probe": "floodlens: false alarms on dry-season cropland (CPU)",
 }
 COMMIT_LINE = "COMMIT = "
 SETUP = f"""\
