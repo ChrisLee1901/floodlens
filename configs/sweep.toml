@@ -1,0 +1,15 @@
+# Runs of Phase 2B, in the order they are trained. Every value not written here is that of
+# configs/train.toml, which is frozen: it is the recipe of v1. Never edit or reuse the id of a run
+# that has started; add a new one. Ids: letters, digits, _ (kaggle_run.py downloads no other folder).
+
+[runs.m0_1500] # learning curve; the longest first, so the two GPUs end together
+tiles = 1500
+gpus = 1
+
+[runs.m0_750]
+tiles = 750
+gpus = 1
+
+[runs.m0_screen]
+tiles = 1000
+gpus = 1

@@ -213,6 +213,7 @@ def test_train_then_resume_gives_the_same_model_as_one_run(folder, tmp_path):
 
     half = train.main(first, folder, epochs=2, session_class=OutOfTime, **SMALL)
     assert not half["finished"] and half["epoch"] == 1
+    assert not (first / "best.pt").exists()  # only the last epoch is scored
     rest = train.main(tmp_path / "s2", folder, previous=first, epochs=2, **SMALL)
     assert rest["finished"] and rest["epoch"] == 2 and rest["session"] == 2
 
@@ -229,11 +230,13 @@ def test_train_then_resume_gives_the_same_model_as_one_run(folder, tmp_path):
     assert env["dry_train_tiles"] == 1 and len(env["splits_sha256"]) == 64
     assert env["onnx_vs_torch_max_logit_gap"] <= 1e-3
 
-    # val_per_tile.json is that of the best epoch
+    # only the last epoch is scored, and best.pt and val_per_tile.json are its
+    assert rows[0]["val_macro"] == rows[0]["val_flood_iou"] == ""
+    assert load(tmp_path / "s2/best.pt")["epoch"] == 2
     per_tile = json.loads((tmp_path / "s2/val_per_tile.json").read_text())
     assert set(per_tile) == set(event_tiles("val", 3))
     macro = train.macro_flood_iou({"e": np.array(list(per_tile.values()))})
-    assert max(float(r["val_macro"]) for r in rows) == pytest.approx(macro, abs=1e-5)
+    assert float(rows[1]["val_macro"]) == pytest.approx(macro, abs=1e-5)
 
 
 def test_the_saved_model_is_the_moving_average(folder, tmp_path):
@@ -356,6 +359,112 @@ def test_a_session_that_is_over_before_the_first_epoch_is_no_error(folder, tmp_p
     assert not p["finished"] and p["epoch"] == 0 and "error" not in p
 
 
+def test_a_crash_between_best_and_checkpoint_is_repaired(folder, tmp_path):
+    class OutOfTime(Session):
+        def run_epochs(self, start, total, step):
+            super().run_epochs(start, 1, step)
+            return False
+
+    one = tmp_path / "s1"
+    train.main(one, folder, epochs=2, session_class=OutOfTime, **SMALL)
+    # the session saved best.pt of epoch 2 and died before the checkpoint
+    torch.save({"model": {}, "epoch": 2}, one / "best.pt")
+    (one / "val_per_tile.json").write_text("{}", "utf-8")
+    assert train.main(tmp_path / "s2", folder, previous=one, epochs=2, **SMALL)["finished"]
+    assert load(tmp_path / "s2/best.pt")["model"]
+    assert json.loads((tmp_path / "s2/val_per_tile.json").read_text())
+
+
+# --- settings of a run
+
+
+def test_the_runs_of_v1_keep_their_settings_and_the_curve_runs_are_small():
+    full = train.run_config("full")
+    assert full == {
+        "epochs": 20,
+        "per_tile": 4,
+        "batch": 16,
+        "lr": 1e-3,
+        "ema": 0.999,
+        "shares": {"flood": 0.5, "no_flood": 0.4, "dry": 0.1},
+        "pre": True,
+        "dry": True,
+        "tiles": 3000,
+        "gpus": 2,
+    }
+    assert train.run_config("m0_750") == full | {"tiles": 750, "gpus": 1}
+
+
+def sweep_file(tmp_path, monkeypatch, text):
+    path = tmp_path / "sweep.toml"
+    path.write_text(text, "utf-8")
+    monkeypatch.setattr(train, "SWEEP", path)
+
+
+def test_an_unknown_setting_is_an_error(tmp_path, monkeypatch):
+    sweep_file(tmp_path, monkeypatch, "[runs.x]\ntile = 5\n")
+    with pytest.raises(ValueError, match="tile"):
+        train.run_config("x")
+
+
+def test_tiles_takes_the_lowest_ranks_and_all_of_dry_train(folder, tmp_path, monkeypatch):
+    sweep_file(tmp_path, monkeypatch, "[runs.one]\ntiles = 1\ngpus = 1\n")
+    seen = []
+
+    class Spy(train.Crops):
+        def __init__(self, tiles, *args, **kwargs):
+            seen.extend(tiles)
+            super().__init__(tiles, *args, **kwargs)
+
+    monkeypatch.setattr(train, "Crops", Spy)
+    assert train.main(tmp_path / "out", folder, run="one", epochs=1, **SMALL)["finished"]
+    dry = next(iter(data._dry_passes().values())).names[0]
+    assert seen == [*data.split_tiles("train", 1), dry]
+    env = json.loads((tmp_path / "out/env.json").read_text())
+    assert env["train_tiles"] == 2 and env["dry_train_tiles"] == 1
+    assert env["settings"]["tiles"] == 1 and env["settings"]["gpus"] == 1
+
+
+# --- start(): one run in processes of its own
+
+
+def test_start_on_one_gpu_needs_no_torch_launcher(tmp_path, monkeypatch):
+    calls = []
+
+    def follow(cmd, env, tag):
+        calls.append((cmd, env, tag))
+        Session(tmp_path / "w/m0_750", "m0_750", elapsed0=0).write(finished=True)
+        return 0
+
+    monkeypatch.setattr(train, "follow", follow)
+    assert train.start("m0_750", tmp_path / "w", tmp_path / "tiles", gpu=1) == (True, None)
+    ((cmd, env, tag),) = calls
+    assert "torch.distributed.run" not in cmd and cmd[1] == "kaggle/src/train.py"
+    assert cmd[2:] == ["m0_750", str(tmp_path / "w/m0_750"), str(tmp_path / "tiles")]
+    assert env == {"RANK": "0", "WORLD_SIZE": "1", "LOCAL_RANK": "0", "CUDA_VISIBLE_DEVICES": "1"}
+    assert tag == "[m0_750] "
+    # a finished run is not started again
+    assert train.start("m0_750", tmp_path / "w", tmp_path / "tiles", gpu=1) == (True, None)
+    assert len(calls) == 1
+
+
+def test_start_refuses_a_changed_setting_and_a_hyphen(tmp_path, monkeypatch):
+    monkeypatch.setattr(train, "follow", lambda cmd, env=None, tag="": 1)
+    tiles = tmp_path / "tiles"
+    failed = (False, "exit code 1, see the log")
+    assert train.start("m0_750", tmp_path, tiles, gpu=0) == failed
+    stored = json.loads((tmp_path / "m0_750/config.json").read_text())
+    assert stored == train.run_config("m0_750")
+    del stored["tiles"]  # a key that did not exist when the run started is legal
+    (tmp_path / "m0_750/config.json").write_text(json.dumps(stored))
+    assert train.start("m0_750", tmp_path, tiles, gpu=0) == failed
+    (tmp_path / "m0_750/config.json").write_text(json.dumps(stored | {"lr": 1}))
+    with pytest.raises(ValueError, match="lr"):
+        train.start("m0_750", tmp_path, tiles, gpu=0)
+    with pytest.raises(ValueError, match="m0-750"):
+        train.start("m0-750", tmp_path, tiles, gpu=0)
+
+
 # --- launch(): the notebook's side
 
 
@@ -441,6 +550,9 @@ def test_follow_passes_the_output_on_and_stops_a_silent_process(capfd):
     assert train.follow([sys.executable, "-c", hang], silence=3) != 0
     out = capfd.readouterr().out
     assert "epoch 1" in out and "no output for 3 s" in out
+    cmd = [sys.executable, "-c", "import os; print(os.environ['X'])"]
+    assert train.follow(cmd, env={"X": "seen"}, tag="[m0] ") == 0
+    assert "[m0] seen" in capfd.readouterr().out
 
 
 def test_loss_falls_in_20_steps():

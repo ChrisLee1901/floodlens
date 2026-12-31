@@ -1,9 +1,10 @@
-"""Train the runs of configs/train.toml: U-Net ResNet18, 4 channels (pre VV, VH, post VV, VH),
-3 classes. The moving average of the weights is scored by val_macro, kept and exported to ONNX.
+"""Train the runs of configs/train.toml and configs/sweep.toml: U-Net ResNet18, 4 channels (pre VV,
+VH, post VV, VH), 3 classes. After the last epoch the moving average of the weights is scored by
+val_macro, kept and exported to ONNX.
 
 Checkpoint after every epoch; a session that runs out of time is continued by the next one.
-The notebook runs launch(): it trains one run after the other, each in its own folder, by starting
-this file once per GPU (main).
+The train notebook runs launch() (train.toml), the sweep notebook kaggle/src/sweep.py; both train a
+run in its own folder, by starting this file once per GPU (start, then main).
 """
 
 import contextlib
@@ -48,6 +49,9 @@ from matplotlib import pyplot as plt  # noqa: E402
 from matplotlib.colors import ListedColormap  # noqa: E402
 
 CONFIG = Path("configs/train.toml")
+SWEEP = Path("configs/sweep.toml")
+# what a run may set beside the keys of configs/train.toml; the defaults are v1
+DEFAULTS = {"pre": True, "dry": True, "tiles": 3000, "gpus": 2}
 SEED = 0
 # a guard for the weekly quota, not a verdict on the model (ADR 0004): speed the run up or raise
 # this, push, and the next run goes on from the checkpoint
@@ -266,8 +270,9 @@ def _curves(work: Path, history: list[dict]) -> None:
     epochs = [h["epoch"] for h in history]
     left.plot(epochs, [h["loss"] for h in history])
     left.set(xlabel="epoch", title="Training loss (cross-entropy + Dice)")
-    right.plot(epochs, [h["val_macro"] for h in history], label="mean over events (val_macro)")
-    right.plot(epochs, [h["val_flood_iou"] for h in history], label="all pixels pooled")
+    # only the last epoch is scored: without a marker one point is invisible
+    for key, label in (("val_macro", "mean over events (val_macro)"), ("val_flood_iou", "pooled")):
+        right.plot(epochs, [h[key] for h in history], marker="o", label=label)
     right.set(xlabel="epoch", title="Flood IoU on val", ylim=(0, 1))
     right.legend()
     fig.savefig(work / "curves.png", dpi=120)
@@ -320,6 +325,31 @@ def environment() -> dict:
     }
 
 
+def run_config(run: str) -> dict:
+    """The settings of one run: DEFAULTS, configs/train.toml, then the run's own table."""
+    config = tomllib.loads(CONFIG.read_text("utf-8"))
+    own = (config.pop("runs") | tomllib.loads(SWEEP.read_text("utf-8"))["runs"])[run]
+    if unknown := own.keys() - config.keys() - DEFAULTS.keys():
+        raise ValueError(f"run {run}: unknown settings {sorted(unknown)}")  # else it trains M0
+    return DEFAULTS | config | own
+
+
+def stored_config(run: str, work: Path) -> Path:
+    """work/<run>/config.json, checked against run_config on the keys it has."""
+    config, path = run_config(run), work / run / "config.json"
+    if path.exists():
+        old = json.loads(path.read_text("utf-8"))
+        if changed := [k for k, v in old.items() if config.get(k) != v]:
+            raise ValueError(f"run {run} started with other settings {changed}: add a new run id")
+    return path
+
+
+def ended(folder: Path) -> dict:
+    """progress.json of a run's folder, {} before the run wrote one."""
+    path = folder / "progress.json"
+    return json.loads(path.read_text("utf-8")) if path.exists() else {}
+
+
 def main(
     work: Path,
     tiles_dir: Path,
@@ -343,8 +373,7 @@ def main(
         torch.cuda.set_device(int(os.environ.get("LOCAL_RANK", 0)))  # what "cuda" means from here
     if world > 1:
         dist.init_process_group("nccl" if device.type == "cuda" else "gloo")
-    config = tomllib.loads(CONFIG.read_text("utf-8"))
-    flags = config["runs"][run]
+    config = run_config(run)
     epochs = int(epochs or config["epochs"])
     per_tile, batch = int(per_tile or config["per_tile"]), int(batch or config["batch"])
     env = environment()
@@ -367,7 +396,9 @@ def main(
     opened = session.elapsed()
 
     train_tiles, val_tiles = (data.load_split(s, tiles_dir) for s in ("train", "val"))
-    dry_tiles = data.load_split("dry_train", tiles_dir) if flags["dry"] else {}
+    names = set(data.split_tiles("train", config["tiles"]))  # the first by rank
+    train_tiles = {n: t for n, t in train_tiles.items() if n in names}
+    dry_tiles = data.load_split("dry_train", tiles_dir) if config["dry"] else {}
     train_tiles |= dry_tiles  # ADR 0011: the same arrays, not a copy
     # val_macro is NaN or not by the labels alone: fail here, not after an epoch
     scores({n: confusion(t[4], t[4]) for n, t in val_tiles.items()})
@@ -382,7 +413,7 @@ def main(
         max_hours = MAX_GPU_HOURS if device.type == "cuda" else math.inf
     torch.manual_seed(SEED)
     checkpoint = next(previous.glob("checkpoint.pt"), None) if previous else None
-    model = build_model(None if checkpoint else weights, flags["pre"]).to(device)
+    model = build_model(None if checkpoint else weights, config["pre"]).to(device)
     if world > 1 and device.type == "cuda":
         model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model)  # GPU only
     average = get_ema_multi_avg_fn(config["ema"])
@@ -398,8 +429,10 @@ def main(
         scaler.load_state_dict(saved["scaler"])
         history = saved["history"]
         # all of them: this session may train no epoch, and the next one resumes from here
+        # the other two exist only once the last epoch has been scored
         for name in ("checkpoint.pt", "best.pt", "val_per_tile.json"):
-            (work / name).write_bytes(checkpoint.with_name(name).read_bytes())
+            if (old := checkpoint.with_name(name)).exists():
+                (work / name).write_bytes(old.read_bytes())
         _write_metrics(work, history)
         print(f"resuming after epoch {len(history)}")
 
@@ -424,25 +457,29 @@ def main(
             scaler.update()
             ema.update_parameters(model)
             losses.append(loss.detach())
-        mine = dict(list(val_tiles.items())[rank::world])
+        last = epoch + 1 == epochs  # only this one is scored: val picks no epoch
+        mine = dict(list(val_tiles.items())[rank::world]) if last else {}
         loss = torch.stack(losses).mean().item()
         parts = _gathered((loss, validate(ema.module, mine, device)))
-        scored = {n: c for _, part in parts for n, c in part.items()}
-        per_tile_val = {n: scored[n] for n in val_tiles}
-        macro, pooled = scores(per_tile_val)
-        best = max((h["val_macro"] for h in history), default=-1.0)
+        per_tile_val, macro, pooled = {}, None, None
+        if last:
+            scored = {n: c for _, part in parts for n, c in part.items()}
+            per_tile_val = {n: scored[n] for n in val_tiles}
+            macro, pooled = (round(v, 5) for v in scores(per_tile_val))
         history.append(
             {
                 "epoch": epoch + 1,
                 "loss": round(sum(loss for loss, _ in parts) / world, 5),
-                "val_macro": round(macro, 5),
-                "val_flood_iou": round(pooled, 5),
+                "val_macro": macro,
+                "val_flood_iou": pooled,
                 "lr": round(lr, 7),
                 "seconds": round(session.elapsed() - began, 1),
             }
         )
         print(" | ".join(f"{k} {v}" for k, v in history[-1].items()), flush=True)
-        if history[-1]["val_macro"] > best:
+        # written before the checkpoint: after a crash in between, the epoch is repeated and
+        # writes them again
+        if last:
             _save(work / "best.pt", {"model": ema.module.state_dict(), "epoch": epoch + 1})
             counts = {n: c.tolist() for n, c in per_tile_val.items()}
             (work / "val_per_tile.json").write_text(json.dumps(counts), "utf-8")
@@ -473,11 +510,11 @@ def main(
     if over:
         print(f"STOPPED: {over}", flush=True)
         session.write(finished=False, epoch=len(history), error=over)
-    if over or not history:  # no history: the session was over before the first epoch
+    if over or not done:  # a half-trained run has no best.pt to export
         return json.loads((work / "progress.json").read_text("utf-8"))
 
     try:
-        model = build_model(None, flags["pre"]).to(device)  # without the training wrappers
+        model = build_model(None, config["pre"]).to(device)  # without the training wrappers
         model.load_state_dict(torch.load(work / "best.pt", weights_only=True)["model"])
         _curves(work, history)
         _samples(work, model, val_tiles, device)
@@ -492,8 +529,8 @@ def main(
             "epochs": len(history),
             "processes": world,
             "gpu_hours_this_session": round((session.elapsed() - opened) / 3600, 3),
-            "settings": {"batch": batch, "crop": crop, "crops_per_tile": per_tile}
-            | {k: config[k] for k in ("lr", "ema", "shares")},
+            "settings": config
+            | {"epochs": epochs, "batch": batch, "per_tile": per_tile, "crop": crop},
             "seed": SEED,
             "weights": weights,
             "onnx_vs_torch_max_logit_gap": gap,
@@ -507,12 +544,15 @@ def main(
     return json.loads((work / "progress.json").read_text("utf-8"))
 
 
-def follow(cmd: list[str], silence: float = SILENCE) -> int:
+def follow(
+    cmd: list[str], silence: float = SILENCE, env: dict[str, str] | None = None, tag: str = ""
+) -> int:
     """Run cmd, print its output as it comes (the public log), return its exit code.
 
     Stops it after `silence` seconds without a line: a hang would eat the week's GPU quota.
     """
-    env = os.environ | {"PYTHONPATH": os.pathsep.join(sys.path), "PYTHONUNBUFFERED": "1"}
+    path = {"PYTHONPATH": os.pathsep.join(sys.path), "PYTHONUNBUFFERED": "1"}
+    env = os.environ | path | (env or {})
     pipe = subprocess.PIPE
     p = subprocess.Popen(
         cmd, stdout=pipe, stderr=subprocess.STDOUT, encoding="utf-8", errors="replace", env=env
@@ -531,8 +571,43 @@ def follow(cmd: list[str], silence: float = SILENCE) -> int:
     assert p.stdout
     for line in p.stdout:
         heard = time.monotonic()
-        print(line, end="", flush=True)
+        print(tag + line, end="", flush=True)
     return p.wait()
+
+
+def start(
+    run: str, work: Path, unpacked: Path, previous: Path | None = None, gpu: int | None = None
+) -> tuple[bool, str | None]:
+    """Train one run in processes of its own, on one GPU or on all; (finished, error)."""
+    if not run.isidentifier():  # scripts/kaggle_run.py downloads no other folder
+        raise ValueError(f"run id {run}: letters, digits and _ only")
+    config, folder = stored_config(run, work), work / run
+    if not config.exists():
+        folder.mkdir(parents=True, exist_ok=True)
+        config.write_text(json.dumps(run_config(run), indent=1), "utf-8")
+    if ended(folder).get("finished"):
+        print(f"run {run}: finished in an earlier session", flush=True)
+        return True, None
+    args = [run, str(folder), str(unpacked)]
+    if previous and (folder / "progress.json").exists():
+        args.append(str(previous / run))
+    if gpu is None:
+        # with both of these it does not look up the host name, which can hang (--standalone does)
+        here = ["--master-addr=127.0.0.1", "--master-port=29511"]
+        ranks = f"--nproc-per-node={max(1, torch.cuda.device_count())}"
+        cmd = [sys.executable, "-m", "torch.distributed.run", *here, ranks]
+        code = follow([*cmd, "kaggle/src/train.py", *args])
+    else:
+        alone = {"RANK": "0", "WORLD_SIZE": "1", "LOCAL_RANK": "0"}
+        code = follow(
+            [sys.executable, "kaggle/src/train.py", *args],
+            env=alone | {"CUDA_VISIBLE_DEVICES": str(gpu)},
+            tag=f"[{run}] ",
+        )
+    after = ended(folder)
+    if after.get("finished"):  # the exit code alone does not undo a finished run
+        return True, None
+    return False, f"exit code {code}, see the log" if code else after.get("error")
 
 
 def launch(
@@ -555,22 +630,9 @@ def launch(
                 shutil.copytree(previous / run, work / run, copy_function=shutil.copyfile)
     session = Session(work, "train", number=number)
     data.unpack(need("data"), unpacked)
-    # with both of these it does not look up the host name, which can hang (--standalone does)
-    here = ["--master-addr=127.0.0.1", "--master-port=29511"]
-    ranks = f"--nproc-per-node={max(1, torch.cuda.device_count())}"
-    start = [sys.executable, "-m", "torch.distributed.run", *here, ranks]
     for run in runs:
-        progress = work / run / "progress.json"
-        if progress.exists() and json.loads(progress.read_text("utf-8"))["finished"]:
-            print(f"run {run}: finished in an earlier session", flush=True)
-            continue
-        args = [run, str(work / run), str(unpacked)]
-        if previous and progress.exists():
-            args.append(str(previous / run))
-        code = follow([*start, "kaggle/src/train.py", *args])
-        ended = json.loads(progress.read_text("utf-8")) if progress.exists() else {}
-        if not ended.get("finished"):  # the exit code alone does not undo a finished run
-            error = f"exit code {code}, see the log" if code else ended.get("error")
+        done, error = start(run, work, unpacked, previous)
+        if not done:
             info = {"error": f"{run}: {error}"} if error else {}
             session.write(finished=False, run=run, **info)
             break
@@ -580,11 +642,13 @@ def launch(
 
 
 if __name__ == "__main__":
-    if "RANK" in os.environ:  # started by launch()
+    if "RANK" in os.environ:  # started by start()
         name, *folders = sys.argv[1:]
+        workers = 2 * int(os.environ["WORLD_SIZE"])  # 2 per GPU, one GPU or all
         with open(os.devnull, "w") as nowhere:
             quiet = os.environ["RANK"] != "0"  # its errors still show
             with contextlib.redirect_stdout(nowhere) if quiet else contextlib.nullcontext():
-                main(*map(Path, folders), run=name)
+                work, tiles_dir, *previous = map(Path, folders)
+                main(work, tiles_dir, *previous, run=name, workers=workers)
     else:
         launch()

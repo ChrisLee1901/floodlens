@@ -170,6 +170,20 @@ def test_unpacked_splits_are_memory_mapped_and_equal_the_stored_ones(tmp_path):
     assert not list(tiles.glob("vn_dev*")) and not data.DEV_LOG.exists()
 
 
+def test_unpack_reads_many_tiles_in_parallel_into_name_order(tmp_path):
+    out, tiles = tmp_path / "data", tmp_path / "tiles"
+    out.mkdir()
+    names = data.split_tiles("val", 13)[::-1]
+    data.write_split("val", {n: codes(np.full((8, 8), k)) for k, n in enumerate(names)}, out)
+    for split in ("train", "dry_train"):
+        data.write_split(split, {}, out)
+    data.unpack(out, tiles)
+    assert json.loads((tiles / "val.json").read_text("utf-8")) == sorted(names)
+    with np.load(out / "val.npz") as z:
+        for name, got in data.load_split("val", tiles).items():
+            np.testing.assert_array_equal(got, z[name])
+
+
 def test_the_unpacked_path_keeps_the_locks_and_the_log(tmp_path):
     out, tiles = stored(tmp_path), tmp_path / "tiles"
     data.unpack(out, tiles)

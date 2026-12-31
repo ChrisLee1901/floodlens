@@ -12,6 +12,7 @@ import json
 import math
 import shutil
 import subprocess
+import threading
 import time
 import urllib.request
 import zipfile
@@ -132,6 +133,24 @@ def write_split(split: str, tiles: dict[str, np.ndarray], folder: Path) -> None:
         )
 
 
+def _read_into(out: np.ndarray, path: Path, names: list[str]) -> None:
+    """out[i] = tile names[i] of the npz at `path`, four at a time (zlib releases the GIL)."""
+    local, handles = threading.local(), []
+
+    def one(i: int) -> None:
+        if not hasattr(local, "z"):  # a handle per thread
+            local.z = np.load(path)
+            handles.append(local.z)
+        out[i] = local.z[names[i]]
+
+    try:
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(one, range(len(names))))
+    finally:
+        for z in handles:
+            z.close()
+
+
 def unpack(src: Path, dst: Path) -> None:
     """One array file per split under `dst`, for load_split to memory-map.
 
@@ -154,8 +173,7 @@ def unpack(src: Path, dst: Path) -> None:
                 raise RuntimeError(f"not enough free space in {dst} to unpack {split}")
             part = dst / f"{split}.part"
             out = np.lib.format.open_memmap(part, "w+", np.uint8, shape)
-            for i, name in enumerate(names):
-                out[i] = z[name]
+            _read_into(out, src / f"{split}.npz", names)
             out.flush()
             del out  # close the map before the rename
         (dst / f"{split}.json").write_text(json.dumps(names), "utf-8")

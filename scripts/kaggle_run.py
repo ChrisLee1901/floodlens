@@ -1,11 +1,11 @@
-"""Run a notebook on Kaggle until it is finished: python scripts/kaggle_run.py data|train|evaluate
+"""Run a notebook on Kaggle until it is finished: python scripts/kaggle_run.py data|evaluate|sweep
 
 A run counts as current while the files it uses (USES) are unchanged. To feed a notebook from an
 older run on purpose, add: --input-commit <sha of that run>
 
 Checks the quota, pushes kaggle/<name>.ipynb at the current public commit, waits, and downloads
-the small results to runs/kaggle/<name>/. A data build or a training that is not finished goes on
-in a second notebook (data and data-b, train-a and train-b), each mounting the other's output. All
+the small results to runs/kaggle/<name>/. A data build or a sweep that is not finished goes on in
+a second notebook (data and data-b, sweep-a and sweep-b), each mounting the other's output. All
 state is on Kaggle, so running this again follows the session in progress.
 """
 
@@ -25,7 +25,12 @@ MAX_SESSIONS = 4
 # by the quota can lose its output
 MIN_QUOTA = 6.0
 SLOTS = {"data": ["data", "data-b"], "train": ["train-a", "train-b"], "evaluate": ["evaluate"]}
-INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"]}
+SLOTS |= {"sweep": ["sweep-a", "sweep-b"]}
+INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"], "sweep": ["data"]}
+GPU = ("train", "sweep")
+KEPT = ("sweep",)  # a session always goes on from the last one, which holds every earlier run
+# what Phase 2B builds on, whatever code has changed since: the tiles and v1 must not move
+PINNED = {"data": "ad59e25", "train": "b5b2003"}
 _ALWAYS = ["pyproject.toml", "data/splits.csv", "kaggle/src/session.py", "kaggle/src/data.py"]
 _ALWAYS += [f"src/floodlens/{m}.py" for m in ("types", "preprocess", "metrics", "baselines")]
 _ALWAYS += ["src/floodlens/sentinel.py", "scripts/fetch_gfm.py"]
@@ -39,6 +44,7 @@ USES = {
     "data": [*_ALWAYS, "kaggle/data.ipynb"],
     "train": [*_ALWAYS, *_TRAIN, "kaggle/train.ipynb"],
     "evaluate": [*_ALWAYS, *_TRAIN, "kaggle/evaluate.ipynb", "configs/baseline.toml"],
+    "sweep": [*_ALWAYS, *_TRAIN, "kaggle/src/sweep.py", "configs/sweep.toml", "kaggle/sweep.ipynb"],
 }
 ACTIVE = ("QUEUED", "RUNNING", "NEW_SCRIPT", "CANCEL_REQUESTED")
 # everything but the tiles and the checkpoints, which stay on Kaggle; a training has folders
@@ -130,12 +136,15 @@ def fetch(kernel: str, slot: str) -> dict | None:
 
 
 def finished_input(owner: str, name: str, commit: str, input_commit: str | None) -> str:
-    """The kernel with an earlier notebook's finished run of this code, or of `input_commit`."""
+    """The kernel with an earlier notebook's finished run of this code, of `input_commit` or of
+    the pinned commit.
+    """
     found, others = {}, []
+    wanted = tuple(c for c in (input_commit, PINNED.get(name)) if c)
     for slot in SLOTS[name]:
         kernel = f"{owner}/floodlens-{slot}"
         if status(kernel) == "COMPLETE" and (p := fetch(kernel, slot)) and p["finished"]:
-            if input_commit and p["commit"].startswith(input_commit):
+            if p["commit"].startswith(wanted):
                 return kernel
             if same_code(name, p["commit"], commit):
                 found[kernel] = p
@@ -149,18 +158,18 @@ def finished_input(owner: str, name: str, commit: str, input_commit: str | None)
     )
 
 
-def check_quota() -> None:
+def check_quota(hours: float = MIN_QUOTA) -> None:
     out = must("quota", "-v")
     found = re.search(r"^GPU,[^,]*,([\d.]+)h,[^,]*,(\S+)", out, re.M)
     if not found:
         raise SystemExit(f"cannot read the GPU quota, nothing pushed: {out}")
     print(f"GPU quota left: {found[1]} h", flush=True)
-    if float(found[1]) < MIN_QUOTA:
-        raise SystemExit(f"GPU quota too low, need {MIN_QUOTA} h. Try again after {found[2]}")
+    if float(found[1]) < hours:
+        raise SystemExit(f"GPU quota too low, need {hours} h. Try again after {found[2]}")
 
 
 def push(name: str, slot: str, owner: str, sources: list[str], commit: str) -> None:
-    gpu = name == "train"
+    gpu = name in GPU
     meta = {
         "id": f"{owner}/floodlens-{slot}",
         "title": f"floodlens {slot.replace('-', ' ')}",
@@ -185,7 +194,7 @@ def push(name: str, slot: str, owner: str, sources: list[str], commit: str) -> N
         raise SystemExit(f"push failed or lost an input: {out}")
 
 
-def run(name: str, input_commit: str | None = None) -> None:
+def run(name: str, input_commit: str | None = None, gpu_hours: float = MIN_QUOTA) -> None:
     owner = must("config", "view")
     owner = re.search(r"username: (\S+)", owner)[1]  # pyright: ignore[reportOptionalSubscript]
     kernels = {slot: f"{owner}/floodlens-{slot}" for slot in SLOTS[name]}
@@ -199,8 +208,6 @@ def run(name: str, input_commit: str | None = None) -> None:
             here = commit or pushed_commit()
             latest = newest({s: p for s, p in ends.items() if same_code(name, p["commit"], here)})
             last = newest(ends)
-            if latest is None and last and not ends[last]["finished"]:
-                latest = last  # other code, but there is a checkpoint to go on from
             if latest and ends[latest]["finished"]:
                 folder = ROOT / "runs" / "kaggle" / latest
                 if name == "data":
@@ -208,15 +215,19 @@ def run(name: str, input_commit: str | None = None) -> None:
                     print("configs/baseline.toml updated: commit and push it before `evaluate`")
                 print(f"finished: {folder}")
                 return
+            # other code, but there is a checkpoint or earlier runs to go on from
+            if last and (name in KEPT or (latest is None and not ends[last]["finished"])):
+                latest = last
             error = ends[latest].get("error") if latest else None
             if latest and error and same_code(name, ends[latest]["commit"], here):
                 raise SystemExit(f"{kernels[latest]} stopped: {error}")
             # out of time: go on with the code it started with. Stopped by an error: with the fix
-            commit = ends[latest]["commit"] if latest and not error else here
+            goes_on = latest and not error and not ends[latest]["finished"]
+            commit = ends[latest]["commit"] if latest and goes_on else here
             current = next(s for s in SLOTS[name] if s != latest or len(SLOTS[name]) == 1)
             sources = [finished_input(owner, i, commit, input_commit) for i in INPUTS[name]]
-            if name == "train":
-                check_quota()
+            if name in GPU:
+                check_quota(gpu_hours)
             push(name, current, owner, sources + ([kernels[latest]] if latest else []), commit)
         while (state := status(kernels[current])) in ACTIVE:
             time.sleep(POLL)
@@ -238,9 +249,16 @@ def run(name: str, input_commit: str | None = None) -> None:
     raise SystemExit(f"{MAX_SESSIONS} sessions and still not finished; stopping")
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=SLOTS)
+    # not `train`: its session would overwrite v1's checkpoint on Kaggle
+    parser.add_argument("name", choices=[n for n in SLOTS if n != "train"])
     parser.add_argument("--input-commit", help="use the input run of this commit")
-    args = parser.parse_args()
-    run(args.name, args.input_commit)
+    hours = "GPU hours this session needs, unpacking included"
+    parser.add_argument("--gpu-hours", type=float, default=MIN_QUOTA, help=hours)
+    args = parser.parse_args(argv)
+    run(args.name, args.input_commit, args.gpu_hours)
+
+
+if __name__ == "__main__":
+    main()

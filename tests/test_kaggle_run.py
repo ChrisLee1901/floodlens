@@ -303,3 +303,60 @@ def test_an_unfinished_data_build_goes_on_in_the_second_notebook(fake, tmp_path)
     fake.plan = [(["COMPLETE"], progress("train", True))]
     kaggle_run.run("train")
     assert fake.pushed[2][0]["kernel_sources"] == ["someone/floodlens-data-b"]
+
+
+def test_sweep_is_public_on_the_gpu_needs_only_data_and_alternates(fake):
+    done("floodlens-data", fake, progress("data", True))
+    fake.plan = [
+        (["COMPLETE"], progress("sweep", False)),
+        (["COMPLETE"], progress("sweep", True, session=2, at=LATER)),
+    ]
+    kaggle_run.run("sweep")
+    first, second = (p[0] for p in fake.pushed)
+    assert first["enable_gpu"] and not first["is_private"]
+    assert fake.pushed[0][2][-2:] == ("--accelerator", "NvidiaTeslaT4")
+    assert first["kernel_sources"] == ["someone/floodlens-data"]
+    assert [p["id"].split("/floodlens-")[1] for p in (first, second)] == ["sweep-a", "sweep-b"]
+    assert second["kernel_sources"] == ["someone/floodlens-data", "someone/floodlens-sweep-a"]
+
+
+def test_new_code_after_a_finished_sweep_goes_on_from_it(fake):
+    done("floodlens-data", fake, progress("data", True))
+    done("floodlens-sweep-a", fake, progress("sweep", True, commit=OLD))
+    fake.plan = [(["COMPLETE"], progress("sweep", True, session=2, at=LATER))]
+    kaggle_run.run("sweep")
+    meta, book, _ = fake.pushed[0]
+    assert meta["id"].endswith("sweep-b")
+    assert meta["kernel_sources"][-1] == "someone/floodlens-sweep-a"
+    assert book["cells"][0]["source"] == f"COMMIT = {COMMIT!r}"
+
+
+def test_the_pinned_data_and_training_are_found_although_the_code_differs(fake):
+    pins = kaggle_run.PINNED
+    done("floodlens-data", fake, progress("data", True, commit=pins["data"] + "0" * 33))
+    done("floodlens-train-a", fake, progress("train", True, commit=pins["train"] + "0" * 33))
+    fake.plan = [(["COMPLETE"], progress("evaluate", True))]
+    kaggle_run.run("evaluate")
+    sources = fake.pushed[0][0]["kernel_sources"]
+    assert sources == ["someone/floodlens-data", "someone/floodlens-train-a"]
+
+
+def test_a_shorter_session_may_ask_for_less_quota(fake):
+    done("floodlens-data", fake, progress("data", True))
+    fake.quota = 2.5
+    with pytest.raises(SystemExit, match="quota"):
+        kaggle_run.run("sweep")
+    fake.plan = [(["COMPLETE"], progress("sweep", True))]
+    kaggle_run.run("sweep", gpu_hours=2)
+    assert len(fake.pushed) == 1
+
+
+def test_the_command_line_cannot_start_the_training_that_made_v1(fake, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        kaggle_run.main(["train"])  # in process: `kaggle` is the fake, nothing can be pushed
+    assert stopped.value.code == 2 and "invalid choice" in capsys.readouterr().err
+    assert not fake.pushed
+
+
+def test_the_files_of_a_run_with_an_underscore_are_downloaded():
+    assert re.search(kaggle_run.WANTED, "m0_750/val_per_tile.json")
