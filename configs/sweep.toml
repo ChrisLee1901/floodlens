@@ -13,3 +13,19 @@ gpus = 1
 [runs.m0_screen]
 tiles = 1000
 gpus = 1
+
+# Screens of Task 2B.2 against m0_screen, the longest first. aux: names of configs/inputs.toml
+[runs.i1_screen]
+tiles = 1000
+gpus = 1
+aux = ["stats"]
+
+[runs.i2_screen]
+tiles = 1000
+gpus = 1
+aux = ["cover"]
+
+[runs.i3_screen]
+tiles = 1000
+gpus = 1
+aux = ["terrain"]

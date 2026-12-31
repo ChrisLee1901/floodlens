@@ -318,8 +318,24 @@ def test_an_unfinished_data_build_goes_on_in_the_second_notebook(fake, tmp_path)
     assert fake.pushed[2][0]["kernel_sources"] == ["someone/floodlens-data-b"]
 
 
-def test_sweep_is_public_on_the_gpu_needs_only_data_and_alternates(fake):
+SWEEP_AUX = [
+    f"someone/floodlens-aux-{p}"
+    for p in ("stats-train", "stats-val-b", "static-train", "static-val")
+]
+
+
+def sweep_inputs(fake):
+    """What a sweep mounts. The first slot of stats_val ran out of time, the second finished."""
     done("floodlens-data", fake, progress("data", True))
+    for slot in ("stats-train", "stats-val", "stats-val-b", "static-train", "static-val"):
+        job = "aux_" + slot.removesuffix("-b").replace("-", "_")
+        commit = kaggle_run.PINNED[job] + "0" * 33
+        files = progress(job, slot != "stats-val", commit=commit)
+        done(f"floodlens-aux-{slot}", fake, files | {"stats/train.npz": "tiles"})
+
+
+def test_sweep_is_public_on_the_gpu_mounts_data_and_layers_and_alternates(fake, tmp_path):
+    sweep_inputs(fake)
     fake.plan = [
         (["COMPLETE"], progress("sweep", False)),
         (["COMPLETE"], progress("sweep", True, session=2, at=LATER)),
@@ -328,13 +344,15 @@ def test_sweep_is_public_on_the_gpu_needs_only_data_and_alternates(fake):
     first, second = (p[0] for p in fake.pushed)
     assert first["enable_gpu"] and not first["is_private"]
     assert fake.pushed[0][2][-2:] == ("--accelerator", "NvidiaTeslaT4")
-    assert first["kernel_sources"] == ["someone/floodlens-data"]
+    sources = ["someone/floodlens-data", *SWEEP_AUX]
+    assert first["kernel_sources"] == sources
     assert [p["id"].split("/floodlens-")[1] for p in (first, second)] == ["sweep-a", "sweep-b"]
-    assert second["kernel_sources"] == ["someone/floodlens-data", "someone/floodlens-sweep-a"]
+    assert second["kernel_sources"] == [*sources, "someone/floodlens-sweep-a"]
+    assert not list(tmp_path.rglob("*.npz"))  # the layers stay on Kaggle
 
 
 def test_new_code_after_a_finished_sweep_goes_on_from_it(fake):
-    done("floodlens-data", fake, progress("data", True))
+    sweep_inputs(fake)
     done("floodlens-sweep-a", fake, progress("sweep", True, commit=OLD))
     fake.plan = [(["COMPLETE"], progress("sweep", True, session=2, at=LATER))]
     kaggle_run.run("sweep")
@@ -355,7 +373,7 @@ def test_the_pinned_data_and_training_are_found_although_the_code_differs(fake):
 
 
 def test_a_shorter_session_may_ask_for_less_quota(fake):
-    done("floodlens-data", fake, progress("data", True))
+    sweep_inputs(fake)
     fake.quota = 2.5
     with pytest.raises(SystemExit, match="quota"):
         kaggle_run.run("sweep")
@@ -390,7 +408,7 @@ def test_every_aux_part_has_its_own_slots_and_pushes_data_aux(fake):
     fake.quota = 0.0  # CPU
     for part in kaggle_run.AUX:
         fake.plan = [(["COMPLETE"], progress(f"aux_{part}", True))]
-        kaggle_run.main([f"aux_{part}"])
+        kaggle_run.run(f"aux_{part}")  # a pinned part is no longer a command
         meta, book, args = fake.pushed[-1]
         assert meta["id"] == f"someone/floodlens-aux-{part.replace('_', '-')}"
         assert meta["code_file"] == "data_aux.ipynb" and meta["is_private"]
