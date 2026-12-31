@@ -21,3 +21,16 @@ Luật giữ/bỏ: `docs/superpowers/plans/phases/phase-2b-toi-uu.md`, mục "Lu
 ## Lệch so với plan
 
 - Lớp phủ đất và độ dốc cho `val` đọc từ Planetary Computer, giống lúc chạy thật, không dùng DEM của GEOID. Trên 4 tile: hai nguồn DEM cho mặt nạ "dốc > 5°" trùng nhau 97,8-99,5% điểm ảnh.
+
+## 2B.1: đường học
+
+Đợt `sweep` đầu (commit `203fc5e`, 1,33 giờ phiên, [notebook](https://www.kaggle.com/code/danhthin/floodlens-sweep-a)). Ma trận từng tile: `experiments/val/`.
+
+| Tile xin | Tile dùng được | `val_macro` |
+|---|---|---|
+| 750 | 643 | 0,3594 |
+| 1.000 (mốc sàng lọc) | 851 | 0,3627 |
+| 1.500 | 1.269 | 0,3671 |
+| 3.000 (v1) | 2.555 | 0,3776 |
+
+Từ 1.500 lên 3.000: +0,0104 (khoảng 90% theo activation: +0,0048 đến +0,0161), vượt ngưỡng 0,010 nên **bật E1** (6.000 tile). Sát ngưỡng, và như ghi ở trên, phép so này nghiêng về phía "thêm dữ liệu có ích" vì ít tile cũng là ít bước.
