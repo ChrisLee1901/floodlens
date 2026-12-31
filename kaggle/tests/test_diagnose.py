@@ -19,9 +19,9 @@ def stored(pred):
     return np.stack([pred == 1, pred == 2]).astype("uint8") * 255
 
 
-def run_fixes(pred, label, cover: Any = 40, dark: Any = False, slope: Any = 0):
-    cover, dark, slope = (np.broadcast_to(a, label.shape) for a in (cover, dark, slope))
-    return diagnose.fixes(stored(pred), label, cover, dark, slope)
+def run_fixes(pred, label, cover: Any = 40, dark: Any = False, slope: Any = 0, occurrence: Any = 0):
+    layers = (np.broadcast_to(a, label.shape) for a in (cover, dark, slope, occurrence))
+    return diagnose.fixes(stored(pred), label, *layers)
 
 
 def blocks(*values):
@@ -74,6 +74,20 @@ def test_the_real_small_cluster_rule_also_drops_true_flood_and_counts_all_water(
     out = run_fixes(pred, label)
     assert out["small_rule"][0][2:6, 2:6].sum() == 0 and out["small"][0][2:6, 2:6].all()
     assert (out["small_rule"][0][10:20, 10:14] == 2).all()
+
+
+def test_small_clusters_count_the_jrc_permanent_water_as_postprocess_does():
+    label = np.zeros((30, 30), "uint8")
+    pred = label.copy()
+    pred[2:6, 2:6] = 2  # 16 pixels beside 60 of permanent water the model did not call water
+    pred[20:24, 20:24] = 2  # 16 beside water that is not permanent enough, or unknown
+    occurrence = label.copy()
+    occurrence[2:6, 6:21] = 90
+    occurrence[24:, 20:] = 50
+    occurrence[18:20, 20:] = 255
+    out = run_fixes(pred, label, occurrence=occurrence)
+    for name in ("small", "small_rule"):
+        assert (out[name][0][2:6, 2:6] == 2).all() and not out[name][0][20:24, 20:24].any()
 
 
 def test_missing_land_cover_is_not_cropland():
@@ -209,6 +223,13 @@ def test_main_from_end_to_end_without_opening_vn_dev(tmp_path, monkeypatch, expe
     iou = flood_iou(np.sum(maps, axis=0))
     assert iou
     monkeypatch.setattr(diagnose, "EXPECTED", iou if expected else 0.0)
+    validate, before_e0 = train.validate, {}
+
+    def watched(*args):
+        before_e0.update(json.loads((work / "diagnosis.json").read_text("utf-8")))
+        return validate(*args)
+
+    monkeypatch.setattr(train, "validate", watched)
 
     out = diagnose.main(work, folder, trained)
 
@@ -217,6 +238,8 @@ def test_main_from_end_to_end_without_opening_vn_dev(tmp_path, monkeypatch, expe
     assert out == json.loads((work / "diagnosis.json").read_text("utf-8"))
     assert progress["job"] == "diagnose" and progress["finished"] == bool(expected)
     assert ("error" in progress) != bool(expected)
+    assert before_e0["rows"] == out["rows"] and "e0" not in before_e0
+    assert out["checks"]["edge_activations"]
     assert out["counted"] == [event] and out["val_macro"]["onnx"] == pytest.approx(iou)
     rows = out["rows"]
     assert set(rows) == {

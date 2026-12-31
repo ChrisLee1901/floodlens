@@ -122,7 +122,12 @@ def small(mask: np.ndarray, pixels: int = SMALL_PIXELS) -> np.ndarray:
 
 
 def fixes(
-    stored: np.ndarray, label: np.ndarray, cover: np.ndarray, dark: np.ndarray, slope: np.ndarray
+    stored: np.ndarray,
+    label: np.ndarray,
+    cover: np.ndarray,
+    dark: np.ndarray,
+    slope: np.ndarray,
+    occurrence: np.ndarray,
 ) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """{name: (prediction, label)} of one tile; `base` is v1's argmax as it is.
 
@@ -132,8 +137,10 @@ def fixes(
     water = (pred == FLOOD) | (pred == PERMANENT)
     false = (pred == FLOOD) & (label != FLOOD)
     missed = (label == FLOOD) & (pred != FLOOD)
-    # as in postprocess, the size of a cluster counts all water
-    tiny = (pred == FLOOD) & small(water)
+    # as in postprocess, the size of a cluster counts all water, JRC permanent water too. Unlike it:
+    # no slope rule, and flood is the argmax, not a probability of 0.5 or more
+    jrc = (occurrence > context.PERMANENT_OCCURRENCE) & (occurrence != NO_VALUE)
+    tiny = (pred == FLOOD) & small(water | jrc)
 
     def put(where: np.ndarray, value: int) -> tuple[np.ndarray, np.ndarray]:
         return np.where(where, value, pred), label
@@ -145,7 +152,7 @@ def fixes(
         "edge": (pred, np.where(edge(label), IGNORE, label)),
         "cropland_fp": put(false & (cover == context.CROPLAND), 0),
         "small": put(tiny & false, 0),
-        "small_rule": put(tiny, 0),  # the real rule, which cannot tell false from true
+        "small_rule": put(tiny, 0),  # the live 0.5 ha rule, which cannot tell false from true
         "missed_dark": put(missed & dark, FLOOD),
         "missed_bright": put(missed & ~dark, FLOOD),
         # not a row: it only says whether I3 (slope) deserves to go earlier
@@ -250,7 +257,7 @@ def main(
         kept = pack(prob)
         data.write_split("val", {name: kept}, work / "prob")
         dark = smooth_vh_db(dequantize(tile[2:4])) <= DARK_DB
-        fixed = fixes(kept, label, cover, dark, slope)
+        fixed = fixes(kept, label, cover, dark, slope, occurrence)
         for fix, (pred, truth) in fixed.items():
             per_tile.setdefault(fix, {})[name] = confusion(pred, truth)
 
@@ -280,6 +287,8 @@ def main(
         "val_macro": abs(macro["onnx"] - EXPECTED) <= 0.002,
         "rounded": abs(macro["rounded"] - macro["onnx"]) <= 0.001,
         "activations": len(counted) == COUNTED,
+        # one that lost all its flood to the band would silently leave that row's mean
+        "edge_activations": counted_events(_by_event(per_tile["edge"], counted), 1, 1) == counted,
     }
 
     base = _by_event(per_tile["base"], counted)
@@ -314,17 +323,6 @@ def main(
         for key, early in (("<=2021", True), (">2021", False))
     }
 
-    print(f"raw weights, {session.elapsed():.0f} s", flush=True)
-    raw = train.build_model(None)
-    saved = torch.load(trained / V1 / "checkpoint.pt", map_location="cpu", weights_only=True)
-    raw.load_state_dict(saved["model"])
-    record = json.loads((trained / V1 / "val_per_tile.json").read_text("utf-8"))
-    scored = {
-        "raw": train.validate(raw, val, torch.device("cpu")),
-        "ema": {n: np.array(record[n]) for n in val},  # v1's own record, the same quarters
-    }
-    e0 = {k: train.scores(v)[0] for k, v in scored.items()}
-
     result = {
         "commit": COMMIT,
         "inputs": {
@@ -341,10 +339,25 @@ def main(
         "missing_pixels": missing,
         "by_days": by_days,
         "by_period": by_period,
-        "e0": e0,
     }
-    text = json.dumps(result, indent=1)
-    (work / "diagnosis.json").write_text(text, "utf-8")
+
+    def write() -> str:
+        text = json.dumps(result, indent=1)
+        (work / "diagnosis.json").write_text(text, "utf-8")
+        return text
+
+    write()  # before the slow last step: a crash there keeps every row
+    print(f"raw weights, {session.elapsed():.0f} s", flush=True)
+    raw = train.build_model(None)
+    saved = torch.load(trained / V1 / "checkpoint.pt", map_location="cpu", weights_only=True)
+    raw.load_state_dict(saved["model"])
+    record = json.loads((trained / V1 / "val_per_tile.json").read_text("utf-8"))
+    scored = {
+        "raw": train.validate(raw, val, torch.device("cpu")),
+        "ema": {n: np.array(record[n]) for n in val},  # v1's own record, the same quarters
+    }
+    result["e0"] = {k: train.scores(v)[0] for k, v in scored.items()}
+    text = write()
     print(text)
     # an "error", not a crash: the output survives, and scripts/kaggle_run.py stops on it
     failed = [name for name, ok in checks.items() if not ok]
