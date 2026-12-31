@@ -14,7 +14,7 @@ Luật giữ/bỏ: `docs/superpowers/plans/phases/phase-2b-toi-uu.md`, mục "Lu
 
 - Mọi lượt của Phase 2B chấm ở **epoch cuối, trọng số EMA**. v1 không đổi: epoch tốt nhất của nó là epoch 20 (0,37756).
 - Mốc `M0` hiện tại là v1 chấm ngay trong lượt train (bốn ô 512, argmax, FP32): `experiments/val/v1.json`. Không trộn với số của notebook `evaluate` (cửa sổ chồng nhau).
-- Đường học: N tile đầu theo `rank` (750, 1.500, 3.000 = v1; thêm 1.000 là mốc sàng lọc), cùng 128 tile `dry_train`, 20 epoch. Ít tile hơn cũng là ít bước hơn, nên đường học **nghiêng về phía "thêm dữ liệu có ích"**. Nó chỉ để bật E1; E1 được xét ở cùng số bước.
+- Đường học: N tile đầu theo `rank` (750, 1.500, 3.000 = v1; thêm 1.000 là mốc sàng lọc), cùng 128 tile `dry_train`, 20 epoch. Ít tile hơn cũng là ít bước hơn, nên đường học **nghiêng về phía "thêm dữ liệu có ích"**. Nó chỉ để bật E1; E1 được xét ở cùng số bước. Số tile dùng được (còn lại sau khi bỏ tile thiếu ảnh) cho 750/1.000/1.500/3.000 là 643/851/1.269/2.555.
 - Sàng lọc và đường học chạy một GPU; xác nhận chạy hai GPU như v1.
 - `dry_fp_raw` không loại ý ở bước sàng lọc (luật 2 chỉ có "tối đa 2 ý và > 0"); nó được xét ở bước xác nhận (luật 4), FP32 so với FP32.
 
