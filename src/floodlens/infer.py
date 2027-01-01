@@ -46,6 +46,7 @@ def predict(session: Any, x: np.ndarray, overlap: int = OVERLAP, tta: bool = Fal
 
 def calibrate(prob: np.ndarray, temperature: float) -> np.ndarray:
     """p^(1/T) made to sum to 1 again; above 1 softens, 1 changes nothing."""
+    prob = prob.astype("float32", copy=False)  # saved as float16, where small powers become 0
     if temperature == 1:
         return prob
     prob = prob ** (1 / temperature)

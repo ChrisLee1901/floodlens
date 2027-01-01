@@ -118,8 +118,9 @@ def _map(area: Area, scene: Scene, mask_path: Path, model: dict) -> PassResult:
         failed = "model_missing" if isinstance(e, production.ModelMissing) else "aux_missing"
     if prob is None:
         prob = one_hot(change_rule(pre, post, *load_thresholds()))
-    # only a rule may come without its own: None is configs/postprocess.toml
-    cfg = model["postprocess"] if model["kind"] == "onnx" else model.get("postprocess")
+    cfg = None  # a rule, or a model that failed: configs/postprocess.toml, the baseline's rules
+    if model["kind"] == "onnx" and not failed:
+        cfg = model["postprocess"]
     mask = postprocess(prob, ctx, day, valid, cfg)
     # from the mask: a pixel the model gave NaN for is not covered either
     fraction = float((mask != CLASSES["nodata"]).mean())

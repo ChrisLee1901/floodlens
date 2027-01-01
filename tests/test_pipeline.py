@@ -309,3 +309,14 @@ def test_a_missing_or_altered_model_file_falls_back_to_the_rule(monkeypatch, tmp
     fake(monkeypatch)
     model = onnx_model(tmp_path, [0] * 4) | broken
     falls_back(pipeline.run_pass(AREA, SCENE, tmp_path, model), tmp_path, "model_missing")
+
+
+@pytest.mark.parametrize("reason", ["model_missing", "aux_missing"])
+def test_the_fallback_uses_the_rules_of_the_baseline(monkeypatch, tmp_path, reason):
+    fake(monkeypatch)
+    stats(monkeypatch, 0)
+    # the failed model's own rules would drop every cluster
+    model = onnx_model(tmp_path, [0] * 8, STATS, min_area_ha=1e6)
+    if reason == "model_missing":
+        model["url"] = None
+    falls_back(pipeline.run_pass(AREA, SCENE, tmp_path, model), tmp_path, reason)

@@ -106,6 +106,15 @@ def test_temperature():
     assert calibrate(prob, 2.0)[2] < prob[2] < calibrate(prob, 0.5)[2]
 
 
+def test_saved_float16_probabilities_are_calibrated_as_live_ones():
+    live = np.array([1e-4, 2e-4, 0.9997], "float32").reshape(3, 1, 1)
+    saved = live.astype("float16")
+    got = calibrate(saved, 0.5)  # 1e-8 is 0 in float16
+    assert got.dtype == np.float32 and (got > 0).all()
+    np.testing.assert_allclose(got, calibrate(live, 0.5), rtol=0.01)
+    assert calibrate(saved, 1).dtype == np.float32
+
+
 def test_probabilities_follow_the_options_of_the_model():
     x = np.random.default_rng(0).normal(size=(4, 512, 960)).astype("float32")
     session = FakeSession(pixelwise)
