@@ -99,3 +99,14 @@ Phép đo `dry_fp_raw` chạy trên notebook CPU của Kaggle thay vì máy cá 
 Trọng số pretrained, đều Apache 2.0 theo thẻ trên Hugging Face: `timm/cpubone_b1_bfrobust.r224_in1k` (`fa0ab63`), `timm/mobilenetv4_conv_medium.e500_r256_in1k` (`ad66898`). `timm==1.0.32` đã ghim sẵn có cả hai backbone, không phải đổi phiên bản.
 
 Lượt sàng lọc `a1_screen` khác `i1_screen` đúng một chỗ là backbone.
+
+## 2B.3: sàng lọc A1
+
+1.000 tile, 20 epoch, đầu vào I1, so với `i1_screen` (ResNet18) trên 620 tile `val`.
+
+| Model | val_macro | Chênh | CI90 |
+|---|---|---|---|
+| A0 ResNet18 | 0,3968 | | |
+| A1 CPUBone-B1 | 0,3684 | -0,028 | -0,052..-0,007 |
+
+A1 thấp hơn; giả thuyết (không thấp hơn quá 0,01) sai. Theo plan, A1 vẫn được chạy xác nhận trừ khi hỏng ở bước xuất hoặc lượng tử, nên đo chênh FP32/INT8 trước.
