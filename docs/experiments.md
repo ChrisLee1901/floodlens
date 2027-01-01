@@ -150,3 +150,23 @@ Không ý nào đi tiếp, nên lượt xác nhận `e1_full` chỉ có E1.
 **Bỏ E1.** Điểm thấp hơn mốc, và vòng 2B.4 đã dùng 3,42 giờ, vượt trần 3,22. Không đo `dry_fp_raw` vì không đổi được quyết định. Không ý nào của 2B.4 được giữ; bản cuối của vòng vẫn là `i1_full`.
 
 Đường học ở 2B.1 (+0,0105 từ 1.500 lên 3.000 tile) không lặp lại ở 6.000 tile: ở đó số bước tăng theo số tile, ở đây số bước giữ nguyên. Đây là một seed, nên không kết luận thêm dữ liệu là vô ích nếu train lâu hơn.
+
+## 2B.5: chưng cất, chốt trước khi train thầy (2027-01-01)
+
+**Thầy `a2_full`** = công thức của `i1_full` (3.000 tile, 20 epoch, seed 0, đầu vào I1, 2 GPU), chỉ đổi model và ba thiết lập cho nó: tốc độ học của encoder bằng 0,1 lần phần còn lại, cắt gradient ở chuẩn 1,0, tăng dần tốc độ học trong epoch đầu. Vẫn dùng fp16.
+
+- **Model:** TerraMind-1.0-small, trọng số ghim ở revision `960f754` và kiểm sha256. Không dùng `terratorch` như plan viết (nó cần numpy >= 2.2, Kaggle không có): nạp trọng số vào ViT-S/16 của `timm`. Đã so với mã gốc của TerraTorch trên trọng số thật, đầu vào có cặp trước = cặp sau, ô 512: token sau tầng 3, 6, 9, 12 lệch tối đa 5,6e-7.
+- **Chuẩn hóa:** theo S1RTC của TerraMind, làm trong model; điểm thiếu vẫn là 0. Kênh phụ không đi qua TerraMind mà qua một nhánh tích chập nhỏ vào decoder.
+- **Hai số của thầy,** cùng epoch cuối, cùng trọng số EMA, cùng tile `val`: có xoay (trung bình softmax của bốn góc 0/90/180/270 rồi argmax, `val_per_tile_tta.json`) và không xoay (`val_per_tile.json`). Không xuất ONNX vì thầy không chạy thật.
+
+Luật, chốt trước khi có số:
+
+1. **Cổng:** `val_macro` của thầy có xoay trừ `val_macro` của `i1_full`, cả hai chưa làm tròn, phải >= 0,015. Số không xoay chỉ để mô tả. Phép so này không công bằng với `i1_full` (không xoay), nên qua cổng chỉ có nghĩa là đáng chưng cất, không phải bằng chứng thầy tốt hơn.
+2. Train thầy một lần, không chỉnh gì sau khi xem `val`. Nếu loss thành NaN: chạy lại một lần với phần attention ở fp32, chỉ khi tổng giờ của vòng vẫn <= 7,1; không thì bỏ.
+3. Không qua cổng: bỏ phần còn lại của 2B.5, không mở `vn_dev`, giữ `i1_full`.
+4. Qua cổng: học trò có cùng kiến trúc, seed, crop có nhãn và số bước như `i1_full`, thêm 4 crop không nhãn vào mỗi batch 16.
+5. Chỉ giữ học trò khi tăng >= 0,01, cận dưới CI90 > 0 và `dry_fp_raw` <= 1,078%.
+
+**Nguồn:** trọng số [TerraMind-1.0-small](https://huggingface.co/ibm-esa-geospatial/TerraMind-1.0-small) của IBM, ESA và Forschungszentrum Jülich, Apache 2.0 theo thẻ model; được train sẵn trên [TerraMesh](https://huggingface.co/datasets/ibm-esa-geospatial/TerraMesh), CC-BY-SA-4.0.
+
+**Lưu ý về dữ liệu:** TerraMesh là ảnh toàn cầu không có nhãn lũ, khoảng 2019-2023, nên nhiều khả năng có ảnh Việt Nam và một số vị trí của `val`. Repo này không thêm nhãn hay sự kiện lũ nào của Việt Nam vào `train` hoặc `val`.
