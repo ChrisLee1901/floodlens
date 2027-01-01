@@ -46,6 +46,34 @@ def score(
     return out
 
 
+def load(
+    tiles_dir: Path, trained: Path, parts: list[Path], unpacked: Path
+) -> tuple[dict, dict, dict[str, np.ndarray], dict[str, np.ndarray]]:
+    """(env.json, layers, train tiles, val tiles) of the run in `trained`, memory-mapped."""
+    env = json.loads((trained / "env.json").read_text("utf-8"))
+    if env["splits_sha256"] != hashlib.sha256(data.SPLITS.read_bytes()).hexdigest():
+        raise RuntimeError(f"{trained.name} was trained on another {data.SPLITS}")
+    channels = env["settings"]["channels"]
+    data.unpack(tiles_dir, unpacked)
+    for layer in sorted({LAYER[c["name"]] for c in channels}):
+        data.unpack([p / layer for p in parts if (p / layer).is_dir()], unpacked / layer)
+    splits = {s: data.load_split(s, unpacked) for s in ("train", "val")}
+    aux, missing = train.load_layers(channels, splits, unpacked)
+    calib, val = (
+        {n: t for n, t in tiles.items() if n not in missing[s]} for s, tiles in splits.items()
+    )
+    if len(val) != env["val_tiles"]:
+        raise RuntimeError(f"{len(val)} val tiles, the training scored {env['val_tiles']}")
+    return env, aux, calib, val
+
+
+def calibration(tiles: dict[str, np.ndarray], aux: dict, channels: list[dict]) -> list[np.ndarray]:
+    """Model inputs of CALIBRATION train tiles, chosen as in evaluate.py."""
+    crops = train.Crops(tiles, WINDOW, 1, seed=1, noise=False, aux=aux, channels=channels)
+    step = max(1, len(crops) // CALIBRATION)
+    return [crops[i][0].numpy()[None] for i in range(0, len(crops), step)][:CALIBRATION]
+
+
 def main(
     work: Path | None = None,
     tiles_dir: Path | None = None,
@@ -60,21 +88,8 @@ def main(
     session = Session(work, "int8_gap")
     session.write(finished=False)
     fp32 = swept / RUN / "model-fp32.onnx"
-    env = json.loads((swept / RUN / "env.json").read_text("utf-8"))
-    if env["splits_sha256"] != hashlib.sha256(data.SPLITS.read_bytes()).hexdigest():
-        raise RuntimeError(f"{RUN} was trained on another {data.SPLITS}")
+    env, aux, calib, val = load(tiles_dir, swept / RUN, parts, unpacked)
     channels = env["settings"]["channels"]
-
-    data.unpack(tiles_dir, unpacked)  # train and val memory-mapped
-    for layer in sorted({LAYER[c["name"]] for c in channels}):
-        data.unpack([p / layer for p in parts if (p / layer).is_dir()], unpacked / layer)
-    splits = {s: data.load_split(s, unpacked) for s in ("train", "val")}
-    aux, missing = train.load_layers(channels, splits, unpacked)
-    calib, val = (
-        {n: t for n, t in tiles.items() if n not in missing[s]} for s, tiles in splits.items()
-    )
-    if len(val) != env["val_tiles"]:
-        raise RuntimeError(f"{len(val)} val tiles, the training scored {env['val_tiles']}")
 
     per_tile: dict[str, dict] = {}
 
@@ -103,10 +118,7 @@ def main(
         "chosen": None,  # the first rung within the limit
     }
     if ok:
-        # as evaluate.py
-        crops = train.Crops(calib, WINDOW, 1, seed=1, noise=False, aux=aux, channels=channels)
-        step = max(1, len(crops) // CALIBRATION)
-        batches = [crops[i][0].numpy()[None] for i in range(0, len(crops), step)][:CALIBRATION]
+        batches = calibration(calib, aux, channels)
         for variant in INT8:
             path = quantise(fp32, work / f"model-int8-{variant}.onnx", variant, batches)
             rung = measure(f"int8_{variant}", path)

@@ -17,6 +17,7 @@ TITLES = {
     "data_aux": "floodlens: extra input layers (CPU)",
     "probe": "floodlens: false alarms on dry-season cropland (CPU)",
     "int8_gap": "floodlens: what INT8 costs the A1 screening run (CPU)",
+    "infer_v2": "floodlens: INT8 of the v2 candidate, windows and probabilities (CPU)",
 }
 COMMIT_LINE = "COMMIT = "
 SETUP = f"""\

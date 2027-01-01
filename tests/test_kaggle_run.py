@@ -485,3 +485,29 @@ def test_int8_gap_is_a_private_cpu_notebook_on_the_screening_run(fake, tmp_path)
         f"someone/floodlens-{s}" for s in ("data", "aux-stats-train", "aux-stats-val")
     ] + ["someone/floodlens-aux-stats-train-rest", "someone/floodlens-sweep-b"]
     assert (tmp_path / "experiments/int8_gap-a1_screen.json").read_text() == "{}"
+
+
+def test_infer_v2_mounts_the_pinned_runs_and_goes_on_in_its_second_notebook(fake, tmp_path):
+    for name in kaggle_run.INPUTS["infer_v2"][:4]:
+        commit = kaggle_run.PINNED[name] + "0" * 33
+        done(f"floodlens-{kaggle_run.SLOTS[name][0]}", fake, progress(name, True, commit=commit))
+    pins = kaggle_run.PINNED_FOR["infer_v2"]
+    assert pins == {"sweep": "aa5ab14", "diagnose": "40dfedd"}
+    for slot, commit in (("a", "5583cee"), ("b", pins["sweep"])):
+        p = progress("sweep", True, commit=commit + "0" * 33)
+        done(f"floodlens-sweep-{slot}", fake, p)
+    p = progress("diagnose", True, commit=pins["diagnose"] + "0" * 33)
+    done("floodlens-diagnose", fake, p)
+    (tmp_path / "experiments").mkdir()
+    fake.quota = 0.0  # CPU
+    end = progress("infer_v2", True, session=2, at=LATER) | {"infer_v2.json": "{}"}
+    fake.plan = [(["COMPLETE"], progress("infer_v2", False)), (["COMPLETE"], end)]
+    kaggle_run.main(["infer_v2"])
+    (one, _, args), (two, _, _) = fake.pushed
+    assert [m["id"] for m in (one, two)] == [f"someone/floodlens-infer-v2{s}" for s in ("", "-b")]
+    assert one["is_private"] and not one["enable_gpu"] and "--accelerator" not in args
+    slugs = ("data", "aux-stats-train", "aux-stats-val", "aux-stats-train-rest", "sweep-b")
+    assert one["kernel_sources"] == [f"someone/floodlens-{s}" for s in (*slugs, "diagnose")]
+    assert two["kernel_sources"] == [*one["kernel_sources"], one["id"]]
+    files = [p.name for p in (tmp_path / "experiments").iterdir()]
+    assert files == ["infer_v2-i1_full.json"]  # no earlier result is touched

@@ -14,6 +14,7 @@ import argparse
 import csv
 import hashlib
 import json
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -104,10 +105,16 @@ def load_layers(models: dict[str, tuple[Any, list[dict], dict]], scene: Scene, a
     return aux_layers.load_aux(names, area, scene) if names else {}
 
 
-def score_pass(scene: Scene, area: Area, models: dict[str, tuple[Any, list[dict], dict]]) -> dict:
+def score_pass(
+    scene: Scene,
+    area: Area,
+    models: dict[str, tuple[Any, list[dict], dict]],
+    keep: Callable[[dict[str, np.ndarray], context.Context, np.ndarray], None] | None = None,
+) -> dict:
     """{scene, reference, scores: {pixels: {method: counts}}} of one pass.
 
-    models is {name: (session, extra channels, postprocess rules)}.
+    models is {name: (session, extra channels, postprocess rules)}. `keep` is given the models'
+    probabilities, the context and the valid pixels.
     """
     layers = load_layers(models, scene, area)  # first: the statistics take the most memory
     reference = find_reference(scene, area)
@@ -120,6 +127,8 @@ def score_pass(scene: Scene, area: Area, models: dict[str, tuple[Any, list[dict]
         name: probabilities(session, make_input(pre, post, aux=layers, channels=channels), cfg)
         for name, (session, channels, cfg) in models.items()
     }
+    if keep:
+        keep(probs, ctx, valid)
     probs["change_rule"] = one_hot(change_rule(pre, post, *load_thresholds()))
     probs["otsu"] = one_hot(otsu(post))
     rules = {name: cfg for name, (_, _, cfg) in models.items()}

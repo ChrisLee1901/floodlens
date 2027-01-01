@@ -183,8 +183,13 @@ def test_each_model_is_scored_with_its_own_postprocess(monkeypatch):
 
     argmax = {k: v for k, v in CFG.items() if k != "flood_threshold"}
     models = {"half": (Unsure(4), [], CFG), "argmax": (Unsure(4), [], argmax)}
-    scores = probe_rice.score_pass(scene, area, models)["scores"]["all"]
+    kept = []
+    row = probe_rice.score_pass(scene, area, models, keep=lambda *a: kept.append((dict(a[0]), *a)))
+    scores = row["scores"]["all"]
     assert (scores["half"]["raw"], scores["argmax"]["raw"]) == (0, 512 * 512)
+    ((probs, _, ctx, valid),) = kept
+    assert list(probs) == ["half", "argmax"] and probs["half"].shape == (3, *shape)
+    assert ctx.slope.shape == shape and valid.all()
 
 
 def test_the_released_file_brings_its_rules_from_production_json(monkeypatch):
