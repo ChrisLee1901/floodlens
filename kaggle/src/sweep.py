@@ -44,11 +44,17 @@ def main(
     if not todo:  # before unpacking: then a code change costs a minute, not a quarter of an hour
         session.write(finished=True)
         return train.ended(work)
+    configs = [train.run_config(r) for r in todo]
+    extra = any(c["tiles"] > len(data.split_tiles("train")) for c in configs)  # E1
     data.unpack(need("data"), unpacked)
+    if extra:
+        data.unpack([need("data_extra")], unpacked)
     # the layers the runs' extra channels are made from, joined from every mounted part
-    channels = [c for r in todo for c in train.run_config(r).get("channels", [])]
-    parts = [f for p in PARTS if p != "timing" and (f := find(f"aux_{p}"))]
-    for layer in sorted({LAYER[c["name"]] for c in channels}):
+    layers = {LAYER[c["name"]] for config in configs for c in config.get("channels", [])}
+    layers |= {"passes" for c in configs if c["mix_pre"]}
+    skipped = {"timing"} if extra else {"timing", "stats_extra"}  # minutes of GPU time
+    parts = [f for p in PARTS if p not in skipped and (f := find(f"aux_{p}"))]
+    for layer in sorted(layers):
         data.unpack([f / layer for f in parts if (f / layer).is_dir()], unpacked / layer)
 
     errors: list[str] = []

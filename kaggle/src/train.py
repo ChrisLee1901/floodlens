@@ -24,6 +24,7 @@ import time
 import tomllib
 import traceback
 from collections import Counter
+from functools import partial
 from importlib.metadata import version
 from pathlib import Path
 from typing import Any
@@ -58,6 +59,10 @@ MAX_MISSING = {"train": 0.02, "val": 0.10, "dry_train": 0.02}
 MAX_MISSING_OF = {("stats", "train"): 0.05}  # ADR 0015
 # what a run may set beside the keys of configs/train.toml; the defaults are v1
 DEFAULTS = {"pre": True, "dry": True, "aux": [], "arch": "resnet18", "tiles": 3000, "gpus": 2}
+# Task 2B.4. hard: at most this share of every batch goes to the tiles with false alarms (E2);
+# mix_pre: the "before" image is GEOID's or one of two other passes (E3); dice: False, CE only (E4)
+DEFAULTS |= {"hard": 0.0, "mix_pre": False, "dice": True}
+RESCORE = 5  # epochs between two looks at which training tiles have false alarms
 SEED = 0
 # a guard for the weekly quota, not a verdict on the model (ADR 0004): speed the run up or raise
 # this, push, and the next run goes on from the checkpoint
@@ -65,6 +70,7 @@ MAX_GPU_HOURS = 4.0  # per run: 12 h of Phase 2 over three runs
 SILENCE = 30 * 60  # seconds without a line of output: hung, an epoch takes a few minutes
 MIN_VALID = 0.10  # redraw a crop with less valid label than this (ADR 0002)
 SHIFT_DB = 1.0  # one offset per date, uniform
+MIN_COVER = 0.9  # of a crop's labelled pixels that another "before" pass must have
 SPECKLE_DB = 1.0  # sd, in half of the crops; the tiles already carry speckle
 PINNED = {"segmentation-models-pytorch": "0.6.0", "timm": "1.0.32"}
 # the normalised value of every code, VV row and VH row: the one preprocessing, done 256 times
@@ -104,6 +110,9 @@ class Crops(Dataset):
     With `weights` the tiles of an epoch are drawn with replacement, else taken in turn.
     `noise` shifts each date and adds speckle: for training, not for calibration.
     `aux` is {layer: {tile: array}}, cut as the tile is; `channels` are appended from it.
+    Once `chance` (per tile) is set, `hard` of every `batch` is drawn by it from the next epoch on.
+    `passes` is {tile: (4, H, W) near and far codes}: each crop takes its "before" image from
+    GEOID's or one of these; what that pass did not see is not labelled.
     """
 
     def __init__(
@@ -116,11 +125,16 @@ class Crops(Dataset):
         noise: bool = True,
         aux: dict[str, dict[str, np.ndarray]] | None = None,
         channels: list[dict] | tuple = (),
+        hard: float = 0.0,
+        batch: int = 16,
+        passes: dict[str, np.ndarray] | None = None,
     ):
         self.names, self.tiles = list(tiles), list(tiles.values())
         self.aux, self.channels = aux or {}, list(channels)
         self.size, self.per_tile, self.seed = size, per_tile, seed
         self.weights, self.noise = weights, noise
+        self.hard, self.batch, self.passes = hard, batch, passes
+        self.chance: np.ndarray | None = None
         self.epoch = 0
 
     @property
@@ -136,9 +150,26 @@ class Crops(Dataset):
         else:  # len(self) is no crop's index, so this stream is no crop's stream
             rng = np.random.default_rng([self.seed, value, len(self)])
             self.order = rng.choice(n, len(self), p=self.weights)
+            if self.chance is not None:  # the first of each batch, so every rank gets its part
+                first = np.arange(len(self)) % self.batch < int(self.hard * self.batch)
+                self.order[first] = rng.choice(n, first.sum(), p=self.chance)
 
     def __len__(self) -> int:
         return len(self.tiles) * self.per_tile
+
+    def _other_before(self, crop: np.ndarray, near_far: np.ndarray, index: int) -> np.ndarray:
+        """The crop with a "before" image drawn from its own and the passes that cover it."""
+        labelled = crop[4] != data.IGNORE
+        fit = [crop[:2]]
+        for other in (near_far[:2], near_far[2:]):
+            if (other > 0).all(axis=0)[labelled].mean() >= MIN_COVER:
+                fit.append(other)
+        # a stream of its own: crop, turn and noise stay those of a run without mixing
+        pick = np.random.default_rng([self.seed, self.epoch, index, 1]).integers(len(fit))
+        if pick == 0:
+            return crop
+        label = np.where((fit[pick] > 0).all(axis=0), crop[4], data.IGNORE).astype("uint8")
+        return np.concatenate([fit[pick], crop[2:4], label[None]])
 
     def __getitem__(self, index: int) -> tuple[torch.Tensor, torch.Tensor]:
         rng = np.random.default_rng([self.seed, self.epoch, index])
@@ -152,6 +183,10 @@ class Crops(Dataset):
                 crop, share, at = draw, valid, (i, j)
             if share >= MIN_VALID:
                 break
+        name, (i, j) = self.names[self.order[index]], at
+        window = (slice(None), slice(i, i + self.size), slice(j, j + self.size))
+        if self.passes:
+            crop = self._other_before(crop, self.passes[name][window], index)
         turns = rng.integers(4)
         flip = rng.random() < 0.5
 
@@ -180,8 +215,6 @@ class Crops(Dataset):
                     np.clip(value, lut[1], lut[255], out=value)  # DB_RANGE
                     np.copyto(value, 0, where=codes == 0)  # no data stays 0
         if self.channels:  # after the noise: the differences follow the image the model sees
-            name, (i, j) = self.names[self.order[index]], at
-            window = (slice(None), slice(i, i + self.size), slice(j, j + self.size))
             layers = {k: turned(v[name][window]) for k, v in self.aux.items()}
             aux_channels(x, layers, self.channels, out=x[4:])
         return torch.from_numpy(x), torch.from_numpy(crop[4].astype("int64"))
@@ -237,18 +270,20 @@ def build_model(
     return models.build(arch, weights, channels, smp.Unet if pre else PostOnly)
 
 
-def loss_fn(logits: torch.Tensor, label: torch.Tensor) -> torch.Tensor:
+def loss_fn(logits: torch.Tensor, label: torch.Tensor, dice: bool = True) -> torch.Tensor:
     """Cross-entropy + Dice over the classes present; 255 counts for neither."""
     logits = logits.float()
     valid = label != data.IGNORE
     ce = F.cross_entropy(logits, label, ignore_index=data.IGNORE, reduction="sum")
     ce = ce / valid.sum().clamp(min=1)  # "mean" is NaN when nothing is labelled
+    if not dice:
+        return ce
     prob = logits.softmax(1) * valid[:, None]
     truth = F.one_hot(label * valid, 3).permute(0, 3, 1, 2) * valid[:, None]
     hit, size = (prob * truth).sum((0, 2, 3)), (prob + truth).sum((0, 2, 3))
     present = truth.sum((0, 2, 3)) > 0
-    dice = (1 - (2 * hit + 1) / (size + 1)) * present
-    return ce + dice.sum() / present.sum().clamp(min=1)
+    overlap = (1 - (2 * hit + 1) / (size + 1)) * present
+    return ce + overlap.sum() / present.sum().clamp(min=1)
 
 
 def _quarters(
@@ -291,6 +326,12 @@ def validate(
     return out
 
 
+def false_alarms(per_tile: dict[str, np.ndarray], names: list[str]) -> np.ndarray | None:
+    """Each tile's share of the pixels called flood that are not; None without any."""
+    count = np.array([per_tile[n][:2, 2].sum() for n in names], "float64")
+    return count / count.sum() if count.any() else None
+
+
 def scores(per_tile: dict[str, np.ndarray]) -> tuple[float, float]:
     """(val_macro, flood IoU pooled over all tiles); the event is the first part of a tile name."""
     events: dict[str, list[np.ndarray]] = {}
@@ -319,7 +360,7 @@ def _curves(work: Path, history: list[dict]) -> None:
     fig, (left, right) = plt.subplots(1, 2, figsize=(10, 4), layout="constrained")
     epochs = [h["epoch"] for h in history]
     left.plot(epochs, [h["loss"] for h in history])
-    left.set(xlabel="epoch", title="Training loss (cross-entropy + Dice)")
+    left.set(xlabel="epoch", title="Training loss")
     # only the last epoch is scored: without a marker one point is invisible
     for key, label in (("val_macro", "mean over events (val_macro)"), ("val_flood_iou", "pooled")):
         right.plot(epochs, [h[key] for h in history], marker="o", label=label)
@@ -395,6 +436,8 @@ def run_config(run: str) -> dict:
     config = DEFAULTS | config | own
     if config["arch"] not in models.ENCODERS:
         raise ValueError(f"run {run}: no arch {config['arch']} in kaggle/src/models.py")
+    if config["mix_pre"] and "stats" not in config["aux"]:
+        raise ValueError(f"run {run}: mix_pre needs stats, its passes were stored with them")
     if aux := config["aux"]:
         groups = tomllib.loads(INPUTS.read_text("utf-8"))
         if unknown := set(aux) - groups.keys():
@@ -407,7 +450,8 @@ def stored_config(run: str, work: Path) -> Path:
     """work/<run>/config.json, checked against run_config on the keys it has."""
     config, path = run_config(run), work / run / "config.json"
     if path.exists():
-        before = {"aux": [], "arch": "resnet18"}  # what a run older than these keys trained
+        # what a run older than these keys trained
+        before = {k: DEFAULTS[k] for k in ("aux", "arch", "hard", "mix_pre", "dice")}
         old = before | json.loads(path.read_text("utf-8"))
         if changed := [k for k, v in old.items() if config.get(k) != v]:
             raise ValueError(f"run {run} started with other settings {changed}: add a new run id")
@@ -416,6 +460,17 @@ def stored_config(run: str, work: Path) -> Path:
 
 def limit(layer: str, split: str) -> float:
     return MAX_MISSING_OF.get((layer, split), MAX_MISSING[split])
+
+
+def _stored(split: str, folder: Path, tiles: dict[str, Any]) -> dict[str, np.ndarray]:
+    """What a layer's folder holds of a split, with train_extra if `tiles` has any of it."""
+    parts, have = [split], {}
+    if split == "train" and not tiles.keys() <= set(data.split_tiles("train")):
+        parts.append("train_extra")
+    for part in parts:
+        with contextlib.suppress(FileNotFoundError):  # no part of this layer holds the split
+            have |= data.load_split(part, folder)
+    return have
 
 
 def load_layers(
@@ -431,10 +486,7 @@ def load_layers(
     for layer in sorted({LAYER[c["name"]] for c in channels}):
         aux[layer] = {}
         for split, tiles in splits.items():
-            try:
-                have = data.load_split(split, tiles_dir / layer)
-            except FileNotFoundError:  # no part of this layer holds the split
-                have = {}
+            have = _stored(split, tiles_dir / layer, tiles)
             gone = [n for n in tiles if n not in have]
             if len(gone) > limit(layer, split) * len(tiles):
                 raise RuntimeError(
@@ -498,7 +550,11 @@ def main(
     opened = session.elapsed()
 
     train_tiles, val_tiles = (data.load_split(s, tiles_dir) for s in ("train", "val"))
-    names = set(data.split_tiles("train", config["tiles"]))  # the first by rank
+    first_tiles = data.split_tiles("train", config["tiles"])  # the first by rank
+    more = data.split_tiles("train_extra", config["tiles"] - len(first_tiles))
+    if more:
+        train_tiles |= data.load_split("train_extra", tiles_dir)
+    names = {*first_tiles, *more}
     train_tiles = {n: t for n, t in train_tiles.items() if n in names}
     dry_tiles = data.load_split("dry_train", tiles_dir) if config["dry"] else {}
     channels, aux, missing = config.get("channels", []), {}, {}
@@ -510,6 +566,13 @@ def main(
             for split, tiles in splits.items()
         )
         print("left out for a missing layer:", {s: len(m) for s, m in missing.items()})
+    passes = None
+    if config["mix_pre"]:
+        have = _stored("train", tiles_dir / "passes", train_tiles)
+        have |= _stored("dry_train", tiles_dir / "passes", dry_tiles)
+        if gone := [n for n in (*train_tiles, *dry_tiles) if n not in have]:
+            raise RuntimeError(f"no single passes of {len(gone)} tiles with statistics: {gone[:5]}")
+        passes = {n: have[n] for n in (*train_tiles, *dry_tiles)}
     train_tiles |= dry_tiles  # ADR 0011: the same arrays, not a copy
     # val_macro is NaN or not by the labels alone: fail here, not after an epoch
     scores({n: confusion(t[4], t[4]) for n, t in val_tiles.items()})
@@ -519,7 +582,19 @@ def main(
     ]
     print(f"run {run}: train tiles {dict(Counter(groups))}, {len(val_tiles)} val tiles")
     weight = tile_weights(groups, config["shares"])
-    crops = Crops(train_tiles, crop, per_tile, SEED, weight, aux=aux, channels=channels)
+    crops = Crops(
+        train_tiles,
+        crop,
+        per_tile,
+        SEED,
+        weight,
+        aux=aux,
+        channels=channels,
+        hard=config["hard"],
+        batch=batch,
+        passes=passes,
+    )
+    criterion = loss_fn if config["dice"] else partial(loss_fn, dice=False)
 
     if max_hours is None:
         max_hours = MAX_GPU_HOURS if device.type == "cuda" else math.inf
@@ -542,6 +617,8 @@ def main(
         opt.load_state_dict(saved["opt"])
         scaler.load_state_dict(saved["scaler"])
         history = saved["history"]
+        if "chance" in saved:
+            crops.chance = saved["chance"].cpu().numpy()
         # all of them: this session may train no epoch, and the next one resumes from here
         # the other two exist only once the last epoch has been scored
         for name in ("checkpoint.pt", "best.pt", "val_per_tile.json"):
@@ -567,7 +644,7 @@ def main(
             opt.zero_grad(set_to_none=True)
             with torch.autocast(device.type, enabled=device.type == "cuda"):
                 logits = net(x.to(device))
-            loss = loss_fn(logits, y.to(device))
+            loss = criterion(logits, y.to(device))
             scaler.scale(loss).backward()
             scaler.step(opt)
             scaler.update()
@@ -582,6 +659,14 @@ def main(
         loss = sum(loss for loss, _ in parts) / world
         if not math.isfinite(loss):  # before any save: the last good checkpoint stays
             raise Diverged(f"loss is {loss} in epoch {epoch + 1}")
+        if config["hard"] and not last and (epoch + 1) % RESCORE == 0:
+            # dry_train included, `val` never: these tiles are then drawn more often
+            mine = dict(list(train_tiles.items())[rank::world])
+            parts_hard = _gathered(validate(ema.module, mine, device, aux, channels))
+            scored = {n: c for part in parts_hard for n, c in part.items()}
+            crops.chance = false_alarms(scored, crops.names)
+            count = 0 if crops.chance is None else np.count_nonzero(crops.chance)
+            print(f"false alarms on {count} of {len(scored)} training tiles", flush=True)
         per_tile_val, macro, pooled = {}, None, None
         if last:
             scored = {n: c for _, part in parts for n, c in part.items()}
@@ -606,6 +691,8 @@ def main(
             (work / "val_per_tile.json").write_text(json.dumps(counts), "utf-8")
         state = {"model": model.state_dict(), "ema": ema.state_dict(), "opt": opt.state_dict()}
         state |= {"scaler": scaler.state_dict(), "history": history}
+        if crops.chance is not None:
+            state["chance"] = torch.from_numpy(crops.chance)
         _save(work / "checkpoint.pt", state)
         _write_metrics(work, history)
         if epoch == first:  # the checkpoint is saved, so stopping here loses nothing

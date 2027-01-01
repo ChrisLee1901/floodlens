@@ -114,3 +114,14 @@ A1 thấp hơn; giả thuyết (không thấp hơn quá 0,01) sai. Theo plan, A1
 **INT8 của A1** (`experiments/int8_gap-a1_screen.json`, CPU Kaggle): val_macro FP32 0,3684, INT8 0,3663, mất 0,002 (giới hạn 0,03); 11,7 MB. FP32 đo lại khớp số lúc train. A1 đi tiếp vào xác nhận, không cần A1b.
 
 **Xác nhận A1: không ra kết quả, bỏ.** Loss thành NaN từ epoch 8/20 (2 GPU, 3.000 tile); toàn bộ trọng số và EMA trong checkpoint cuối là NaN, nên `val_macro` 0,0 không phải điểm. Nguyên nhân nhiều khả năng là CPUBone không ổn định ở fp16 (chưa chứng minh). Vòng 2B.3 đã dùng 2,46/2,58 giờ nên không chạy lại; theo luật đã chốt, ý chưa xác nhận xong coi là bỏ. A1b không được train: A1 không hỏng ở bước xuất hay lượng tử. Không kết luận A1 kém hơn ở đủ dữ liệu. **Giữ ResNet18.**
+
+## 2B.4: cách huấn luyện, chốt trước khi chạy (2027-01-01)
+
+Mốc sàng lọc là `i1_screen` (0,3968); mốc xác nhận là `i1_full` (0,4132), bản cuối của 2B.3. Trần vòng: 2,5U = 3,22 giờ phiên.
+
+- **E0:** đã có số từ v1 (trọng số thường 0,3783, EMA 0,3776, cùng một lượt): giữ EMA, không đo lại.
+- **E1:** 3.000 tile thêm ở `data/splits_extra.csv`, nối tiếp thứ tự của `train` với trần 120 tile mỗi activation (không activation nào chạm trần, nhiều nhất là 89). Giới hạn thiếu dữ liệu tính trên cả `train` (tile cũ + tile thêm), vẫn là 5% cho thống kê nhiều ngày (ADR 0015).
+- **E2:** sau epoch 5, 10, 15 chấm `train` và `dry_train` bằng trọng số EMA; từ epoch sau, 4 trong 16 crop của mỗi batch lấy từ tile có báo nhầm, xác suất theo số điểm ảnh báo nhầm. 30% của 16 là 4,8 nên lấy 4 để không vượt. Ở 10 epoch chỉ chấm lại một lần, sau epoch 5.
+- **E3:** mỗi crop chọn đều giữa ảnh trước của GEOID và hai lượt đã lưu (12-60 và 61-365 ngày). Lượt nào thiếu hơn 10% điểm có nhãn thì không dùng; điểm còn thiếu thì bỏ nhãn. Vị trí crop, lật, nhiễu giữ nguyên như `i1_screen`.
+- **E4:** chỉ CE. Chạy cuối; chỉ chạy khi giờ đã dùng + giờ của nó + 1,8 giờ cho lượt xác nhận còn trong trần, không thì bỏ.
+- Ý đi tiếp: tối đa 2, `val_macro` cao hơn mốc. Lượt xác nhận `e1_full` gồm E1 và các ý đó; không ý nào qua thì chỉ có E1.

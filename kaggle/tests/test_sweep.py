@@ -142,3 +142,30 @@ def test_the_two_train_parts_of_a_layer_are_joined(fake, tmp_path, monkeypatch):
     sweep.main(tmp_path / "out", unpacked=tmp_path / "tiles", gpus=1)
     joined = data.load_split("train", tmp_path / "tiles/stats")
     assert {n: int(a[0, 0, 0]) for n, a in joined.items()} == {tiles[0]: 1, tiles[1]: 2}
+
+
+def test_the_extra_tiles_and_the_passes_are_unpacked_only_for_the_runs_that_use_them(
+    fake, tmp_path, monkeypatch
+):
+    for part in ("stats_train", "stats_extra"):
+        for layer in ("stats", "passes"):
+            (tmp_path / f"aux_{part}" / layer).mkdir(parents=True)
+    found = lambda job: tmp_path / job if (tmp_path / job).is_dir() else None  # noqa: E731
+    monkeypatch.setattr(sweep, "find", found)
+    seen = []
+    monkeypatch.setattr(data, "unpack", lambda src, dst: seen.append((src, dst)))
+    fake[0]["x"] = "none"
+    tiles, base, extra = (tmp_path / n for n in ("tiles", "aux_stats_train", "aux_stats_extra"))
+    fake[3].write_text('[runs.a]\ngpus = 1\naux = ["stats"]\nmix_pre = true\n', "utf-8")
+    sweep.main(tmp_path / "one", unpacked=tiles, gpus=1)
+    assert seen == [(tmp_path / "data", tiles)] + [
+        ([base / layer], tiles / layer) for layer in ("passes", "stats")
+    ]
+    seen.clear()
+    fake[3].write_text('[runs.c]\ngpus = 1\naux = ["stats"]\ntiles = 6000\n', "utf-8")
+    sweep.main(tmp_path / "two", unpacked=tiles, gpus=1)
+    assert seen == [
+        (tmp_path / "data", tiles),
+        ([tmp_path / "data_extra"], tiles),
+        ([base / "stats", extra / "stats"], tiles / "stats"),
+    ]

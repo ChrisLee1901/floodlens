@@ -537,6 +537,9 @@ def test_the_runs_of_v1_keep_their_settings_and_the_curve_runs_are_small():
         "arch": "resnet18",
         "tiles": 3000,
         "gpus": 2,
+        "hard": 0.0,
+        "mix_pre": False,
+        "dice": True,
     }
     assert train.run_config("m0_750") == full | {"tiles": 750, "gpus": 1}
 
@@ -824,12 +827,12 @@ def test_the_aux_crop_is_the_image_crop_and_the_first_four_channels_do_not_chang
         np.testing.assert_allclose(z[4].numpy(), 4 * (db + 35) / 40 - 2, atol=1e-4)
 
 
-def layer_folders(folder, without=()):
-    """stats and static for every tile of data_folder; `without` are left out."""
-    bands = {"stats": 4, "static": 3}
+def layer_folders(folder, without=(), extra=()):
+    """stats, passes and static for every tile of data_folder; `without` are left out."""
+    bands = {"stats": 4, "static": 3, "passes": 4}
     for layer, k in bands.items():
         (folder / layer).mkdir()
-        for split in ("train", "val", "dry_train"):
+        for split in ("train", "val", "dry_train", *extra):
             tiles = {
                 n: np.full((k, 1024, 1024), 100, "uint8")
                 for n in data.stored_names(split, folder)
@@ -899,3 +902,198 @@ def test_only_the_statistics_may_miss_5_percent_of_train():
 def test_post_only_takes_no_extra_channel():
     with pytest.raises(ValueError, match="post"):
         train.build_model(None, pre=False, channels=5)
+
+
+# --- Task 2B.4: E1 more tiles, E2 hard tiles, E3 other "before" images, E4 no Dice
+
+
+def spy_crops(monkeypatch):
+    """The Crops a run makes, collected."""
+    made = []
+
+    class Spy(train.Crops):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            made.append(self)
+
+    monkeypatch.setattr(train, "Crops", Spy)
+    return made
+
+
+def test_a_run_older_than_the_new_settings_is_still_the_same_run(tmp_path, monkeypatch):
+    sweep_file(tmp_path, monkeypatch, "[runs.x]\n")
+    config = train.run_config("x")
+    for key in ("hard", "mix_pre", "dice"):
+        del config[key]
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x/config.json").write_text(json.dumps(config), "utf-8")
+    train.stored_config("x", tmp_path)
+    for line in ("hard = 0.3", "dice = false"):
+        sweep_file(tmp_path, monkeypatch, f"[runs.x]\n{line}\n")
+        with pytest.raises(ValueError, match=line.split()[0]):
+            train.stored_config("x", tmp_path)
+
+
+def test_the_screens_are_the_i1_screen_with_one_change():
+    i1 = train.run_config("i1_screen")
+    assert train.run_config("e2_screen") == i1 | {"hard": 0.3}
+    assert train.run_config("e3_screen") == i1 | {"mix_pre": True}
+
+
+def test_a_run_over_3000_tiles_adds_the_extra_ones_to_train(tmp_path, monkeypatch):
+    sweep_file(tmp_path, monkeypatch, '[runs.x]\ntiles = 3002\naux = ["stats"]\n')
+    folder = data_folder(tmp_path / "data")
+    extra = data.split_tiles("train_extra", 3)
+    data.write_split("train_extra", {t: fake_tile(9) for t in extra}, folder)
+    layer_folders(folder, without=extra[:1], extra=("train_extra",))
+    monkeypatch.setattr(train, "MAX_MISSING_OF", {("stats", "train"): 0.25})  # one of 2 + 2
+    made = spy_crops(monkeypatch)
+    assert train.main(tmp_path / "out", folder, run="x", epochs=1, **SMALL)["finished"]
+    dry = next(iter(data._dry_passes().values())).names[0]
+    assert set(made[0].names) == {*data.split_tiles("train", 2), extra[1], dry}
+    env = json.loads((tmp_path / "out/env.json").read_text())
+    assert env["missing"] == {"train": extra[:1], "dry_train": [], "val": []}
+    monkeypatch.setattr(train, "MAX_MISSING_OF", {("stats", "train"): 0.24})
+    with pytest.raises(RuntimeError, match="25% of train"):  # one limit for the whole of train
+        train.main(tmp_path / "again", folder, run="x", epochs=1, **SMALL)
+
+
+def test_a_run_of_3000_tiles_does_not_open_the_extra_ones(folder, tmp_path, monkeypatch):
+    extra = data.split_tiles("train_extra", 1)
+    data.write_split("train_extra", {extra[0]: fake_tile(9)}, folder)
+    made = spy_crops(monkeypatch)
+    assert train.main(tmp_path / "out", folder, epochs=1, **SMALL)["finished"]
+    assert extra[0] not in made[0].names and len(made[0].names) == 3
+
+
+@pytest.mark.parametrize("batch, hard", [(10, 3), (16, 4)])  # 30%, or the most that is not over
+def test_every_batch_has_its_share_of_hard_tiles_and_the_rest_keep_their_draws(batch, hard):
+    tiles = {str(k): np.full((5, 8, 8), k, "uint8") for k in range(8)}
+    weights = np.array([1, 1, 1, 1, 1, 1, 0, 0]) / 6
+    plain, crops = (
+        train.Crops(tiles, 8, per_tile=100, seed=0, weights=weights, hard=h, batch=batch)
+        for h in (0.0, 0.3)
+    )
+    crops.epoch = plain.epoch = 4
+    assert np.array_equal(crops.order, plain.order)  # nothing scored yet
+    crops.chance = np.array([0, 0, 0, 0, 0, 0, 0.25, 0.75])
+    crops.epoch = plain.epoch = 5
+    whole = len(crops) // batch * batch
+    is_hard = crops.order[:whole].reshape(-1, batch) >= 6
+    assert (is_hard.sum(axis=1) == hard).all()
+    other = crops.order < 6
+    assert np.array_equal(crops.order[other], plain.order[other])
+    drawn = Counter(crops.order[~other].tolist())
+    assert drawn[7] / (drawn[6] + drawn[7]) == pytest.approx(0.75, abs=0.08)
+    ranks = [is_hard[:, k::2].sum(axis=1) for k in range(2)]
+    assert (abs(ranks[0] - ranks[1]) <= 1).all()  # both GPUs get them
+
+
+def test_hard_tiles_are_scored_on_train_and_dry_train_only_and_survive_a_resume(
+    folder, tmp_path, monkeypatch
+):
+    sweep_file(tmp_path, monkeypatch, "[runs.x]\nhard = 0.3\ngpus = 1\n")
+    monkeypatch.setattr(train, "RESCORE", 1)
+    real, scored = train.validate, []
+
+    def validate(model, tiles, *args):
+        scored.append(list(tiles))
+        out = real(model, tiles, *args)
+        for k, c in enumerate(out.values()):  # as if every tile had k + 1 false alarms
+            c[0, 2], c[1, 2] = k, 1
+        return out
+
+    monkeypatch.setattr(train, "validate", validate)
+    made = spy_crops(monkeypatch)
+    train.main(tmp_path / "whole", folder, run="x", epochs=3, **SMALL)
+    names, val = made[0].names, event_tiles("val", 3)
+    assert not set(names) & set(data.split_tiles("val"))
+    # epochs 1 and 2 score the training tiles; the last one is scored on val, as in any run
+    assert [s for s in scored if s] == [names, names, sorted(val)]
+    np.testing.assert_allclose(made[0].chance, np.arange(1, 4) / 6)
+
+    class OutOfTime(Session):
+        def run_epochs(self, start, total, step):
+            super().run_epochs(start, 1, step)
+            return False
+
+    train.main(tmp_path / "s1", folder, run="x", epochs=3, session_class=OutOfTime, **SMALL)
+    train.main(tmp_path / "s2", folder, previous=tmp_path / "s1", run="x", epochs=3, **SMALL)
+    a, b = (load(tmp_path / d / "best.pt")["model"] for d in ("whole", "s2"))
+    for k in a:
+        torch.testing.assert_close(a[k], b[k])
+
+
+def test_a_model_without_false_alarms_leaves_the_draws_alone():
+    none = {t: np.diag([5, 5, 5, 0]) for t in "ab"}
+    assert train.false_alarms(none, ["a", "b"]) is None
+    some = none | {"b": np.array([[0, 0, 6, 0], [0, 0, 2, 0], [9, 9, 9, 0], [0] * 4])}
+    np.testing.assert_array_equal(train.false_alarms(some, ["a", "b"]), [0, 1])  # pyright: ignore
+
+
+def test_mixing_changes_only_the_image_before_and_its_pixels_without_data():
+    rng = np.random.default_rng(0)
+    tile = rng.integers(1, 100, (5, 256, 256)).astype("uint8")
+    tile[4] = 0
+    near = rng.integers(100, 150, (2, 256, 256)).astype("uint8")
+    far = rng.integers(200, 250, (2, 256, 256)).astype("uint8")
+    near[:, 0:8] = 0  # a few pixels without data
+    passes = {"a": np.concatenate([near, far]), "b": np.zeros((4, 256, 256), "uint8")}
+    tiles = {"a": tile, "b": tile}
+    plain, mixed = (
+        train.Crops(tiles, 128, per_tile=60, seed=0, noise=False, passes=p) for p in (None, passes)
+    )
+    lut = train._LUT
+    seen = Counter()
+    for i in range(120):
+        (x, y), (z, w) = plain[i], mixed[i]
+        assert torch.equal(x[2:], z[2:])  # the same crop, turn and image after
+        if i % 2:  # "b" has no other pass
+            assert torch.equal(x, z) and torch.equal(y, w)
+            continue
+        top = z[0].max().item()
+        kind = "geoid" if top < lut[0, 100] else "near" if top < lut[0, 200] else "far"
+        seen[kind] += 1
+        hole = (z[0] == 0).numpy()
+        assert (w.numpy()[hole] == 255).all() and torch.equal(w[~hole], y[~hole])
+        assert hole.any() <= (kind == "near")
+    assert all(10 <= seen[k] <= 30 for k in ("geoid", "near", "far")), seen
+
+
+def test_a_pass_that_misses_much_of_the_label_is_not_used():
+    tile = np.full((5, 64, 64), 50, "uint8")
+    tile[4] = 0
+    passes = np.full((4, 64, 64), 200, "uint8")
+    passes[:, :10] = 0  # 16% of the label
+    crops = train.Crops({"a": tile}, 64, per_tile=30, seed=0, noise=False, passes={"a": passes})
+    assert all(crops[i][0][0].max() < train._LUT[0, 60] for i in range(30))
+
+
+def test_a_run_that_mixes_passes_trains_and_needs_them(tmp_path, monkeypatch):
+    sweep_file(tmp_path, monkeypatch, '[runs.x]\naux = ["stats"]\nmix_pre = true\n')
+    folder = data_folder(tmp_path / "data")
+    layer_folders(folder)
+    (folder / "passes/val.npz").unlink()  # never built for val
+    made = spy_crops(monkeypatch)
+    assert train.main(tmp_path / "out", folder, run="x", epochs=1, **SMALL)["finished"]
+    assert set(made[0].passes) == set(made[0].names)
+    (folder / "passes/train.npz").unlink()
+    with pytest.raises(RuntimeError, match="passes"):
+        train.main(tmp_path / "again", folder, run="x", epochs=1, **SMALL)
+    sweep_file(tmp_path, monkeypatch, "[runs.x]\nmix_pre = true\n")
+    with pytest.raises(ValueError, match="stats"):
+        train.run_config("x")
+
+
+def test_without_dice_the_loss_is_the_cross_entropy(folder, tmp_path, monkeypatch):
+    logits, label = torch.randn(2, 3, 8, 8), torch.randint(0, 3, (2, 8, 8))
+    label[:, :2] = 255
+    ce = torch.nn.functional.cross_entropy(logits, label, ignore_index=255)
+    assert train.loss_fn(logits, label, dice=False).item() == pytest.approx(ce.item())
+    assert train.loss_fn(logits, label).item() > ce.item()
+    real, asked = train.loss_fn, []
+    spy = lambda *a, **kw: asked.append(kw) or real(*a, **kw)  # noqa: E731
+    monkeypatch.setattr(train, "loss_fn", spy)
+    sweep_file(tmp_path, monkeypatch, "[runs.x]\ndice = false\n")
+    assert train.main(tmp_path / "out", folder, run="x", epochs=1, **SMALL)["finished"]
+    assert asked and all(kw == {"dice": False} for kw in asked)

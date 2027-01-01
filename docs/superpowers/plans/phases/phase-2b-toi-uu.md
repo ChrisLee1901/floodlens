@@ -134,7 +134,7 @@ Sửa khi làm (2026-12-31): thống kê cần quỹ đạo và ngày chụp nê
 | **E3** | Ảnh trước chọn ngẫu nhiên giữa ảnh của GEOID và 2 lượt lẻ đã lưu ở 2B.2 | Chỉ khi v1 có dùng ảnh trước và I1 được giữ (khi đó 2 lượt lẻ đã có cho toàn bộ `train`). Ảnh trước của GEOID xa hơn lúc chạy thật |
 | **E4** | Mất mát CE thay cho CE + Dice | Bài GEOID 2026 chỉ dùng CE. Chạy cuối vòng, hết trần thì bỏ |
 
-- [ ] Test E2: tile `val` không bao giờ vào bộ lấy mẫu; tỉ lệ đúng 30%. Test EMA: lưu và nạp lại checkpoint giữ nguyên trọng số EMA.
+- [x] Test E2: tile `val` không bao giờ vào bộ lấy mẫu; tỉ lệ đúng 30%. Test EMA: lưu và nạp lại checkpoint giữ nguyên trọng số EMA.
 - [ ] Sàng lọc E2-E4 rồi gộp các ý qua vòng vào một công thức. Xác nhận **một lượt** cho cả công thức so với bản cuối 2B.3.
 
 ### Task 2B.5: Chưng cất từ model lớn 🤖
