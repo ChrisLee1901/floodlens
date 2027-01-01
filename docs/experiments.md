@@ -112,3 +112,5 @@ Lượt sàng lọc `a1_screen` khác `i1_screen` đúng một chỗ là backbon
 A1 thấp hơn; giả thuyết (không thấp hơn quá 0,01) sai. Theo plan, A1 vẫn được chạy xác nhận trừ khi hỏng ở bước xuất hoặc lượng tử, nên đo chênh FP32/INT8 trước.
 
 **INT8 của A1** (`experiments/int8_gap-a1_screen.json`, CPU Kaggle): val_macro FP32 0,3684, INT8 0,3663, mất 0,002 (giới hạn 0,03); 11,7 MB. FP32 đo lại khớp số lúc train. A1 đi tiếp vào xác nhận, không cần A1b.
+
+**Xác nhận A1: không ra kết quả, bỏ.** Loss thành NaN từ epoch 8/20 (2 GPU, 3.000 tile); toàn bộ trọng số và EMA trong checkpoint cuối là NaN, nên `val_macro` 0,0 không phải điểm. Nguyên nhân nhiều khả năng là CPUBone không ổn định ở fp16 (chưa chứng minh). Vòng 2B.3 đã dùng 2,46/2,58 giờ nên không chạy lại; theo luật đã chốt, ý chưa xác nhận xong coi là bỏ. A1b không được train: A1 không hỏng ở bước xuất hay lượng tử. Không kết luận A1 kém hơn ở đủ dữ liệu. **Giữ ResNet18.**

@@ -53,7 +53,8 @@ aux = ["stats"]
 arch = "cpubone_b1"
 
 # Confirmation of A1 against i1_full (ResNet18), which differs in the backbone only
-[runs.a1_full]
-gpus = 2
-aux = ["stats"]
-arch = "cpubone_b1"
+# Off: diverged to NaN at epoch 8 and dropped (docs/experiments.md); left on, every sweep retries it
+# [runs.a1_full]
+# gpus = 2
+# aux = ["stats"]
+# arch = "cpubone_b1"
