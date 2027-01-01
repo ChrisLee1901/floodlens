@@ -4,7 +4,7 @@ Water segmentation from a pair of Sentinel-1 images, before and after. It is a r
 
 - **Release:** [`model-unet-r18-v1`](https://github.com/ChrisLee1901/floodlens/releases/tag/model-unet-r18-v1). Live model: `model-int8.onnx` (14.5 MB, SHA-256 `4ccd00064f9fb20d0768dcf97580e5851fec4cd17d552bc3d1a19ec20361eb4a`). Also published: `model-fp32.onnx` (57 MB, SHA-256 `6466c0cd5e3c0a8f8842cb3a19a9057f42567773d27e7242cd29b941ce2752b6`).
 - **Architecture:** U-Net with a ResNet18 encoder, ONNX opset 17, INT8 static quantization (per channel).
-- **Input:** `[N, 4, 512, 512]` float32: `pre_vv, pre_vh, post_vv, post_vh`, linear backscatter turned into dB, clipped to -35..5 dB, then standardised by the per-band mean and standard deviation in `src/floodlens/preprocess.py` (not min-max scaled). **Output:** `[N, 3, 512, 512]` logits (land, flood, permanent water).
+- **Input:** `[N, 4, 512, 512]` float32: `pre_vv, pre_vh, post_vv, post_vh`, linear backscatter turned into dB, clipped to -35..5 dB, then standardised by the per-band mean and standard deviation in `src/floodlens/preprocess.py` (not min-max scaled). **Output:** `[N, 3, 512, 512]` logits (land, permanent water, flood).
 - **Training record:** [public Kaggle notebook](https://www.kaggle.com/code/danhthin/floodlens-train-a) (log, curves, metrics), code at commit `b5b2003`, seed 0, 20 epochs, two T4.
 
 ## Data
