@@ -34,6 +34,7 @@ PARTS = {
     # the train tiles after the screens', for the confirmations on all 3,000
     "stats_train_rest": (("stats", "passes"), {"train": (1000, None)}),
     "static_train_rest": (("static",), {"train": (1000, None)}),
+    "stats_extra": (("stats", "passes"), {"train_extra": (0, None)}),  # E1, on data_extra
 }
 WORKERS = 16  # tiles read at once; 2.5 s per tile in the timing run (ac9a460)
 OPTICAL_WORKERS = 8  # 16 files per MGRS tile each; Planetary Computer refuses too many requests
@@ -211,7 +212,7 @@ def main(
     job = f"aux_{part}"
     work = work or work_dir(job)
     work.mkdir(parents=True, exist_ok=True)
-    tiles_dir = tiles_dir or need("data")
+    tiles_dir = tiles_dir or need("data_extra" if "train_extra" in splits else "data")
     previous = previous or find(job)
     before = json.loads((previous / "progress.json").read_text("utf-8")) if previous else {}
     if before.get("finished", True):

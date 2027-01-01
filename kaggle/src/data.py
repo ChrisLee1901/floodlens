@@ -2,6 +2,8 @@
 
 Labels are GEOID-Flood's, pixels are Planetary Computer's, as in a live run (ADR 0010): GEOID's own
 two passes for `train` and `val`, the pair a live run would pick for `vn_dev`.
+`train_extra` is the 3,000 more tiles of E1, a build of its own (FLOODLENS_PART=extra): `data` is
+never built again.
 `dry_train` (ADR 0011) is every allowed window of the locked dry passes, labelled by floodlens.dry.
 `vn_test` cannot be selected, downloaded, read or loaded here.
 """
@@ -10,6 +12,7 @@ import csv
 import hashlib
 import json
 import math
+import os
 import shutil
 import subprocess
 import threading
@@ -36,8 +39,10 @@ from floodlens.metrics import confusion, flood_iou
 from floodlens.preprocess import dequantize, quantize
 from floodlens.types import CLASSES, Area, Scene
 
-ALLOWED = ("train", "val", "vn_dev")  # never add vn_test: it is locked until Task 3.2
+# never add vn_test: it is locked until Task 3.2
+ALLOWED = ("train", "train_extra", "val", "vn_dev")
 SPLITS = Path("data/splits.csv")
+SPLITS_EXTRA = Path("data/splits_extra.csv")  # train_extra only
 DRY_PASSES = Path("data/dry_passes.csv")
 DEV_LOG = INPUT.parent / "working/dev_uses.csv" if ON_KAGGLE else Path("experiments/dev_uses.csv")
 GEOID = Path("/tmp/geoid") if ON_KAGGLE else Path("runs/cache/geoid")
@@ -53,7 +58,8 @@ WAITS = (60, 300, 300, 300)  # seconds before reading the tiles with network err
 LAST_READ = STOP - 30 * 60  # leaves time to write the output; the next session goes on
 SIZE = 1024
 MAX_OUTPUT = 19e9  # bytes of .npz; Kaggle keeps 20 GB of output
-UNPACKED = ("train", "val", "dry_train")  # not vn_dev: only its logged load_split reads it
+# not vn_dev: only its logged load_split reads it
+UNPACKED = ("train", "val", "dry_train", "train_extra")
 IGNORE = CLASSES["nodata"]
 BANDS = ("pre_vv", "pre_vh", "post_vv", "post_vh", "label")
 # vn_dev also keeps GEOID's own pair (a side column only) and the GFM layer (255 = not judged)
@@ -71,8 +77,11 @@ class BadTile(Exception):
 
 def _rows() -> dict[str, dict[str, str]]:
     """Rows of the allowed splits only, so a locked tile is unknown to everything below."""
-    with SPLITS.open(encoding="utf-8", newline="") as f:
-        return {r["tile"]: r for r in csv.DictReader(f) if r["split"] in ALLOWED}
+    rows = {}
+    for path in (SPLITS, SPLITS_EXTRA):
+        with path.open(encoding="utf-8", newline="") as f:
+            rows |= {r["tile"]: r for r in csv.DictReader(f) if r["split"] in ALLOWED}
+    return rows
 
 
 def _dry_passes() -> dict[str, dry.DryPass]:
@@ -93,7 +102,7 @@ def _check(tiles: Iterable[str], *splits: str) -> None:
 
 
 def split_tiles(split: str, n: int | None = None) -> list[str]:
-    """The first n tiles of a split: by `rank` for train and val, file order for vn_dev."""
+    """The first n tiles of a split: by `rank`, file order for vn_dev."""
     _check([], split)
     rows = [r for r in _rows().values() if r["split"] == split]
     if split != "vn_dev":
@@ -164,6 +173,8 @@ def unpack(src: Path | list[Path], dst: Path) -> None:
             continue
         if isinstance(src, list):
             paths = [p for p in (folder / f"{split}.npz" for folder in src) if p.exists()]
+        elif split == "train_extra":  # only ever in a list: `data` has none
+            continue
         else:
             paths = [src / f"{split}.npz"]
         held, shape = {}, ()
@@ -357,7 +368,7 @@ def _stack(pair: np.ndarray, label: np.ndarray) -> np.ndarray:
 
 def pc_tile(tile: str) -> np.ndarray:
     """(5, H, W) in BANDS order: GEOID's own two passes, read from Planetary Computer."""
-    _check([tile], "train", "val")
+    _check([tile], "train", "train_extra", "val")
     label, area, cut = _place(tile)
     pre, post = (_same_pass(area, image)[0] for image in ("pre", "post"))
     pair = _read_pair(pre, post, area, cut, label)
@@ -571,25 +582,34 @@ def main(
     n_val: int | None = None,
     n_dev: int | None = None,
     previous: Path | None = None,
+    extra: bool = False,
 ) -> dict:
-    work = work or work_dir("data")
+    """Build `data`, or with `extra` only train_extra (n_train of it), as the job data_extra."""
+    job = "data_extra" if extra else "data"
+    work = work or work_dir(job)
     work.mkdir(parents=True, exist_ok=True)
-    previous = previous or find("data")
+    previous = previous or find(job)
     before = json.loads((previous / "progress.json").read_text("utf-8")) if previous else {}
     if before.get("finished", True):
         previous = None  # nothing to go on from
     number = before["session"] + 1 if previous else 1
-    session = Session(work, "data", elapsed0=session_age(), number=number)
+    session = Session(work, job, elapsed0=session_age(), number=number)
     names = {"train": n_train, "val": n_val, "vn_dev": n_dev}
+    if extra:
+        names = {"train_extra": n_train}
     names = {split: split_tiles(split, n) for split, n in names.items()}
-    log_dev("build the vn_dev tiles in the data notebook, no score computed")
-    download([*names["train"], *names["val"]], layers=("label", "validity"))
-    download(names["vn_dev"])
+    if not extra:
+        log_dev("build the vn_dev tiles in the data notebook, no score computed")
+    only_labels = [t for split, tiles in names.items() if split != "vn_dev" for t in tiles]
+    download(only_labels, layers=("label", "validity"))
+    if not extra:
+        download(names["vn_dev"])
     print(f"download finished after {session.elapsed():.0f} s", flush=True)
     _catalog()  # fill the cache once: the reading threads must not all write the file
 
     report: dict = {"commit": COMMIT, "geoid_revision": REVISION, "pixels": "planetary computer"}
-    report |= {"splits_sha256": hashlib.sha256(SPLITS.read_bytes()).hexdigest(), "splits": {}}
+    source = SPLITS_EXTRA if extra else SPLITS
+    report |= {"splits_sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "splits": {}}
     old = json.loads((previous / "data_report.json").read_text("utf-8")) if previous else {}
     DEV_PAIRS.update(old.get("vn_dev_pairs", {}))
     report["vn_dev_with_gfm"] = old.get("vn_dev_with_gfm", 0)
@@ -628,13 +648,14 @@ def main(
             print("change_rule:", best(table))
         if split == "vn_dev":
             report["vn_dev_pairs"] = DEV_PAIRS
-    missing, report["splits"]["dry_train"] = build_dry(work, session)
-    left |= missing
-    entry = report["splits"]["dry_train"]
-    size = (work / "dry_train.npz").stat().st_size / 1e9
-    print(f"dry_train: {entry['tiles']}/{entry['wanted']} tiles, {size:.2f} GB, "
-          f"{session.elapsed():.0f} s, "
-          f"dropped {dict(entry['dropped'])}", flush=True)  # fmt: skip
+    if not extra:
+        missing, report["splits"]["dry_train"] = build_dry(work, session)
+        left |= missing
+        entry = report["splits"]["dry_train"]
+        size = (work / "dry_train.npz").stat().st_size / 1e9
+        print(f"dry_train: {entry['tiles']}/{entry['wanted']} tiles, {size:.2f} GB, "
+              f"{session.elapsed():.0f} s, "
+              f"dropped {dict(entry['dropped'])}", flush=True)  # fmt: skip
     report["hours"] = round(session.elapsed() / 3600, 3)
     text = json.dumps(report, indent=1)
     (work / "data_report.json").write_text(text, "utf-8")
@@ -654,4 +675,4 @@ def main(
 
 
 if __name__ == "__main__":
-    main()
+    main(extra=os.environ.get("FLOODLENS_PART") == "extra")  # set by scripts/kaggle_run.py

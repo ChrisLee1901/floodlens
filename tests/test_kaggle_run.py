@@ -318,25 +318,20 @@ def test_an_unfinished_data_build_goes_on_in_the_second_notebook(fake, tmp_path)
     assert fake.pushed[2][0]["kernel_sources"] == ["someone/floodlens-data-b"]
 
 
-SWEEP_AUX = [
-    f"someone/floodlens-aux-{p}"
-    for p in ("stats-train", "stats-val-b", "static-train", "static-val")
-    + ("optical-train", "optical-val")
-]
-REST = [n for n in kaggle_run.INPUTS["sweep"] if n.endswith("_rest")]  # the pinned ones
+SWEEP_AUX = ["someone/floodlens-aux-stats-train", "someone/floodlens-aux-stats-val-b"]
+REST = [n for n in kaggle_run.INPUTS["sweep"] if n in kaggle_run.REST_PARTS]  # the pinned ones
 SWEEP_AUX += [f"someone/floodlens-{kaggle_run.SLOTS[n][0]}" for n in REST]
 
 
 def sweep_inputs(fake):
     """What a sweep mounts. The first slot of stats_val ran out of time, the second finished."""
     done("floodlens-data", fake, progress("data", True))
-    slots = ["stats-train", "stats-val", "stats-val-b", "static-train", "static-val"]
-    rest = [kaggle_run.SLOTS[n][0].removeprefix("aux-") for n in REST]
-    for slot in [*slots, "optical-train", "optical-val", *rest]:
-        job = "aux_" + slot.removesuffix("-b").replace("-", "_")
+    slots = ["aux-stats-train", "aux-stats-val", "aux-stats-val-b"]
+    for slot in [*slots, *(kaggle_run.SLOTS[n][0] for n in REST)]:
+        job = slot.removesuffix("-b").replace("-", "_")
         commit = kaggle_run.PINNED[job] + "0" * 33
-        files = progress(job, slot != "stats-val", commit=commit)
-        done(f"floodlens-aux-{slot}", fake, files | {"stats/train.npz": "tiles"})
+        files = progress(job, slot != "aux-stats-val", commit=commit)
+        done(f"floodlens-{slot}", fake, files | {"stats/train.npz": "tiles"})
 
 
 def test_sweep_is_public_on_the_gpu_mounts_data_and_layers_and_alternates(fake, tmp_path):
@@ -409,7 +404,8 @@ def test_every_aux_part_has_its_own_slots_and_pushes_data_aux(fake):
     assert kaggle_run.AUX == tuple(data_aux.PARTS)
     slots = [s for p in kaggle_run.AUX for s in kaggle_run.SLOTS[f"aux_{p}"]]
     assert len(set(slots)) == 2 * len(kaggle_run.AUX)
-    done("floodlens-data", fake, progress("data", True))
+    for slot, job in (("data", "data"), ("data-extra", "data_extra")):
+        done(f"floodlens-{slot}", fake, progress(job, True))
     fake.quota = 0.0  # CPU
     for part in kaggle_run.AUX:
         fake.plan = [(["COMPLETE"], progress(f"aux_{part}", True))]
@@ -418,7 +414,8 @@ def test_every_aux_part_has_its_own_slots_and_pushes_data_aux(fake):
         assert meta["id"] == f"someone/floodlens-aux-{part.replace('_', '-')}"
         assert meta["code_file"] == "data_aux.ipynb" and meta["is_private"]
         assert not meta["enable_gpu"] and "--accelerator" not in args
-        assert meta["kernel_sources"] == ["someone/floodlens-data"]
+        tiles = "data-extra" if part == "stats_extra" else "data"
+        assert meta["kernel_sources"] == [f"someone/floodlens-{tiles}"]
         cell = book["cells"][0]["source"]
         assert cell.startswith(f"COMMIT = {COMMIT!r}\n")
         scope: dict = {}
@@ -428,9 +425,25 @@ def test_every_aux_part_has_its_own_slots_and_pushes_data_aux(fake):
             assert scope["os"].environ["FLOODLENS_PART"] == part
 
 
+def test_the_extra_tiles_are_a_cpu_build_of_data_ipynb_and_data_stays_as_it_is(fake, tmp_path):
+    fake.quota = 0.0  # CPU
+    fake.plan = [
+        (["COMPLETE"], progress("data_extra", False)),
+        (["COMPLETE"], progress("data_extra", True, session=2, at=LATER)),
+    ]
+    kaggle_run.main(["data_extra"])
+    (one, book, args), (two, _, _) = fake.pushed
+    assert [m["id"] for m in (one, two)] == [f"someone/floodlens-data-extra{s}" for s in ("", "-b")]
+    assert one["code_file"] == "data.ipynb" and one["is_private"] and not one["enable_gpu"]
+    assert "--accelerator" not in args
+    assert one["kernel_sources"] == [] and two["kernel_sources"] == [one["id"]]
+    assert book["cells"][0]["source"].endswith("os.environ['FLOODLENS_PART'] = 'extra'")
+    assert not (tmp_path / "configs/baseline.toml").exists()  # only `data` writes it
+
+
 def test_a_rest_part_is_mounted_by_the_sweep_only_once_it_is_pinned():
     """Until then listing it would stop every sweep, whatever it trains."""
-    assert set(kaggle_run.REST_PARTS) <= {f"aux_{p}" for p in kaggle_run.AUX}
+    assert set(kaggle_run.REST_PARTS) <= {"data_extra", *(f"aux_{p}" for p in kaggle_run.AUX)}
     assert REST == [n for n in kaggle_run.REST_PARTS if n in kaggle_run.PINNED]
 
 

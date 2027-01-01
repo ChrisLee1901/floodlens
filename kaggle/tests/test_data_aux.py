@@ -16,6 +16,7 @@ H = 8
 MEDIAN = np.arange(2 * H * H).reshape(H, 2 * H) / 8 - 30  # dB
 CODES = (np.arange(2 * H * H) % 250 + 1).astype("uint8").reshape(H, 2 * H)
 TRAIN, VAL = data.split_tiles("train", 4), data.split_tiles("val", 2)
+STATS_EXTRA = data_aux.PARTS["stats_extra"]  # `fake` replaces PARTS
 AREA = Area("dry", "dry", "dry", (106.0, 16.0, 106.01, 16.01), 32648)
 
 
@@ -325,3 +326,22 @@ def test_the_rest_part_of_a_layer_takes_the_train_tiles_after_the_screens(layer)
     first, stop = splits["train"]
     assert (first, stop) == (0, 1000)
     assert data_aux.PARTS[f"{layer}_train_rest"] == (layers, {"train": (stop, None)})
+
+
+def test_the_statistics_of_the_extra_tiles_are_built_on_the_extra_build(
+    fake, tmp_path, monkeypatch
+):
+    names = data.split_tiles("train_extra", 2)
+    tile = np.full((5, H, H), 100, "uint8")
+    data.write_split("train_extra", dict.fromkeys(names, tile), fake.tiles)
+    monkeypatch.setattr(data_aux, "PARTS", {"stats_extra": STATS_EXTRA})
+    monkeypatch.setattr(data, "_catalog", lambda: {t: {"pre": [t]} for t in names})
+    asked = []
+    monkeypatch.setattr(data_aux, "need", lambda job: asked.append(job) or fake.tiles)
+    work = tmp_path / "out"
+    fake.none = {names[0]}
+    entry = data_aux.main("stats_extra", work)["splits"]["train_extra"]
+    assert asked == ["data_extra"] and (entry["wanted"], entry["built"]) == (2, 1)
+    for layer in ("stats", "passes"):
+        assert list(data.load_split("train_extra", work / layer)) == [names[1]]
+    assert progress(work)["finished"] and progress(work)["job"] == "aux_stats_extra"

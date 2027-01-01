@@ -26,17 +26,15 @@ MAX_SESSIONS = 4
 MIN_QUOTA = 6.0
 SLOTS = {"data": ["data", "data-b"], "train": ["train-a", "train-b"], "evaluate": ["evaluate"]}
 SLOTS |= {"sweep": ["sweep-a", "sweep-b"], "diagnose": ["diagnose"], "probe": ["probe"]}
-SLOTS |= {"int8_gap": ["int8-gap"]}
-INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"]}
-_LAYERS = ["aux_stats_train", "aux_stats_val", "aux_static_train", "aux_static_val"]
-_LAYERS += ["aux_optical_train", "aux_optical_val"]
+SLOTS |= {"int8_gap": ["int8-gap"], "data_extra": ["data-extra", "data-extra-b"]}
+INPUTS = {"data": [], "data_extra": [], "train": ["data"], "evaluate": ["data", "train"]}
 INPUTS |= {"diagnose": ["data", "train"], "probe": ["evaluate", "sweep"]}
 INPUTS |= {
     "int8_gap": ["data", "aux_stats_train", "aux_stats_val", "aux_stats_train_rest", "sweep"]
 }
 # = data_aux.PARTS, a test compares them
 AUX = ("timing", "stats_train", "stats_val", "static_train", "static_val")
-AUX += ("optical_train", "optical_val", "stats_train_rest", "static_train_rest")
+AUX += ("optical_train", "optical_val", "stats_train_rest", "static_train_rest", "stats_extra")
 GPU = ("train", "sweep")
 KEPT = ("sweep",)  # a session always goes on from the last one, which holds every earlier run
 # what Phase 2B builds on, whatever code has changed since: the tiles and v1 must not move
@@ -48,11 +46,14 @@ PINNED |= {"aux_optical_train": "06272a8", "aux_optical_val": "06272a8"}
 # the runs holding the models a notebook scores; their names stay commands, unlike PINNED's
 PINNED_FOR = {"probe": {"evaluate": "3e177fb", "sweep": "02389dc"}}
 PINNED_FOR |= {"int8_gap": {"sweep": "4937156"}}  # a1_screen
-# the extra channels of the sweep's runs. A _rest part is mounted once it is pinned: before that,
-# listing it would stop every sweep with "no finished run"
-REST_PARTS = ("aux_stats_train_rest", "aux_static_train_rest")
-INPUTS["sweep"] = ["data", *_LAYERS, *(p for p in REST_PARTS if p in PINNED)]
+# the statistics of the sweep's runs (I2-I4 are dropped, their layers no longer mounted) and the
+# tiles of E1. These are mounted once they are pinned: before that, listing them would stop every
+# sweep with "no finished run"
+REST_PARTS = ("aux_stats_train_rest", "data_extra", "aux_stats_extra")
+INPUTS["sweep"] = ["data", "aux_stats_train", "aux_stats_val"]
+INPUTS["sweep"] += [p for p in REST_PARTS if p in PINNED]
 _ALWAYS = ["pyproject.toml", "data/splits.csv", "kaggle/src/session.py", "kaggle/src/data.py"]
+_ALWAYS += ["data/splits_extra.csv"]
 _ALWAYS += [f"src/floodlens/{m}.py" for m in ("types", "preprocess", "metrics", "baselines")]
 _ALWAYS += ["src/floodlens/sentinel.py", "scripts/fetch_gfm.py"]
 _ALWAYS += ["src/floodlens/dry.py", "src/floodlens/context.py"]  # dry_train
@@ -64,6 +65,7 @@ _TRAIN += ["configs/train.toml", "configs/inputs.toml", "configs/postprocess.tom
 # the files whose change makes a notebook's finished run old; the notebooks contain the setup cell
 USES = {
     "data": [*_ALWAYS, "kaggle/data.ipynb"],
+    "data_extra": [*_ALWAYS, "kaggle/data.ipynb"],
     "train": [*_ALWAYS, *_TRAIN, "kaggle/train.ipynb"],
     "evaluate": [*_ALWAYS, *_TRAIN, "kaggle/evaluate.ipynb", "configs/baseline.toml"],
     "sweep": [*_ALWAYS, *_TRAIN, "kaggle/src/sweep.py", "configs/sweep.toml", "kaggle/sweep.ipynb"]
@@ -80,6 +82,7 @@ for _part in AUX:  # one notebook file, data_aux, in two slots per part
     SLOTS[f"aux_{_part}"], INPUTS[f"aux_{_part}"] = [_slug, f"{_slug}-b"], ["data"]
     USES[f"aux_{_part}"] = [*_ALWAYS, "src/floodlens/aux_layers.py", "kaggle/src/data_aux.py"]
     USES[f"aux_{_part}"] += ["kaggle/data_aux.ipynb"]
+INPUTS["aux_stats_extra"] = ["data_extra"]
 ACTIVE = ("QUEUED", "RUNNING", "NEW_SCRIPT", "CANCEL_REQUESTED")
 # everything but the tiles and the checkpoints, which stay on Kaggle; a training has folders
 WANTED = r"^(\w+/)?[^/]*\.(json|csv|toml|png|onnx|bin)$"
@@ -206,7 +209,7 @@ def check_quota(hours: float = MIN_QUOTA) -> None:
 
 def push(name: str, slot: str, owner: str, sources: list[str], commit: str) -> None:
     gpu = name in GPU
-    file = "data_aux" if name.startswith("aux_") else name
+    file = "data_aux" if name.startswith("aux_") else name.removesuffix("_extra")
     meta = {
         "id": f"{owner}/floodlens-{slot}",
         "title": f"floodlens {slot.replace('-', ' ')}",
@@ -221,8 +224,8 @@ def push(name: str, slot: str, owner: str, sources: list[str], commit: str) -> N
     book = json.loads(notebook(file, commit))
     (cell,) = [c for c in book["cells"] if c["source"].startswith("COMMIT = ")]
     cell["source"] = f"COMMIT = {commit!r}"
-    if file == "data_aux":  # set here, so that the other notebooks stay as they are
-        part = name.removeprefix("aux_")
+    if name != file:  # set here, so that the other notebooks stay as they are
+        part = name.removeprefix("aux_").removeprefix("data_")
         cell["source"] += f"\nimport os\n\nos.environ['FLOODLENS_PART'] = {part!r}"
     with tempfile.TemporaryDirectory() as tmp:
         (Path(tmp) / f"{file}.ipynb").write_text(json.dumps(book, ensure_ascii=False), "utf-8")
