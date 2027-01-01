@@ -44,3 +44,10 @@ aux = ["stats"]
 [runs.i2_full]
 gpus = 2
 aux = ["cover"]
+
+# Task 2B.3: A1 screen against i1_screen, which differs in the backbone only (kaggle/src/models.py)
+[runs.a1_screen]
+tiles = 1000
+gpus = 1
+aux = ["stats"]
+arch = "cpubone_b1"

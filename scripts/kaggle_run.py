@@ -54,6 +54,7 @@ _ALWAYS += ["src/floodlens/dry.py", "src/floodlens/context.py"]  # dry_train
 _ALWAYS += ["data/dry_passes.csv", "configs/areas.toml"]
 _TRAIN = [f"src/floodlens/{m}.py" for m in ("infer", "postprocess")]
 _TRAIN += ["kaggle/src/train.py", "kaggle/src/export.py"]
+_TRAIN += ["kaggle/src/models.py"]
 _TRAIN += ["configs/train.toml", "configs/inputs.toml", "configs/postprocess.toml"]
 # the files whose change makes a notebook's finished run old; the notebooks contain the setup cell
 USES = {

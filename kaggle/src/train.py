@@ -1,6 +1,7 @@
-"""Train the runs of configs/train.toml and configs/sweep.toml: U-Net ResNet18, 4 channels (pre VV,
-VH, post VV, VH) plus those a run's `aux` names, 3 classes. After the last epoch the moving average
-of the weights is scored by val_macro, kept and exported to ONNX.
+"""Train the runs of configs/train.toml and configs/sweep.toml: a U-Net on the backbone a run's
+`arch` names (models.py, ResNet18 unless set), 4 channels (pre VV, VH, post VV, VH) plus those its
+`aux` names, 3 classes. After the last epoch the moving average of the weights is scored by
+val_macro, kept and exported to ONNX.
 
 Checkpoint after every epoch; a session that runs out of time is continued by the next one.
 The train notebook runs launch() (train.toml), the sweep notebook kaggle/src/sweep.py; both train a
@@ -40,6 +41,7 @@ from torch.optim.swa_utils import AveragedModel, get_ema_multi_avg_fn
 from torch.utils.data import DataLoader, Dataset
 
 import data
+import models
 from floodlens.infer import WINDOW
 from floodlens.metrics import confusion, flood_iou, macro_flood_iou
 from floodlens.preprocess import LAYER, ROWS, STD, aux_channels, dequantize, make_input
@@ -55,7 +57,7 @@ INPUTS = Path("configs/inputs.toml")
 MAX_MISSING = {"train": 0.02, "val": 0.10, "dry_train": 0.02}
 MAX_MISSING_OF = {("stats", "train"): 0.05}  # ADR 0015
 # what a run may set beside the keys of configs/train.toml; the defaults are v1
-DEFAULTS = {"pre": True, "dry": True, "aux": [], "tiles": 3000, "gpus": 2}
+DEFAULTS = {"pre": True, "dry": True, "aux": [], "arch": "resnet18", "tiles": 3000, "gpus": 2}
 SEED = 0
 # a guard for the weekly quota, not a verdict on the model (ADR 0004): speed the run up or raise
 # this, push, and the next run goes on from the checkpoint
@@ -223,12 +225,12 @@ class PostOnly(smp.Unet):
         return super().forward(x)  # pyright: ignore[reportReturnType]
 
 
-def build_model(weights: str | None, pre: bool = True, channels: int = 4) -> torch.nn.Module:
+def build_model(
+    weights: str | None, pre: bool = True, channels: int = 4, arch: str = "resnet18"
+) -> torch.nn.Module:
     if not pre and channels != 4:
         raise ValueError("a post-only model takes the 4 radar channels only")
-    model = smp.Unet if pre else PostOnly
-    # smp repeats the RGB weights over the channels and rescales them
-    return model("resnet18", encoder_weights=weights, in_channels=channels, classes=3)
+    return models.build(arch, weights, channels, smp.Unet if pre else PostOnly)
 
 
 def loss_fn(logits: torch.Tensor, label: torch.Tensor) -> torch.Tensor:
@@ -387,6 +389,8 @@ def run_config(run: str) -> dict:
     if unknown := own.keys() - config.keys() - DEFAULTS.keys():
         raise ValueError(f"run {run}: unknown settings {sorted(unknown)}")  # else it trains M0
     config = DEFAULTS | config | own
+    if config["arch"] not in models.ENCODERS:
+        raise ValueError(f"run {run}: no arch {config['arch']} in kaggle/src/models.py")
     if aux := config["aux"]:
         groups = tomllib.loads(INPUTS.read_text("utf-8"))
         if unknown := set(aux) - groups.keys():
@@ -399,7 +403,8 @@ def stored_config(run: str, work: Path) -> Path:
     """work/<run>/config.json, checked against run_config on the keys it has."""
     config, path = run_config(run), work / run / "config.json"
     if path.exists():
-        old = {"aux": []} | json.loads(path.read_text("utf-8"))  # none before there was `aux`
+        before = {"aux": [], "arch": "resnet18"}  # what a run older than these keys trained
+        old = before | json.loads(path.read_text("utf-8"))
         if changed := [k for k, v in old.items() if config.get(k) != v]:
             raise ValueError(f"run {run} started with other settings {changed}: add a new run id")
     return path
@@ -517,9 +522,10 @@ def main(
     torch.manual_seed(SEED)
     checkpoint = next(previous.glob("checkpoint.pt"), None) if previous else None
     inputs = 4 + len(channels)
-    model = build_model(None if checkpoint else weights, config["pre"], inputs).to(device)
+    weights_now = None if checkpoint else weights
+    model = build_model(weights_now, config["pre"], inputs, config["arch"]).to(device)
     if world > 1 and device.type == "cuda":
-        model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(model)  # GPU only
+        model = models.convert_sync_batchnorm(model)  # GPU only
     average = get_ema_multi_avg_fn(config["ema"])
     ema = AveragedModel(model, multi_avg_fn=average, use_buffers=True)
     opt = torch.optim.AdamW(model.parameters(), config["lr"], weight_decay=1e-2)
@@ -622,7 +628,8 @@ def main(
         return json.loads((work / "progress.json").read_text("utf-8"))
 
     try:
-        model = build_model(None, config["pre"], inputs).to(device)  # without the training wrappers
+        # without the training wrappers
+        model = build_model(None, config["pre"], inputs, config["arch"]).to(device)
         model.load_state_dict(torch.load(work / "best.pt", weights_only=True)["model"])
         _curves(work, history)
         _samples(work, model, val_tiles, device, aux, channels)

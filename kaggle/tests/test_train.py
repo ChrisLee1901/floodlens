@@ -508,6 +508,7 @@ def test_the_runs_of_v1_keep_their_settings_and_the_curve_runs_are_small():
         "pre": True,
         "dry": True,
         "aux": [],
+        "arch": "resnet18",
         "tiles": 3000,
         "gpus": 2,
     }
@@ -751,6 +752,33 @@ def test_aux_added_to_or_removed_from_a_started_run_is_an_error(tmp_path, monkey
         sweep_file(tmp_path, monkeypatch, f"[runs.x]\n{after}\n")
         with pytest.raises(ValueError, match="aux"):
             train.stored_config("x", tmp_path)
+
+
+def test_the_a1_screen_is_the_i1_screen_with_another_backbone():
+    assert train.run_config("a1_screen") == train.run_config("i1_screen") | {"arch": "cpubone_b1"}
+
+
+def test_the_backbone_of_a_run_is_checked_and_cannot_change(tmp_path, monkeypatch):
+    sweep_file(tmp_path, monkeypatch, '[runs.x]\narch = "vgg"\n')
+    with pytest.raises(ValueError, match="vgg"):
+        train.run_config("x")
+    sweep_file(tmp_path, monkeypatch, "[runs.x]\n")
+    config = train.run_config("x")
+    config.pop("arch")  # a run older than `arch`
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x/config.json").write_text(json.dumps(config), "utf-8")
+    train.stored_config("x", tmp_path)
+    sweep_file(tmp_path, monkeypatch, '[runs.x]\narch = "cpubone_b1"\n')
+    with pytest.raises(ValueError, match="arch"):
+        train.stored_config("x", tmp_path)
+
+
+def test_a_run_with_another_backbone_trains_and_exports(folder, tmp_path, monkeypatch):
+    sweep_file(tmp_path, monkeypatch, '[runs.x]\narch = "cpubone_b1"\ngpus = 1\n')
+    p = train.main(tmp_path / "out", folder, run="x", epochs=1, **SMALL)
+    assert p["finished"], p
+    state = torch.load(tmp_path / "out/best.pt", weights_only=True)["model"]
+    assert any(k.startswith("encoder.model.stages_") for k in state)
 
 
 SLOPE = [{"name": "slope", "min": 0.0, "max": 30.0}]
