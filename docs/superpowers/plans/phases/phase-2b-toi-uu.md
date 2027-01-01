@@ -156,6 +156,8 @@ Sửa khi làm (2026-12-31): thống kê cần quỹ đạo và ngày chụp nê
 
 Chạy trên xác suất đã lưu, gần như chỉ cần CPU. Làm bước INT8 đầu tiên của 2B.7 trước, rồi dò trên xác suất của bản INT8. Chỉ dò trên `val`. Để tránh khớp quá mức: chia activation của `val` thành 5 nhóm, chọn tham số trên 4 nhóm, chấm nhóm còn lại; báo điểm trung bình 5 lần. Điểm này chỉ để quyết định bật/tắt: bật khi tăng ≥ 0,005. Tham số cuối dò lại trên toàn bộ `val`.
 
+Sửa khi làm (2027-01-01, ADR 0016): ngưỡng lũ chọn theo F-beta β² = 2, bỏ một activation ra; thay 5 nhóm và mức +0,005 cho riêng ngưỡng.
+
 - [ ] Hiệu chỉnh xác suất bằng một nhiệt độ duy nhất, rồi chọn ngưỡng lớp lũ trong 0,30-0,70, bước 0,05. Mọi tham số được bật ở task này phải qua luật 4, tính `dry_fp_raw` với ngưỡng mới. Bản INT8 cuối ở 2B.7 khác bản đã dò thì dò lại một lần, cùng lưới tham số.
 - [ ] Dò: chồng cửa sổ 64 / 128 / 256; ngưỡng kép (hạt cao, lan thấp) so với ngưỡng đơn; cụm nhỏ nhất 0,2 / 0,5 / 1,0 ha; lọc dốc bật/tắt.
 - [ ] Lật/xoay khi suy luận (4 hướng): chỉ giữ nếu tăng ≥ 0,005 (runner có mục tiêu ≤ 20 phút; chậm hơn thì tối ưu, ADR 0004). Bằng chứng chưa rõ, nên mặc định là tắt. Trình duyệt luôn chạy một lượt; Task 5.3 so với Python cũng một lượt.
