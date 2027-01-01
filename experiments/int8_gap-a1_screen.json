@@ -1,0 +1,31 @@
+{
+ "run": "a1_screen",
+ "commits": {
+  "train": "4937156817207949f2943d7e65eb22620be93864",
+  "int8_gap": "e1860d5ee9d40457dc47910a32569fa90379b735"
+ },
+ "val_tiles": 620,
+ "control": {
+  "expected": 0.3684,
+  "got": 0.3683931294974203,
+  "tolerance": 0.001,
+  "ok": true
+ },
+ "fp32": {
+  "val_macro": 0.3683931294974203,
+  "flood_iou": 0.3528187594419528,
+  "bytes": 40951231,
+  "sha256": "60a70941bf732013fbcce3d40a884660a2112ad2cb46bf3f79c6ad14141fd47f"
+ },
+ "limit": 0.03,
+ "int8": {
+  "per_channel": {
+   "val_macro": 0.36626029851206093,
+   "flood_iou": 0.3529832782273041,
+   "bytes": 11663537,
+   "sha256": "c5c9454baad1bb545a0b69cd33934dd1d4e8ec48e1340a61d9d4f3798e1a6297",
+   "loss": 0.0021328309853593796
+  }
+ },
+ "chosen": "per_channel"
+}

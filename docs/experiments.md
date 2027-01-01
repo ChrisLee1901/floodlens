@@ -110,3 +110,5 @@ Lượt sàng lọc `a1_screen` khác `i1_screen` đúng một chỗ là backbon
 | A1 CPUBone-B1 | 0,3684 | -0,028 | -0,052..-0,007 |
 
 A1 thấp hơn; giả thuyết (không thấp hơn quá 0,01) sai. Theo plan, A1 vẫn được chạy xác nhận trừ khi hỏng ở bước xuất hoặc lượng tử, nên đo chênh FP32/INT8 trước.
+
+**INT8 của A1** (`experiments/int8_gap-a1_screen.json`, CPU Kaggle): val_macro FP32 0,3684, INT8 0,3663, mất 0,002 (giới hạn 0,03); 11,7 MB. FP32 đo lại khớp số lúc train. A1 đi tiếp vào xác nhận, không cần A1b.

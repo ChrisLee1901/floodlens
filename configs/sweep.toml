@@ -51,3 +51,9 @@ tiles = 1000
 gpus = 1
 aux = ["stats"]
 arch = "cpubone_b1"
+
+# Confirmation of A1 against i1_full (ResNet18), which differs in the backbone only
+[runs.a1_full]
+gpus = 2
+aux = ["stats"]
+arch = "cpubone_b1"
