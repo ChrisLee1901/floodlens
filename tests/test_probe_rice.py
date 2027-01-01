@@ -5,8 +5,9 @@ import numpy as np
 import probe_rice
 import pytest
 
-from floodlens import aux_layers, sentinel
+from floodlens import aux_layers, production, sentinel
 from floodlens.context import Context
+from floodlens.postprocess import load_config
 from floodlens.preprocess import make_input
 from floodlens.types import CLASSES, Area
 
@@ -72,6 +73,8 @@ STATS = [
     {"name": "z_vh", "min": -5.0, "max": 5.0},
 ]
 
+CFG = load_config()
+
 
 class Session:
     """Stands in for onnxruntime.InferenceSession; keeps what the model was given."""
@@ -126,7 +129,7 @@ def test_each_model_gets_its_own_channels_from_the_layers_of_the_pass(monkeypatc
     monkeypatch.setattr(probe_rice.fetch_gfm, "fetch", lambda *a: (gfm,))
 
     v1, new = Session(4), Session(6)
-    probe_rice.score_pass(scene, area, {"v1": (v1, []), "new": (new, STATS)}, None)
+    probe_rice.score_pass(scene, area, {"v1": (v1, [], CFG), "new": (new, STATS, CFG)})
     # the passes of the statistics are read one by one before all are held at once
     assert asked == [(["stats"], (area, scene), past)]
     plain = make_input(images["pre"], images["post"])
@@ -136,7 +139,7 @@ def test_each_model_gets_its_own_channels_from_the_layers_of_the_pass(monkeypatc
     np.testing.assert_array_equal(new.seen[0], want)
 
     asked.clear()
-    probe_rice.score_pass(scene, area, {"v1": (v1, [])}, None)
+    probe_rice.score_pass(scene, area, {"v1": (v1, [], CFG)})
     assert asked == []  # a 4-channel model needs no layer
 
 
@@ -157,9 +160,35 @@ def test_land_cover_channels_come_from_the_static_layer_of_the_pass(monkeypatch)
     monkeypatch.setattr(probe_rice.fetch_gfm, "fetch", lambda *a: (np.zeros(shape, "uint8"),))
     cover = [{"name": n, "min": 0.0, "max": 1.0} for n in ("cropland", "wetland_water")]
     v1, new = Session(4), Session(6)
-    probe_rice.score_pass(scene, area, {"v1": (v1, []), "i2": (new, cover)}, None)
+    probe_rice.score_pass(scene, area, {"v1": (v1, [], CFG), "i2": (new, cover, CFG)})
     assert asked == [["static"]]
     assert v1.seen[0].shape == (4, *shape)
     on, off = new.seen[0][4:, 0, 0], new.seen[0][4:, 511, 0]
     np.testing.assert_array_equal(on, [2.0, -2.0])
     np.testing.assert_array_equal(off, [-2.0, 2.0])
+
+
+def test_each_model_is_scored_with_its_own_postprocess(monkeypatch):
+    area = Area("a", "a", "a", (108.0, 15.0, 108.1, 15.1), 32649)
+    scene, shape = probe_rice.passes()[0], (512, 512)
+    monkeypatch.setattr(sentinel, "read_scene", lambda *a: np.full((2, *shape), 0.05, "float32"))
+    monkeypatch.setattr(probe_rice, "find_reference", lambda *a: scene)
+    monkeypatch.setattr(probe_rice.context, "load", lambda *a: context(shape, True))
+    monkeypatch.setattr(probe_rice.fetch_gfm, "fetch", lambda *a: (np.zeros(shape, "uint8"),))
+
+    class Unsure(Session):
+        def run(self, _, feed):
+            p = np.array([0.35, 0.2, 0.45], "float32").reshape(1, 3, 1, 1)
+            return [np.broadcast_to(np.log(p), (1, 3, 512, 512))]
+
+    argmax = {k: v for k, v in CFG.items() if k != "flood_threshold"}
+    models = {"half": (Unsure(4), [], CFG), "argmax": (Unsure(4), [], argmax)}
+    scores = probe_rice.score_pass(scene, area, models)["scores"]["all"]
+    assert (scores["half"]["raw"], scores["argmax"]["raw"]) == (0, 512 * 512)
+
+
+def test_the_released_file_brings_its_rules_from_production_json(monkeypatch):
+    spec = production.load() | {"sha256": "a" * 64, "postprocess": {"flood_threshold": 0.35}}
+    monkeypatch.setattr(production, "load", lambda: spec)
+    assert probe_rice.rules_of("a" * 64) == {"flood_threshold": 0.35}
+    assert probe_rice.rules_of("b" * 64) == load_config()

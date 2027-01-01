@@ -74,7 +74,7 @@ USES = {
     "diagnose": [*_ALWAYS, *_TRAIN, "kaggle/src/diagnose.py", "kaggle/diagnose.ipynb"],
     "probe": [*_ALWAYS, *_TRAIN, "kaggle/src/probe.py", "kaggle/probe.ipynb"]
     + ["scripts/probe_rice.py", "src/floodlens/aux_layers.py", "src/floodlens/pipeline.py"]
-    + ["configs/baseline.toml"],
+    + ["configs/baseline.toml", "src/floodlens/production.py", "models/production.json"],
     "int8_gap": [*_ALWAYS, *_TRAIN, "kaggle/src/int8_gap.py", "kaggle/int8_gap.ipynb"]
     + ["kaggle/src/evaluate.py"],
 }

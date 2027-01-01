@@ -6,6 +6,8 @@
 dry_fp = cropland pixels predicted flood / valid cropland pixels, permanent water left out, pooled
 over the passes. `raw` is after the slope and 0.5 ha rules, `final` after the seasonal rule too.
 A model trained with extra channels needs its run's env.json beside the .onnx: it lists them.
+Every model is scored with its own postprocess rules (rules_of), the baselines with those of
+configs/postprocess.toml.
 """
 
 import argparse
@@ -20,9 +22,9 @@ import fetch_gfm
 import numpy as np
 import onnxruntime as ort
 
-from floodlens import aux_layers, context, sentinel
+from floodlens import aux_layers, context, production, sentinel
 from floodlens.baselines import change_rule, load_thresholds, otsu
-from floodlens.infer import predict
+from floodlens.infer import probabilities
 from floodlens.pipeline import one_hot
 from floodlens.postprocess import load_config, postprocess
 from floodlens.preprocess import LAYER, make_input
@@ -86,9 +88,15 @@ def channels_of(path: Path, session: Any) -> list[dict]:
     return channels
 
 
-def load_layers(models: dict[str, tuple[Any, list[dict]]], scene: Scene, area: Area) -> dict:
+def rules_of(sha256: str) -> dict:
+    """The postprocess the model file was released with; one that never was has the defaults."""
+    spec = production.load()
+    return spec["postprocess"] if spec["sha256"] == sha256 else load_config()
+
+
+def load_layers(models: dict[str, tuple[Any, list[dict], dict]], scene: Scene, area: Area) -> dict:
     """The stored layers all the models' channels are made from, by the code of the training."""
-    names = sorted({LAYER[c["name"]] for _, channels in models.values() for c in channels})
+    names = sorted({LAYER[c["name"]] for _, channels, _ in models.values() for c in channels})
     if "stats" in names:  # into the cache one by one: load_aux would download four at a time
         before = aux_layers.month_start(scene)
         for s in aux_layers.reference_passes(area, scene.relative_orbit, before, aux_layers.DAYS):
@@ -96,12 +104,10 @@ def load_layers(models: dict[str, tuple[Any, list[dict]]], scene: Scene, area: A
     return aux_layers.load_aux(names, area, scene) if names else {}
 
 
-def score_pass(
-    scene: Scene, area: Area, models: dict[str, tuple[Any, list[dict]]], cfg: dict | None
-) -> dict:
+def score_pass(scene: Scene, area: Area, models: dict[str, tuple[Any, list[dict], dict]]) -> dict:
     """{scene, reference, scores: {pixels: {method: counts}}} of one pass.
 
-    models is {name: (session, extra channels)}.
+    models is {name: (session, extra channels, postprocess rules)}.
     """
     layers = load_layers(models, scene, area)  # first: the statistics take the most memory
     reference = find_reference(scene, area)
@@ -111,17 +117,20 @@ def score_pass(
     valid = np.isfinite(np.concatenate([pre, post])).all(axis=0)
     gfm = fetch_gfm.fetch(scene, area)[0]
     probs = {
-        name: predict(session, make_input(pre, post, aux=layers, channels=channels))
-        for name, (session, channels) in models.items()
+        name: probabilities(session, make_input(pre, post, aux=layers, channels=channels), cfg)
+        for name, (session, channels, cfg) in models.items()
     }
     probs["change_rule"] = one_hot(change_rule(pre, post, *load_thresholds()))
     probs["otsu"] = one_hot(otsu(post))
-    scores = {"all": {n: count(p, ctx, day, valid, cfg) for n, p in probs.items()}}
+    rules = {name: cfg for name, (_, _, cfg) in models.items()}
+    scores = {"all": {n: count(p, ctx, day, valid, rules.get(n)) for n, p in probs.items()}}
     judged = valid & (gfm != CLASSES["nodata"])
     probs["gfm"] = one_hot(gfm == 1)
     # the maps are made on all valid pixels first; only the counting is limited to GFM's
     limited = context.Context(ctx.permanent, ctx.cropland & judged, ctx.slope, ctx.seasonal)
-    scores["gfm_judged"] = {n: count(p, limited, day, valid, cfg) for n, p in probs.items()}
+    scores["gfm_judged"] = {
+        n: count(p, limited, day, valid, rules.get(n)) for n, p in probs.items()
+    }
     return {"scene": scene.id, "reference": reference.id, "scores": scores}
 
 
@@ -135,20 +144,23 @@ def main() -> None:
     print(json.dumps(result["pooled"], indent=1))
 
 
-def probe(paths: dict[str, Path]) -> dict:
-    """The result of the models {name: path.onnx} over all passes."""
+def probe(paths: dict[str, Path], rules: dict[str, dict] | None = None) -> dict:
+    """The result of the models {name: path.onnx} over all passes. `rules` gives models a
+    postprocess other than that of rules_of; one file may be there under several names."""
+    hashes = {n: hashlib.sha256(p.read_bytes()).hexdigest() for n, p in paths.items()}
+    rules = {n: rules_of(h) for n, h in hashes.items()} | (rules or {})
     sessions = {name: ort.InferenceSession(p) for name, p in paths.items()}
-    models = {name: (s, channels_of(paths[name], s)) for name, s in sessions.items()}
-    areas, cfg = sentinel.load_areas(), load_config()
+    models = {name: (s, channels_of(paths[name], s), rules[name]) for name, s in sessions.items()}
+    areas = sentinel.load_areas()
     rows = []
     for scene in passes():
-        rows.append(score_pass(scene, areas[scene.area], models, cfg))
+        rows.append(score_pass(scene, areas[scene.area], models))
         print(json.dumps(rows[-1]), flush=True)
     result = {
         "at": f"{datetime.now(UTC):%Y-%m-%dT%H:%M:%SZ}",
-        "models": {n: hashlib.sha256(p.read_bytes()).hexdigest() for n, p in paths.items()},
+        "models": hashes,
         "passes_sha256": hashlib.sha256(PASSES.read_bytes()).hexdigest(),
-        "postprocess": cfg,
+        "postprocess": rules | {"baselines": load_config()},
         "change_rule": load_thresholds(),
         "pooled": {
             pixels: {m: pooled([r["scores"][pixels][m] for r in rows]) for m in by}

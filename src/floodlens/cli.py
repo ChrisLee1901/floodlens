@@ -2,7 +2,7 @@ import argparse
 from datetime import UTC, date, datetime
 from pathlib import Path
 
-from floodlens import pipeline, sentinel
+from floodlens import pipeline, production, sentinel
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -28,10 +28,11 @@ def main(argv: list[str] | None = None) -> None:
     scenes = sentinel.find_scenes(area, args.since, until)
     if not scenes:
         print(f"no pass over {area.id} from {args.since} to {until}")
+    model = production.load()
     broken = False
     for scene in scenes:
         try:
-            r = pipeline.run_pass(area, scene, args.out)
+            r = pipeline.run_pass(area, scene, args.out, model)
         except Exception as e:  # one broken pass must not hide the others
             broken = True
             print(f"{scene.id} failed: {type(e).__name__}: {e}")
