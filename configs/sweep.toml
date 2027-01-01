@@ -82,8 +82,9 @@ mix_pre = true
 # The one confirmation of the round, against i1_full: E1 and, added here before it starts, the keys
 # of the screens that go on (hard = 0.3, mix_pre = true, dice = false). Off until those are read and
 # data_extra and aux_stats_extra are pinned in scripts/kaggle_run.py: a sweep trains all it lists
-[runs.e1_full]
-tiles = 6000
-epochs = 10 # as many steps as 3,000 tiles x 20
-gpus = 2
-aux = ["stats"]
+# Dropped: val_macro 0.4038 against 0.4132, and over the round cap (docs/experiments.md)
+# [runs.e1_full]
+# tiles = 6000
+# epochs = 10 # as many steps as 3,000 tiles x 20
+# gpus = 2
+# aux = ["stats"]

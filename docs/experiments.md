@@ -137,3 +137,16 @@ Mốc sàng lọc là `i1_screen` (0,3968); mốc xác nhận là `i1_full` (0,4
 | E4: chỉ CE | không chạy | | | bỏ, hết trần |
 
 Không ý nào đi tiếp, nên lượt xác nhận `e1_full` chỉ có E1.
+
+## 2B.4: xác nhận E1 (2027-01-01)
+
+`e1_full`: 6.000 tile chọn, 5.075 tile có ảnh, 179 tile thiếu thống kê nhiều ngày (3,5%, giới hạn 5%), 10 epoch (cùng số bước với 3.000 tile x 20), so với `i1_full` trên 620 tile `val`.
+
+| Bản | `val_macro` | Chênh | CI 90% | Giờ phiên |
+|---|---|---|---|---|
+| `i1_full` | 0,4132 | | | 1,55 |
+| `e1_full` | 0,4038 | -0,009 | -0,015..-0,003 | 2,23 |
+
+**Bỏ E1.** Điểm thấp hơn mốc, và vòng 2B.4 đã dùng 3,42 giờ, vượt trần 3,22. Không đo `dry_fp_raw` vì không đổi được quyết định. Không ý nào của 2B.4 được giữ; bản cuối của vòng vẫn là `i1_full`.
+
+Đường học ở 2B.1 (+0,0105 từ 1.500 lên 3.000 tile) không lặp lại ở 6.000 tile: ở đó số bước tăng theo số tile, ở đây số bước giữ nguyên. Đây là một seed, nên không kết luận thêm dữ liệu là vô ích nếu train lâu hơn.
