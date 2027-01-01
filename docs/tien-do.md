@@ -1,4 +1,4 @@
-# Tiến độ (cập nhật 2026-12-31)
+# Tiến độ (cập nhật 2027-01-01)
 
 Repo: https://github.com/ChrisLee1901/floodlens
 
@@ -9,6 +9,10 @@ Repo: https://github.com/ChrisLee1901/floodlens
 ## Phase 2 xong (2026-12-31)
 
 v1 = `unet-r18-v1` (INT8), release `model-unet-r18-v1`, `models/production.json`. Số và giới hạn: `docs/model-card.md`, `docs/ablation.md`.
+
+## Phase 2B (nhánh `phase-2b`, PR #7 nháp)
+
+Xong 2B.1-2B.5: chỉ giữ I1 (`i1_full`, `val_macro` 0,4132 so với v1 0,3776). A1, E1-E4 và chưng cất TerraMind đều bỏ (`docs/experiments.md`). Còn 2B.6 (ngưỡng theo ADR 0016, cần một phần Task 4.1), 2B.7 và phần đường chạy thật của 2B.2. Sổ việc: `.superpowers/sdd/phase-2b-toi-uu/progress.md`.
 
 ## Làm tiếp
 
