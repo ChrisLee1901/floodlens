@@ -84,3 +84,18 @@ Cửa sổ "trước lũ" của I1 và I4 kết thúc ở đầu tháng của �
 **Giữ I1.** Cả ba điều kiện đạt: val_macro +0,036, cận dưới CI90 +0,020, `dry_fp_raw` 0,078% (cổng <= 1,54%; v1 0,541%).
 
 Phép đo `dry_fp_raw` chạy trên notebook CPU của Kaggle thay vì máy cá nhân (máy thiếu RAM). v1 đo lại trong cùng lượt ra đúng 0,0054143 như trên máy (`experiments/dry_fp-i1_full.json`).
+
+## 2B.3: kiến trúc, cổng trước khi train A1 (2027-01-01)
+
+Đầu vào: I1 (4 + 4 kênh), tile 512, **trọng số ngẫu nhiên**, ONNX opset 17 (`dynamo=False`), INT8 tĩnh theo kênh, hiệu chỉnh bằng 4 tile nhiễu. Máy cá nhân (i5-12500H). `onnxruntime` 1.32.0 CPU 4 luồng, trung vị 10 lần; `onnxruntime-web` 1.31.1 WASM 1 luồng trên Node 24 (`scripts/wasm/bench.mjs`), trung vị 10 lần (INT8) hoặc 5 lần (FP32). Đo trên Node, chưa đo trong trình duyệt thật. A0 đo cùng lượt để so.
+
+| Model U-Net | File FP32 / INT8 | CPU FP32 / INT8 | WASM FP32 / INT8 |
+|---|---|---|---|
+| A1 CPUBone-B1 | 40,9 / 11,6 MB | 289 / 229 ms | 2,03 / 1,59 s |
+| A0 ResNet18 (mốc) | 57,4 / 14,5 MB | 421 / 258 ms | 3,09 / 2,11 s |
+
+**A1 qua cổng:** INT8 11,6 MB < 25 MB; 1,59 s <= 3 s mỗi tile. ONNX FP32 lệch PyTorch tối đa 1,1e-5 ở logit. 20 nút `InstanceNormalization` (từ GroupNorm) vẫn còn trong bản INT8. Độ chính xác sau INT8 **chưa đo** (trọng số ngẫu nhiên không nói gì): đo sau lượt sàng lọc, mất quá 0,03 `val_macro` khi chưa sửa gì thì chuyển sang A1b. Số thời gian chỉ đo một đợt trên máy đang dùng, chỉ để qua cổng, không dùng cho điều kiện "nhanh hơn 20%" (điều kiện đó đo trên runner GitHub).
+
+Trọng số pretrained, đều Apache 2.0 theo thẻ trên Hugging Face: `timm/cpubone_b1_bfrobust.r224_in1k` (`fa0ab63`), `timm/mobilenetv4_conv_medium.e500_r256_in1k` (`ad66898`). `timm==1.0.32` đã ghim sẵn có cả hai backbone, không phải đổi phiên bản.
+
+Lượt sàng lọc `a1_screen` khác `i1_screen` đúng một chỗ là backbone.
