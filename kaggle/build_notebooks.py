@@ -16,6 +16,7 @@ TITLES = {
     "diagnose": "floodlens: where the model loses points (CPU)",
     "data_aux": "floodlens: extra input layers (CPU)",
     "probe": "floodlens: false alarms on dry-season cropland (CPU)",
+    "int8_gap": "floodlens: what INT8 costs the A1 screening run (CPU)",
 }
 COMMIT_LINE = "COMMIT = "
 SETUP = f"""\

@@ -447,3 +447,25 @@ def test_probe_is_a_private_cpu_notebook_on_the_pinned_models(fake, tmp_path):
     assert meta["is_private"] and not meta["enable_gpu"] and "--accelerator" not in args
     assert meta["kernel_sources"] == ["someone/floodlens-evaluate", "someone/floodlens-sweep-a"]
     assert (tmp_path / "experiments/dry_fp-i1_full.json").read_text() == "{}"
+
+
+def test_int8_gap_is_a_private_cpu_notebook_on_the_screening_run(fake, tmp_path):
+    inputs = kaggle_run.INPUTS["int8_gap"]
+    for name in inputs[:-1]:
+        commit = kaggle_run.PINNED[name] + "0" * 33
+        done(f"floodlens-{kaggle_run.SLOTS[name][0]}", fake, progress(name, True, commit=commit))
+    # both sweep slots are finished: the one with a1_screen is mounted, whichever it is
+    for slot, commit in (("a", "02389dc"), ("b", kaggle_run.PINNED_FOR["int8_gap"]["sweep"])):
+        p = progress("sweep", True, commit=commit + "0" * 33)
+        done(f"floodlens-sweep-{slot}", fake, p)
+    (tmp_path / "experiments").mkdir()
+    fake.quota = 0.0  # CPU
+    fake.plan = [(["COMPLETE"], progress("int8_gap", True) | {"int8_gap.json": "{}"})]
+    kaggle_run.main(["int8_gap"])
+    ((meta, _, args),) = fake.pushed
+    assert meta["id"] == "someone/floodlens-int8-gap" and meta["code_file"] == "int8_gap.ipynb"
+    assert meta["is_private"] and not meta["enable_gpu"] and "--accelerator" not in args
+    assert meta["kernel_sources"] == [
+        f"someone/floodlens-{s}" for s in ("data", "aux-stats-train", "aux-stats-val")
+    ] + ["someone/floodlens-aux-stats-train-rest", "someone/floodlens-sweep-b"]
+    assert (tmp_path / "experiments/int8_gap-a1_screen.json").read_text() == "{}"
