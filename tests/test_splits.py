@@ -127,6 +127,22 @@ def test_rerun_is_byte_identical():
     assert a == b and b"\r" not in a
 
 
+def test_extra_goes_on_where_train_stopped_up_to_a_higher_cap():
+    cat = synthetic()
+    out = ms.make_splits(cat, n_train=1000)
+    extra = ms.make_extra(cat, out, n=80)
+    train, val = out[out.split == "train"], out[out.split == "val"]
+    assert set(extra.split) == {"train_extra"} and len(extra) == 80
+    assert sorted(extra["rank"]) == list(range(1000, 1080))
+    assert not set(extra.tile) & set(out.tile)
+    assert not set(extra.event_id) & (set(val.event_id) | VN)
+    assert set(extra.event_id) <= set(train.event_id)
+    n = pd.concat([train, extra]).groupby("event_id").size()
+    assert ms.MAX_PER_EVENT < n.max() <= ms.MAX_EXTRA
+    low = set(ms.codes(cat)[cat.valid_fraction < 0.10])
+    assert not low & set(extra.tile)
+
+
 # --- the committed file, no downloads needed ---
 
 
@@ -150,16 +166,32 @@ def test_committed_vietnam_counts(committed):
     assert not set(a.tile.str.split("-").str[1]) & TEST_AOIS
 
 
-def test_committed_no_leak(committed):
+@pytest.fixture(scope="module")
+def extra():
+    return pd.read_csv(ROOT / "data" / "splits_extra.csv", keep_default_na=False)
+
+
+def test_committed_extra_follows_the_rules_of_train(committed, extra):
+    train = committed[committed.split == "train"]
+    assert list(extra.columns) == ms.OUT and set(extra.split) == {"train_extra"}
+    assert len(extra) == 3000 and sorted(extra["rank"]) == list(range(3000, 6000))
+    assert not set(extra.tile) & set(committed.tile)
+    assert set(extra.event_id) <= set(train.event_id)
+    assert pd.concat([train, extra]).groupby("event_id").size().max() <= ms.MAX_EXTRA
+    assert b"\r" not in (ROOT / "data" / "splits_extra.csv").read_bytes()
+
+
+def test_committed_no_leak(committed, extra):
     assert committed.tile.is_unique
     train, val = committed[committed.split == "train"], committed[committed.split == "val"]
     assert len(train) == 3000
+    train = pd.concat([train, extra])
     assert not set(train.event_id) & set(val.event_id)
     assert not set(committed[committed.split.isin(["train", "val"])].event_id) & VN
     assert val.groupby("event_id").size().max() <= 60
     # bounds are lon/lat boxes around slightly rotated tiles, so allow edge slivers
     vn = committed[committed.split.isin(["vn_test", "vn_dev", "vn_agree"])]
-    for left, other in ((train, val), (train, vn), (val, vn)):
+    for left, other in ((train, val), (train, vn), (val, vn)):  # train: the extra tiles too
         for r in other.itertuples():
             w = left[["maxx"]].clip(upper=r.maxx).maxx - left.minx.clip(lower=r.minx)
             h = left[["maxy"]].clip(upper=r.maxy).maxy - left.miny.clip(lower=r.miny)
@@ -186,6 +218,8 @@ def test_real_catalog_reproduces_committed_file():
     cat = ms.load()
     out = ms.make_splits(cat)
     assert ms.to_csv(out) == (ROOT / "data" / "splits.csv").read_bytes()
+    extra = ms.make_extra(cat, out)
+    assert ms.to_csv(extra) == (ROOT / "data" / "splits_extra.csv").read_bytes()
     # exact polygons: train touches neither val nor any Vietnam tile
     geom = dict(zip(ms.codes(cat), cat.geometry, strict=True))
 
@@ -193,5 +227,6 @@ def test_real_catalog_reproduces_committed_file():
         return [geom[t] for t in out[out.split.isin(names)].tile]
 
     vn = polys("vn_test", "vn_dev", "vn_agree")
-    assert not ms.overlaps(polys("train"), polys("val") + vn)
+    trained = polys("train") + [geom[t] for t in extra.tile]
+    assert not ms.overlaps(trained, polys("val") + vn)
     assert not ms.overlaps(polys("val"), vn)

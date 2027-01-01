@@ -42,6 +42,10 @@ Each activation contributes at most 60 tiles, picked alternately from the wettes
 | `dropped` | `vn_other_event` | 19 |
 | `dropped` | `near_vietnam` | 0 (no other activation near Vietnam) |
 
+### `splits_extra.csv`
+
+3,000 more training tiles for experiment E1 (Phase 2B), written by the same script. Same columns, `split` is `train_extra`. They continue the round-robin of `train` (`rank` 3000 to 5999) with the cap per activation raised from 60 to 120 tiles, `train` included. No new activation, no tile of `splits.csv`, none touching `val` or a Vietnam tile. `splits.csv` is unchanged.
+
 Two tiles "overlap" when their footprints share area; touching edges do not count.
 
 ## GFM (Copernicus Global Flood Monitoring)

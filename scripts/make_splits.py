@@ -1,4 +1,4 @@
-"""Lock the dataset splits (rules: docs/superpowers/plans/phases/00-shared.md).
+"""Lock the dataset splits, and the extra tiles of E1. Rules: 00-shared.md of the plan (phases/).
 
 Run:  uv run --no-project --with pandas --with pyarrow --with shapely python scripts/make_splits.py
 """
@@ -24,6 +24,7 @@ TEST_AOIS = {"5", "6", "11", "12", "13", "15"}
 # too much, never too little). No activation in v1.1 falls in it; use a real border if one does.
 NEAR_VN = shapely.box(100.1, 6.3, 111.5, 25.2)
 MAX_PER_EVENT = 60
+MAX_EXTRA = 120  # of `train` and its extra tiles together
 VAL_SHARE = 0.12
 MIN_VALID = 0.10  # train only, see docs/adr/0002-loc-nhan-train.md
 OUT = ["tile", "event_id", "split", "reason", "rank", "minx", "miny", "maxx", "maxy"]
@@ -62,7 +63,7 @@ def round_robin(queues, events):
     return [t for turn in turns for t in turn if t is not None]
 
 
-def make_splits(cat, n_train=3000):
+def make_splits(cat, n_train=3000, cap=MAX_PER_EVENT):
     cat = cat.assign(tile=codes(cat)).sort_values("tile").reset_index(drop=True)
     assert cat.tile.is_unique
     split, reason = {}, {}
@@ -133,7 +134,7 @@ def make_splits(cat, n_train=3000):
     pool = rest[~rest.event_id.isin(val)]
     usable = pool.valid_fraction >= MIN_VALID
     put(pool[~usable].tile, "dropped", "low_valid_label")
-    queues = {e: ranked(g)[:MAX_PER_EVENT] for e, g in pool[usable].groupby("event_id")}
+    queues = {e: ranked(g)[:cap] for e, g in pool[usable].groupby("event_id")}
     train_order = round_robin(queues, set(events) - val)
     assert len(train_order) >= n_train, f"only {len(train_order)} train candidates"
     train_order = train_order[:n_train]
@@ -145,6 +146,16 @@ def make_splits(cat, n_train=3000):
     out = out.assign(split=out.tile.map(split), reason=out.tile.map(reason))
     out["rank"] = out.tile.map(rank).astype("Int64")
     return out.dropna(subset="split")[OUT].reset_index(drop=True)
+
+
+def make_extra(cat, out, n=3000):
+    """The next n tiles of `train`'s own round-robin once each activation may give MAX_EXTRA."""
+    train = out[out.split == "train"]
+    more = make_splits(cat, len(train) + n, MAX_EXTRA)
+    more = more[more.split == "train"]
+    first = more[more["rank"] < len(train)]
+    assert set(first.tile) == set(train.tile), "the cap of `train` was reached before its end"
+    return more[more["rank"] >= len(train)].assign(split="train_extra")
 
 
 def to_csv(out):
@@ -188,6 +199,7 @@ if __name__ == "__main__":
     out = make_splits(cat)
     (ROOT / "data").mkdir(exist_ok=True)
     (ROOT / "data" / "splits.csv").write_bytes(to_csv(out))
+    (ROOT / "data" / "splits_extra.csv").write_bytes(to_csv(make_extra(cat, out)))
     print(out.groupby(["split", "reason"]).size().to_string())
     print("activations:", out.groupby("split").event_id.nunique().to_dict())
     non_vn = cat[~cat.event_id.isin(VN_EVENTS)].groupby("event_id").size()
