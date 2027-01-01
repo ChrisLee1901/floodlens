@@ -433,6 +433,8 @@ from pathlib import Path
 work, tiles, hours, *previous = sys.argv[1:]
 if os.environ["RANK"] == "1":
     train.session_age = lambda: 1e6
+if os.environ["RANK"] == os.environ.get("NAN_RANK"):
+    train.loss_fn = lambda logits, label: logits.sum() * float("nan")
 small = {"weights": None, "per_tile": 4, "batch": 4, "workers": 0, "crop": 64}
 train.main(Path(work), Path(tiles), *map(Path, previous), epochs=2, max_hours=float(hours), **small)
 """
@@ -469,6 +471,30 @@ def test_two_ranks_stop_together_and_resume(folder, tmp_path):
     )
     keys = load(tmp_path / "s2/best.pt")["model"].keys()
     assert keys == train.build_model(None).state_dict().keys()  # no "module." prefix
+
+
+def test_a_nan_loss_stops_the_run_and_keeps_the_last_good_checkpoint(folder, tmp_path, monkeypatch):
+    real, calls = train.loss_fn, []
+
+    def diverging(logits, label):
+        calls.append(1)  # 4 batches an epoch: NaN from the second, which is also the last
+        return real(logits, label) * (float("nan") if len(calls) > 4 else 1)
+
+    monkeypatch.setattr(train, "loss_fn", diverging)
+    p = train.main(tmp_path / "out", folder, epochs=2, **SMALL)
+    assert not p["finished"] and p["epoch"] == 1 and "loss is nan in epoch 2" in p["error"]
+    saved = load(tmp_path / "out/checkpoint.pt")
+    assert len(saved["history"]) == 1
+    assert all(v.isfinite().all() for v in saved["model"].values())
+    assert not (tmp_path / "out/best.pt").exists()
+
+
+def test_a_nan_loss_on_one_rank_stops_both(folder, tmp_path, monkeypatch):
+    monkeypatch.setenv("NAN_RANK", "1")
+    two_ranks(tmp_path / "s1", folder, 1000)  # both exit with 0
+    p = json.loads((tmp_path / "s1/progress.json").read_text())
+    assert not p["finished"] and p["epoch"] == 0 and "loss is nan" in p["error"]
+    assert not (tmp_path / "s1/checkpoint.pt").exists()
 
 
 def test_a_session_that_is_over_before_the_first_epoch_is_no_error(folder, tmp_path, monkeypatch):

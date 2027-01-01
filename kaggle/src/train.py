@@ -76,6 +76,10 @@ class OverBudget(Exception):
     """The run would use more GPU time than MAX_GPU_HOURS."""
 
 
+class Diverged(Exception):
+    """The loss is NaN or infinite: more epochs cannot repair the weights."""
+
+
 def projected_hours(history: list[dict], epochs: int) -> float:
     """Whole run: the epochs done, and the rest at the pace of the last one."""
     seconds = [h["seconds"] for h in history]
@@ -575,6 +579,9 @@ def main(
         mine = dict(list(val_tiles.items())[rank::world]) if last else {}
         loss = torch.stack(losses).mean().item()
         parts = _gathered((loss, validate(ema.module, mine, device, aux, channels)))
+        loss = sum(loss for loss, _ in parts) / world
+        if not math.isfinite(loss):  # before any save: the last good checkpoint stays
+            raise Diverged(f"loss is {loss} in epoch {epoch + 1}")
         per_tile_val, macro, pooled = {}, None, None
         if last:
             scored = {n: c for _, part in parts for n, c in part.items()}
@@ -583,7 +590,7 @@ def main(
         history.append(
             {
                 "epoch": epoch + 1,
-                "loss": round(sum(loss for loss, _ in parts) / world, 5),
+                "loss": round(loss, 5),
                 "val_macro": macro,
                 "val_flood_iou": pooled,
                 "lr": round(lr, 7),
@@ -613,7 +620,7 @@ def main(
     done, over = False, ""
     try:
         done = session.run_epochs(first, epochs, step)
-    except OverBudget as e:  # on every rank: they share the clock
+    except (OverBudget, Diverged) as e:  # on every rank: they share the clock and the losses
         over = str(e)
     # finished only once the export is there: run_epochs has said True after the last epoch
     session.write(finished=False, epoch=len(history))
