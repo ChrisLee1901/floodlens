@@ -1,0 +1,39 @@
+# ADR 0017: Suy luận, hậu xử lý và phát hành v2 (Task 2B.6, 2B.7)
+
+Ngày: 2027-01-01. Chốt trước khi đo bất kỳ số nào của INT8 `i1_full`, chưa mở `vn_dev`, chưa vẽ đường ngưỡng nào.
+
+## Vì sao cần
+
+Code và plan lệch nhau ở vài chỗ mà nếu để tới lúc có số mới quyết thì sẽ thành chọn theo kết quả.
+
+## Quyết định
+
+**Ngưỡng**
+- `flood_threshold` không có trong cấu hình nghĩa là argmax 3 lớp. Code hiện chỉ biết ngưỡng (0,5 chặt hơn argmax), còn ADR 0016 lấy argmax làm mốc và đường lui.
+- `dry_fp_raw` mốc của cổng đo lại trên INT8 ở argmax. Số 0,078% đã công bố đo trên FP32 ở 0,5.
+- Cổng ngưỡng chỉ dùng phần `dry_fp` của `verdict()`, không dùng phần +0,01 `val_macro`.
+- Bootstrap cho F-beta chạy trên chênh lệch theo từng activation để riêng.
+- Nhiệt độ: p^(1/T) rồi chuẩn hóa lại, sau khi ghép cửa sổ. Lưới 0,5-3,0 bước 0,05, cực tiểu NLL trung bình theo activation trên 21 activation được tính. Lưu trong `postprocess` của model; trình duyệt làm giống vậy. Hai ngưỡng bằng điểm thì lấy ngưỡng gần 0,5.
+- Xác suất lưu float16, không dùng uint8 (mất đuôi cần cho NLL).
+
+**Suy luận**
+- Thứ tự: chồng cửa sổ, rồi lật/xoay (cả hai trên argmax thô), khóa lại, rồi ADR 0016, rồi hậu xử lý.
+- Chồng cửa sổ 64 / 128 / 256 đo trên tile `val` 1024 x 1024; giữ 64 trừ khi trung bình 5 nhóm tăng ≥ 0,005.
+- INT8 được mất tối đa 0,01 `val_macro` so với FP32. Đối chứng FP32 phải ra 0,4132 ± 0,001 theo cách cắt 4 phần tư, không thì dừng. Bản phát hành là đúng file đã dò.
+
+**Hậu xử lý**
+- 5 nhóm: activation được tính xếp theo tên, chia theo thứ tự mod 5; điểm là trung bình 21 giá trị để riêng.
+- Bật một luật khi `val_macro` của bản đồ cuối tăng ≥ 0,005, F-beta không giảm, và qua cổng `dry_fp`.
+- Ngưỡng kép: hạt = ngưỡng đã chọn, lan = hạt - 0,10 hoặc - 0,20; bỏ qua nếu đang dùng argmax.
+- Lọc dốc 5° và cụm nhỏ 0,5 ha giữ nguyên trừ khi phương án khác tăng ≥ 0,005: `dry_fp_raw` được định nghĩa sau hai luật này. Điều này thay câu "luật không giúp thì xóa" cho riêng hai luật đó.
+
+**`vn_dev`**
+- Một lượt mở có điểm: v1 INT8 (đối chứng 0,3587), v2 FP32, v2 INT8 argmax, v2 INT8 đã dò. Thang cố định: đã dò → argmax → v1; chặn bản thấp hơn v1 quá 0,02. INT8 thấp hơn FP32 quá 0,01 thì không đưa ra chạy thật (ADR 0014). Chạy lại sau khi hỏng tính là một lượt mở nữa, tối đa 3.
+
+**Đường chạy thật**
+- Task 4.1 chỉ làm phần 2B.6 cần (ONNX, lùi về `change_rule` khi thiếu model hoặc thiếu lớp phụ, NaN ra 255, đo RAM và thời gian), ngay trên nhánh `phase-2b`.
+- Thiếu thống kê nhiều ngày, hoặc thống kê phủ dưới 90% điểm có dữ liệu: `change_rule`, `low_confidence`, `aux_missing`.
+- Chỉ chạy thử trên lượt ảnh năm 2026: lượt tháng 10-11/2025 ở Huế là nền của `vn_test`.
+
+**Giấy phép trọng số ResNet18 ImageNet**
+- smp-hub gắn nhãn `other`, nguồn là file torchvision; timm ghi bản sao của torchvision là BSD-3-Clause; torchvision nói trọng số có thể mang điều kiện của bộ dữ liệu. Ghi cả ba trong model card, chỉ nhận MIT cho phần của repo, giữ lưu ý ImageNet phi thương mại. Đây là công bố, không phải xác nhận pháp lý.
