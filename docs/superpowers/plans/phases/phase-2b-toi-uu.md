@@ -135,7 +135,7 @@ Sửa khi làm (2026-12-31): thống kê cần quỹ đạo và ngày chụp nê
 | **E4** | Mất mát CE thay cho CE + Dice | Bài GEOID 2026 chỉ dùng CE. Chạy cuối vòng, hết trần thì bỏ |
 
 - [x] Test E2: tile `val` không bao giờ vào bộ lấy mẫu; tỉ lệ đúng 30%. (Làm: 4/16 = 25%, vì 30% của 16 không nguyên và luật là tối đa 30%.) Test EMA: lưu và nạp lại checkpoint giữ nguyên trọng số EMA.
-- [ ] Sàng lọc E2-E4 rồi gộp các ý qua vòng vào một công thức. Xác nhận **một lượt** cho cả công thức so với bản cuối 2B.3.
+- [x] Sàng lọc E2-E4 rồi gộp các ý qua vòng vào một công thức. Xác nhận **một lượt** cho cả công thức so với bản cuối 2B.3. (Kết quả: E2, E3 bỏ sau sàng lọc, E4 không chạy vì hết trần; xác nhận chỉ có E1, bỏ. `docs/experiments.md`.)
 
 ### Task 2B.5: Chưng cất từ model lớn 🤖
 
