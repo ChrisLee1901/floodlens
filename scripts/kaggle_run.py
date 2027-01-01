@@ -43,6 +43,7 @@ PINNED |= {"aux_stats_train": "18c1031", "aux_stats_val": "18c1031"}
 PINNED |= {"aux_static_train": "43bf090", "aux_static_val": "43bf090"}
 PINNED |= {"aux_stats_train_rest": "29fcea1", "aux_static_train_rest": "a7751b9"}
 PINNED |= {"aux_optical_train": "06272a8", "aux_optical_val": "06272a8"}
+PINNED |= {"data_extra": "8389861", "aux_stats_extra": "3e30ba2"}
 # the runs holding the models a notebook scores; their names stay commands, unlike PINNED's
 PINNED_FOR = {"probe": {"evaluate": "3e177fb", "sweep": "02389dc"}}
 PINNED_FOR |= {"int8_gap": {"sweep": "4937156"}}  # a1_screen

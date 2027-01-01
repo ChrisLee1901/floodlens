@@ -425,7 +425,10 @@ def test_every_aux_part_has_its_own_slots_and_pushes_data_aux(fake):
             assert scope["os"].environ["FLOODLENS_PART"] == part
 
 
-def test_the_extra_tiles_are_a_cpu_build_of_data_ipynb_and_data_stays_as_it_is(fake, tmp_path):
+def test_the_extra_tiles_are_a_cpu_build_of_data_ipynb_and_data_stays_as_it_is(
+    fake, tmp_path, monkeypatch
+):
+    monkeypatch.delitem(kaggle_run.PINNED, "data_extra")  # a pinned name is not a command
     fake.quota = 0.0  # CPU
     fake.plan = [
         (["COMPLETE"], progress("data_extra", False)),
