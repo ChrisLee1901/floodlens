@@ -91,10 +91,11 @@ mix_pre = true
 
 # Task 2B.5: the teacher, i1_full with TerraMind-1.0-small and the recipe it needs. One attempt; the
 # gate for distillation is in docs/experiments.md
-[runs.a2_full]
-gpus = 2
-aux = ["stats"]
-arch = "terramind_s"
-encoder_lr = 0.1
-clip = 1.0
-warmup = 1
+# Dropped: the teacher missed its gate (docs/experiments.md, 2B.5)
+# [runs.a2_full]
+# gpus = 2
+# aux = ["stats"]
+# arch = "terramind_s"
+# encoder_lr = 0.1
+# clip = 1.0
+# warmup = 1

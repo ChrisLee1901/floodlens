@@ -171,3 +171,15 @@ Luật, chốt trước khi có số:
 **Nguồn:** trọng số [TerraMind-1.0-small](https://huggingface.co/ibm-esa-geospatial/TerraMind-1.0-small) của IBM, ESA và Forschungszentrum Jülich, Apache 2.0 theo thẻ model; được train sẵn trên [TerraMesh](https://huggingface.co/datasets/ibm-esa-geospatial/TerraMesh), CC-BY-SA-4.0.
 
 **Lưu ý về dữ liệu:** TerraMesh là ảnh toàn cầu không có nhãn lũ, khoảng 2019-2023, nên nhiều khả năng có ảnh Việt Nam và một số vị trí của `val`. Repo này không thêm nhãn hay sự kiện lũ nào của Việt Nam vào `train` hoặc `val`.
+
+## 2B.5: kết quả thầy `a2_full` (2027-01-01)
+
+Một lượt, 20 epoch, T4 x2, 1,95 giờ phiên, so với `i1_full` trên 620 tile `val`.
+
+| Bản | `val_macro` | Chênh | CI 90% |
+|---|---|---|---|
+| `i1_full` (ResNet18) | 0,4132 | | |
+| thầy, không lật/xoay | 0,3979 | -0,015 | -0,026..-0,006 |
+| thầy, lật/xoay 4 hướng (số xét cổng) | 0,4004 | -0,013 | -0,022..-0,004 |
+
+**Không qua cổng** (cần +0,015). Theo luật 3: bỏ bước chưng cất, không mở `vn_dev`, giữ `i1_full`. Đây là một lượt, một seed, một cách dựng decoder trên TerraMind-S; không kết luận TerraMind kém hơn ResNet18 nói chung.
