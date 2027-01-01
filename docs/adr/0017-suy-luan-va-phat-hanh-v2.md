@@ -37,3 +37,10 @@ Code và plan lệch nhau ở vài chỗ mà nếu để tới lúc có số m�
 
 **Giấy phép trọng số ResNet18 ImageNet**
 - smp-hub gắn nhãn `other`, nguồn là file torchvision; timm ghi bản sao của torchvision là BSD-3-Clause; torchvision nói trọng số có thể mang điều kiện của bộ dữ liệu. Ghi cả ba trong model card, chỉ nhận MIT cho phần của repo, giữ lưu ý ImageNet phi thương mại. Đây là công bố, không phải xác nhận pháp lý.
+
+## Bổ sung (2027-01-01, sau review code, vẫn trước mọi số)
+
+- Khi tính NLL, xác suất bị chặn dưới ở 1e-7: lưu float16 tạo ra số 0 đúng.
+- Điểm ảnh model trả 255 (không có dữ liệu) bị bỏ khỏi điểm số của mọi bản được so, không tính là đúng hay sai.
+- Khi model lùi về `change_rule`, dùng luật của baseline (`configs/postprocess.toml`), không dùng luật riêng của model hỏng.
+- Lượt ảnh lùi vì `model_missing` hoặc `aux_missing` được Phase 6 chạy lại như `read_failed`.
