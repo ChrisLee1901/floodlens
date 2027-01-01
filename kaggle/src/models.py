@@ -73,12 +73,11 @@ def terramind_weights() -> dict[str, torch.Tensor]:
 
 class TerraMind(torch.nn.Module):
     """TerraMind-1.0-small on the radar pair, a pyramid of its blocks 3, 6, 9 and 12, smp's U-Net
-    decoder. The channels after the radar reach the decoder through a small stem, at half size."""
+    decoder. All channels also reach the decoder through a small stem, at half size: the patch
+    weights of the two dates start equal, so the encoder alone cannot tell before from after."""
 
     def __init__(self, weights: str | None, channels: int):
         super().__init__()
-        if channels <= 4:
-            raise ValueError(f"{TEACHER} needs aux channels for its stem")
         # `encoder` holds the pretrained part only: what `encoder_lr` of a run slows down
         self.encoder = timm.create_model(
             ENCODERS[TEACHER],
@@ -92,7 +91,7 @@ class TerraMind(torch.nn.Module):
         if weights:
             self.encoder.load_state_dict(terramind_weights())
         self.stem = torch.nn.Sequential(
-            Conv2dReLU(channels - 4, 32, 3, padding=1, stride=2),
+            Conv2dReLU(channels, 32, 3, padding=1, stride=2),
             Conv2dReLU(32, 64, 3, padding=1),
         )
 
@@ -119,7 +118,7 @@ class TerraMind(torch.nn.Module):
         )
         blocks.append(last.transpose(1, 2).reshape(blocks[0].shape))  # after the final norm
         levels = [level(b) for level, b in zip(self.pyramid, blocks, strict=True)]
-        return self.head(self.decoder([x, self.stem(x[:, 4:]), *levels]))
+        return self.head(self.decoder([x, self.stem(x), *levels]))
 
 
 def build(
@@ -130,6 +129,8 @@ def build(
     **encoder,
 ) -> torch.nn.Module:
     if arch == TEACHER:
+        if unet is not smp.Unet:  # PostOnly would be ignored without a word
+            raise ValueError(f"{TEACHER} has its own decoder, not {unet.__name__}")
         return TerraMind(weights, channels)
     # smp only asks a "tu-" encoder whether weights is None
     return unet(ENCODERS[arch], encoder_weights=weights, in_channels=channels, classes=3, **encoder)

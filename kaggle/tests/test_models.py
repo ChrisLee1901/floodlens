@@ -151,9 +151,18 @@ def test_the_teacher_reads_the_radar_in_its_own_normalisation():
     assert (got[:, 0, 0] == 0).all()
 
 
-def test_the_teacher_needs_extra_channels_for_its_stem():
-    with pytest.raises(ValueError, match="aux"):
-        models.build("terramind_s", None, channels=4)
+def test_the_teacher_tells_before_from_after(monkeypatch, tmp_path):
+    publish(monkeypatch, tmp_path / "w.pt", ibm_state())
+    model = models.build("terramind_s", "imagenet", channels=8).eval()
+    x = torch.randn(1, 8, 64, 64)
+    swapped = x[:, [2, 3, 0, 1, 4, 5, 6, 7]]
+    vit = model.get_submodule("encoder")
+    with torch.no_grad():
+        # the patch weights of the two dates are equal, so only the stem can tell
+        torch.testing.assert_close(
+            vit(models.to_s1rtc(x[:, :4])), vit(models.to_s1rtc(swapped[:, :4]))
+        )
+        assert (model(x) - model(swapped)).abs().max() > 1e-2
 
 
 @pytest.mark.network
