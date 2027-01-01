@@ -125,3 +125,15 @@ Mốc sàng lọc là `i1_screen` (0,3968); mốc xác nhận là `i1_full` (0,4
 - **E3:** mỗi crop chọn đều giữa ảnh trước của GEOID và hai lượt đã lưu (12-60 và 61-365 ngày). Lượt nào thiếu hơn 10% điểm có nhãn thì không dùng; điểm còn thiếu thì bỏ nhãn. Vị trí crop, lật, nhiễu giữ nguyên như `i1_screen`.
 - **E4:** chỉ CE. Chạy cuối; chỉ chạy khi giờ đã dùng + giờ của nó + 1,8 giờ cho lượt xác nhận còn trong trần, không thì bỏ.
 - Ý đi tiếp: tối đa 2, `val_macro` cao hơn mốc. Lượt xác nhận `e1_full` gồm E1 và các ý đó; không ý nào qua thì chỉ có E1.
+
+## 2B.4: sàng lọc E2, E3 (2027-01-01)
+
+1.000 tile, 20 epoch, seed 0, so với `i1_screen` (0,3968) trên 620 tile `val`. Phiên Kaggle dùng 1,20 giờ.
+
+| Ý | `val_macro` | Chênh | CI 90% | Quyết định |
+|---|---|---|---|---|
+| E2: lấy thêm tile đang báo nhầm | 0,3841 | -0,013 | -0,020..-0,006 | bỏ |
+| E3: ảnh trước chọn ngẫu nhiên | 0,3950 | -0,002 | -0,005..+0,002 | bỏ |
+| E4: chỉ CE | không chạy | | | bỏ, hết trần |
+
+Không ý nào đi tiếp, nên lượt xác nhận `e1_full` chỉ có E1.
