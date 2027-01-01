@@ -76,7 +76,11 @@ Cửa sổ "trước lũ" của I1 và I4 kết thúc ở đầu tháng của �
 
 | Ý | val_macro | Chênh với v1 | CI90 | dry_fp_raw |
 |---|---|---|---|---|
-| I1 | 0,4132 | +0,036 | +0,020..+0,054 | chờ đo |
-| I2 | 0,4031 | +0,026 | +0,013..+0,040 | chờ đo |
+| I1 | 0,4132 | +0,036 | +0,020..+0,054 | 0,078% |
+| I2 | 0,4031 | +0,026 | +0,013..+0,040 | 0,161% |
 
-**Không chạy bước gộp I1+I2.** Trần vòng 2B.2 là 5U = 6,45 giờ phiên, đã dùng 5,56; lượt gộp cần khoảng 1,5 giờ. Theo luật đã chốt, ý chưa xác nhận xong coi là bỏ, nên lấy ý đơn tốt nhất: I1, nếu `dry_fp_raw` qua cổng.
+**Không chạy bước gộp I1+I2.** Trần vòng 2B.2 là 5U = 6,45 giờ phiên, đã dùng 5,56; lượt gộp cần khoảng 1,5 giờ. Theo luật đã chốt, ý chưa xác nhận xong coi là bỏ, nên lấy ý đơn tốt nhất: I1.
+
+**Giữ I1.** Cả ba điều kiện đạt: val_macro +0,036, cận dưới CI90 +0,020, `dry_fp_raw` 0,078% (cổng <= 1,54%; v1 0,541%).
+
+Phép đo `dry_fp_raw` chạy trên notebook CPU của Kaggle thay vì máy cá nhân (máy thiếu RAM). v1 đo lại trong cùng lượt ra đúng 0,0054143 như trên máy (`experiments/dry_fp-i1_full.json`).
