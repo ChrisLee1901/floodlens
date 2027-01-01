@@ -1,7 +1,7 @@
 """Train the runs of configs/train.toml and configs/sweep.toml: a U-Net on the backbone a run's
 `arch` names (models.py, ResNet18 unless set), 4 channels (pre VV, VH, post VV, VH) plus those its
 `aux` names, 3 classes. After the last epoch the moving average of the weights is scored by
-val_macro, kept and exported to ONNX.
+val_macro, kept and exported to ONNX (the teacher of Task 2B.5: scored with rotations instead).
 
 Checkpoint after every epoch; a session that runs out of time is continued by the next one.
 The train notebook runs launch() (train.toml), the sweep notebook kaggle/src/sweep.py; both train a
@@ -62,6 +62,9 @@ DEFAULTS = {"pre": True, "dry": True, "aux": [], "arch": "resnet18", "tiles": 30
 # Task 2B.4. hard: at most this share of every batch goes to the tiles with false alarms (E2);
 # mix_pre: the "before" image is GEOID's or one of two other passes (E3); dice: False, CE only (E4)
 DEFAULTS |= {"hard": 0.0, "mix_pre": False, "dice": True}
+# Task 2B.5. encoder_lr: the encoder's learning rate over that of the rest; clip: largest gradient
+# norm, 0 for none; warmup: epochs over which the learning rate rises to the cosine
+DEFAULTS |= {"encoder_lr": 1.0, "clip": 0.0, "warmup": 0}
 RESCORE = 5  # epochs between two looks at which training tiles have false alarms
 SEED = 0
 # a guard for the weekly quota, not a verdict on the model (ADR 0004): speed the run up or raise
@@ -303,10 +306,39 @@ def _quarters(
     return torch.from_numpy(stacked[:, :-1]), stacked[:, -1].astype("uint8")
 
 
+def learning_rate(top: float, epoch: int, epochs: int, step: int, steps: int, warmup: int) -> float:
+    """A cosine over the epochs, times a rise by step over the first `warmup` of them."""
+    rate = top * (1 + math.cos(math.pi * epoch / epochs)) / 2
+    return rate * (epoch * steps + step + 1) / (warmup * steps) if epoch < warmup else rate
+
+
+def update(
+    loss: torch.Tensor,
+    model: torch.nn.Module,
+    opt: torch.optim.Optimizer,
+    scaler: torch.amp.GradScaler,  # pyright: ignore[reportPrivateImportUsage]
+    clip: float,
+) -> None:
+    scaler.scale(loss).backward()
+    if clip:
+        scaler.unscale_(opt)  # first, or the limit would hold for the scaled gradients
+        torch.nn.utils.clip_grad_norm_(model.parameters(), clip)
+    scaler.step(opt)
+    scaler.update()
+
+
 @torch.no_grad()
-def _predict(model: torch.nn.Module, x: torch.Tensor, device: torch.device) -> np.ndarray:
+def _predict(
+    model: torch.nn.Module, x: torch.Tensor, device: torch.device, tta: bool = False
+) -> np.ndarray:
+    """Classes; with `tta` those of the mean softmax over four rotations."""
+    x = x.to(device)
     with torch.autocast(device.type, enabled=device.type == "cuda"):
-        logits = model(x.to(device))
+        if tta:
+            turned = (model(torch.rot90(x, k, (2, 3))).float().softmax(1) for k in range(4))
+            logits = torch.stack([torch.rot90(p, -k, (2, 3)) for k, p in enumerate(turned)]).mean(0)
+        else:
+            logits = model(x)
     return logits.argmax(1).cpu().numpy()  # raw: the live rule's threshold comes later
 
 
@@ -316,13 +348,14 @@ def validate(
     device: torch.device,
     aux: dict[str, dict[str, np.ndarray]] | None = None,
     channels: list[dict] | tuple = (),
+    tta: bool = False,
 ) -> dict[str, np.ndarray]:
     """{tile: 4x4 confusion matrix} over all four quarters of every tile."""
     model.eval()
     out = {}
     for name, tile in tiles.items():
         x, label = _quarters(tile, name, aux, channels)
-        out[name] = confusion(_predict(model, x, device), label)
+        out[name] = confusion(_predict(model, x, device, tta), label)
     return out
 
 
@@ -452,6 +485,7 @@ def stored_config(run: str, work: Path) -> Path:
     if path.exists():
         # what a run older than these keys trained
         before = {k: DEFAULTS[k] for k in ("aux", "arch", "hard", "mix_pre", "dice")}
+        before |= {k: DEFAULTS[k] for k in ("encoder_lr", "clip", "warmup")}
         old = before | json.loads(path.read_text("utf-8"))
         if changed := [k for k, v in old.items() if config.get(k) != v]:
             raise ValueError(f"run {run} started with other settings {changed}: add a new run id")
@@ -607,7 +641,13 @@ def main(
         model = models.convert_sync_batchnorm(model)  # GPU only
     average = get_ema_multi_avg_fn(config["ema"])
     ema = AveragedModel(model, multi_avg_fn=average, use_buffers=True)
-    opt = torch.optim.AdamW(model.parameters(), config["lr"], weight_decay=1e-2)
+    params, ratios = [{"params": list(model.parameters())}], [1.0]
+    if config["encoder_lr"] != 1:
+        encoder = list(model.get_submodule("encoder").parameters())
+        known = {id(p) for p in encoder}
+        rest = [p for p in model.parameters() if id(p) not in known]
+        params, ratios = [{"params": rest}, {"params": encoder}], [1.0, config["encoder_lr"]]
+    opt = torch.optim.AdamW(params, config["lr"], weight_decay=1e-2)
     scaler = torch.amp.GradScaler(device.type, enabled=device.type == "cuda")  # pyright: ignore
     history: list[dict] = []
     if checkpoint:
@@ -633,21 +673,20 @@ def main(
     def step(epoch: int) -> None:
         began = session.elapsed()
         crops.epoch = epoch
-        lr = config["lr"] * (1 + math.cos(math.pi * epoch / epochs)) / 2
-        for group in opt.param_groups:
-            group["lr"] = lr
         model.train()
         losses, waited = [], 0.0
         asked = time.monotonic()  # not session.elapsed(): the ranks must call that equally often
-        for x, y in batches(crops, batch, workers // world, rank, world):
+        loader, lr = batches(crops, batch, workers // world, rank, world), 0.0
+        for i, (x, y) in enumerate(loader):
             waited += time.monotonic() - asked
+            lr = learning_rate(config["lr"], epoch, epochs, i, len(loader), config["warmup"])
+            for group, ratio in zip(opt.param_groups, ratios, strict=True):
+                group["lr"] = lr * ratio
             opt.zero_grad(set_to_none=True)
             with torch.autocast(device.type, enabled=device.type == "cuda"):
                 logits = net(x.to(device))
             loss = criterion(logits, y.to(device))
-            scaler.scale(loss).backward()
-            scaler.step(opt)
-            scaler.update()
+            update(loss, model, opt, scaler, config["clip"])
             ema.update_parameters(model)
             losses.append(loss.detach())
             asked = time.monotonic()
@@ -727,9 +766,16 @@ def main(
         model.load_state_dict(torch.load(work / "best.pt", weights_only=True)["model"])
         _curves(work, history)
         _samples(work, model, val_tiles, device, aux, channels)
-        fp32 = export(model, work / "model-fp32.onnx", inputs)  # moves the model to the CPU
-        name, tile = next(iter(val_tiles.items()))
-        gap = check_gap(model, fp32, _quarters(tile, name, aux, channels)[0][:1].numpy())
+        if config["arch"] == models.TEACHER:
+            turned = validate(model, val_tiles, device, aux, channels, tta=True)
+            counts = {n: c.tolist() for n, c in turned.items()}
+            (work / "val_per_tile_tta.json").write_text(json.dumps(counts), "utf-8")
+            env |= {"pretrained": models.TERRAMIND | {"sha256": models.TERRAMIND_SHA256}}
+        else:
+            fp32 = export(model, work / "model-fp32.onnx", inputs)  # moves the model to the CPU
+            name, tile = next(iter(val_tiles.items()))
+            x = _quarters(tile, name, aux, channels)[0][:1].numpy()
+            env["onnx_vs_torch_max_logit_gap"] = check_gap(model, fp32, x)
         env |= {
             "run": run,
             "train_tiles": len(train_tiles),
@@ -743,7 +789,6 @@ def main(
             | {"epochs": epochs, "batch": batch, "per_tile": per_tile, "crop": crop},
             "seed": SEED,
             "weights": weights,
-            "onnx_vs_torch_max_logit_gap": gap,
         }
         if channels:
             env["missing"] = missing

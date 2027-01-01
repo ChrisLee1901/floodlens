@@ -540,6 +540,9 @@ def test_the_runs_of_v1_keep_their_settings_and_the_curve_runs_are_small():
         "hard": 0.0,
         "mix_pre": False,
         "dice": True,
+        "encoder_lr": 1.0,
+        "clip": 0.0,
+        "warmup": 0,
     }
     assert train.run_config("m0_750") == full | {"tiles": 750, "gpus": 1}
 
@@ -923,12 +926,12 @@ def spy_crops(monkeypatch):
 def test_a_run_older_than_the_new_settings_is_still_the_same_run(tmp_path, monkeypatch):
     sweep_file(tmp_path, monkeypatch, "[runs.x]\n")
     config = train.run_config("x")
-    for key in ("hard", "mix_pre", "dice"):
+    for key in ("hard", "mix_pre", "dice", "encoder_lr", "clip", "warmup"):
         del config[key]
     (tmp_path / "x").mkdir()
     (tmp_path / "x/config.json").write_text(json.dumps(config), "utf-8")
     train.stored_config("x", tmp_path)
-    for line in ("hard = 0.3", "dice = false"):
+    for line in ("hard = 0.3", "dice = false", "encoder_lr = 0.1", "clip = 1.0", "warmup = 1"):
         sweep_file(tmp_path, monkeypatch, f"[runs.x]\n{line}\n")
         with pytest.raises(ValueError, match=line.split()[0]):
             train.stored_config("x", tmp_path)
@@ -1097,3 +1100,82 @@ def test_without_dice_the_loss_is_the_cross_entropy(folder, tmp_path, monkeypatc
     sweep_file(tmp_path, monkeypatch, "[runs.x]\ndice = false\n")
     assert train.main(tmp_path / "out", folder, run="x", epochs=1, **SMALL)["finished"]
     assert asked and all(kw == {"dice": False} for kw in asked)
+
+
+# --- Task 2B.5: the teacher
+
+
+def test_the_teacher_is_the_i1_confirmation_with_another_model_and_its_recipe():
+    recipe = {"arch": "terramind_s", "encoder_lr": 0.1, "clip": 1.0, "warmup": 1}
+    assert train.run_config("a2_full") == train.run_config("i1_full") | recipe
+
+
+def test_gradients_are_clipped_in_their_own_scale():
+    for clip, want in ((1.0, 1.0), (0.0, 30.0)):
+        model = torch.nn.Linear(1, 1, bias=False)
+        before = model.weight.item()
+        opt = torch.optim.SGD(model.parameters(), lr=1.0)
+        scaler = torch.amp.GradScaler("cpu", init_scale=1024.0)  # pyright: ignore
+        train.update(30 * model.weight.sum(), model, opt, scaler, clip)
+        assert before - model.weight.item() == pytest.approx(want, rel=1e-4)
+
+
+def test_the_learning_rate_warms_up_step_by_step_within_the_cosine():
+    def rate(epoch, step, warmup):
+        return train.learning_rate(1e-3, epoch, 20, step, 10, warmup)
+
+    cosine = [1e-3 * (1 + np.cos(np.pi * e / 20)) / 2 for e in range(20)]
+    assert [rate(e, s, 0) for e in range(20) for s in (0, 9)] == pytest.approx(np.repeat(cosine, 2))
+    assert [rate(0, s, 1) for s in (0, 4, 9)] == pytest.approx([1e-4, 5e-4, 1e-3])
+    assert [rate(e, 0, 1) for e in range(1, 20)] == pytest.approx(cosine[1:])
+
+
+def test_the_mean_over_four_rotations_is_taken_in_the_orientation_of_the_image():
+    tilt = torch.randn(1, 3, 8, 8)
+
+    class Tilted(torch.nn.Module):  # its bias stays where it is while the image turns
+        def forward(self, x):
+            return x + tilt
+
+    x = torch.randn(2, 3, 8, 8)
+    want = torch.stack([(x + torch.rot90(tilt, -k, (2, 3))).softmax(1) for k in range(4)]).mean(0)
+    cpu = torch.device("cpu")
+    assert (train._predict(Tilted(), x, cpu, tta=True) == want.argmax(1).numpy()).all()
+    plain = train._predict(Tilted(), x, cpu)
+    assert (plain == (x + tilt).argmax(1).numpy()).all()
+    assert not (plain == want.argmax(1).numpy()).all()
+
+
+def test_the_teacher_trains_resumes_and_leaves_scores_with_rotations_but_no_onnx(
+    tmp_path, monkeypatch
+):
+    recipe = 'arch = "terramind_s"\nencoder_lr = 0.1\nclip = 1.0\nwarmup = 1\n'
+    sweep_file(tmp_path, monkeypatch, f'[runs.x]\naux = ["stats"]\n{recipe}')
+    folder = data_folder(tmp_path / "data")
+    layer_folders(folder)
+    monkeypatch.setattr(train, "export", None)  # called, it is an error
+
+    class OutOfTime(Session):
+        def run_epochs(self, start, total, step):
+            super().run_epochs(start, 1, step)
+            return False
+
+    def rates(out):
+        groups = load(tmp_path / out / "checkpoint.pt")["opt"]["param_groups"]
+        return [g["lr"] for g in groups], [len(g["params"]) for g in groups]
+
+    train.main(tmp_path / "s1", folder, run="x", epochs=2, session_class=OutOfTime, **SMALL)
+    (rest, encoder), sizes = rates("s1")
+    assert (rest, encoder) == pytest.approx((1e-3, 1e-4))
+    model = train.build_model(None, channels=8, arch="terramind_s")
+    count = len(list(model.get_submodule("encoder").parameters()))
+    assert sizes == [len(list(model.parameters())) - count, count]
+    p = train.main(tmp_path / "s2", folder, previous=tmp_path / "s1", run="x", epochs=2, **SMALL)
+    assert p["finished"], p
+    assert rates("s2")[0] == pytest.approx((5e-4, 5e-5))
+
+    out = tmp_path / "s2"
+    plain, tta = (json.loads((out / f"val_per_tile{s}.json").read_text()) for s in ("", "_tta"))
+    assert plain.keys() == tta.keys() == set(event_tiles("val", 3)) and plain != tta
+    assert not list(out.glob("*.onnx"))
+    assert "onnx_vs_torch_max_logit_gap" not in json.loads((out / "env.json").read_text())

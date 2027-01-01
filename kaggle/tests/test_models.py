@@ -1,9 +1,14 @@
+import hashlib
+
+import numpy as np
 import pytest
 import segmentation_models_pytorch as smp
 import timm
 import torch
+from torch.nn import functional as F
 
 import models
+from floodlens.preprocess import normalize
 
 NEW = ["cpubone_b1", "mobilenetv4_m"]
 
@@ -63,3 +68,100 @@ def test_synchronised_batch_norm_keeps_the_activations_timm_puts_inside_it():
         got = models.convert_sync_batchnorm(model).eval()(x)
     assert any(isinstance(m, torch.nn.SyncBatchNorm) for m in model.modules())
     torch.testing.assert_close(got, want)
+
+
+# --- terramind_s, the teacher of Task 2B.5
+
+S1RTC = "encoder_embeddings.untok_sen1rtc@224."
+
+
+def ibm_state() -> dict[str, torch.Tensor]:
+    """Random weights under the names and shapes of the published file, other inputs included."""
+    vit = timm.create_model("vit_small_patch16_224", class_token=False, global_pool="")
+    keys = vit.state_dict()
+    state = {k.replace("blocks.", "encoder."): v for k, v in keys.items() if "blocks." in k}
+    state |= {f"encoder_norm.{k}": torch.randn(384) for k in ("weight", "bias")}
+    state |= {
+        S1RTC + "pos_emb": torch.randn(1, 196, 384),
+        S1RTC + "mod_emb": torch.randn(1, 1, 384),
+    }
+    state |= {S1RTC + "proj.weight": torch.randn(384, 512)}
+    state["encoder_embeddings.untok_dem@224.proj.weight"] = torch.randn(384, 256)
+    state["decoder.0.norm1.weight"] = torch.randn(384)
+    return state
+
+
+def publish(monkeypatch, path, state):
+    """`state` in place of the published file; what was asked of Hugging Face is returned."""
+    torch.save(state, path)
+    asked = []
+    monkeypatch.setattr(models, "hf_hub_download", lambda **k: asked.append(k) or str(path))
+    monkeypatch.setattr(models, "TERRAMIND_SHA256", hashlib.sha256(path.read_bytes()).hexdigest())
+    return asked
+
+
+def check_tokens(vit, state):
+    """A pair of equal dates gives the tokens of the original two-channel embedding."""
+    x = torch.randn(2, 2, 512, 512, dtype=torch.float64)
+    # TerraTorch: "b d (nh ph) (nw pw) -> b (nh nw) (ph pw d)", then a linear layer without bias
+    flat = x.unfold(2, 16, 16).unfold(3, 16, 16).permute(0, 2, 3, 4, 5, 1).reshape(2, 1024, 512)
+    grid = state[S1RTC + "pos_emb"].double().reshape(1, 14, 14, 384).permute(0, 3, 1, 2)
+    grid = F.interpolate(grid, size=(32, 32), mode="bicubic", align_corners=False)
+    want = F.linear(flat, state[S1RTC + "proj.weight"].double())
+    want = want + grid.flatten(2).transpose(1, 2) + state[S1RTC + "mod_emb"].double()
+    vit = vit.double()
+    got = vit._pos_embed(vit.patch_embed(torch.cat([x, x], 1)))
+    assert (got - want).abs().max() <= 1e-5
+
+
+def test_the_teacher_takes_over_the_published_weights(monkeypatch, tmp_path):
+    state = ibm_state()
+    asked = publish(monkeypatch, tmp_path / "w.pt", state)
+    vit = models.build("terramind_s", "imagenet", channels=8).get_submodule("encoder")
+    assert asked == [models.TERRAMIND]
+    got = vit.state_dict()
+    for k, v in state.items():
+        if k.startswith("encoder."):
+            assert torch.equal(got[k.replace("encoder.", "blocks.", 1)], v)
+    assert torch.equal(got["norm.weight"], state["encoder_norm.weight"])
+    check_tokens(vit, state)
+
+
+def test_wrong_weights_of_the_teacher_are_an_error_not_a_random_start(monkeypatch, tmp_path):
+    state = ibm_state()
+    publish(monkeypatch, tmp_path / "w.pt", state | {"encoder.12.norm1.weight": torch.ones(384)})
+    with pytest.raises(RuntimeError, match="blocks.12"):
+        models.build("terramind_s", "imagenet", channels=8)
+    del state["encoder.3.attn.qkv.bias"]
+    publish(monkeypatch, tmp_path / "w.pt", state)
+    with pytest.raises(RuntimeError, match="blocks.3.attn.qkv.bias"):
+        models.build("terramind_s", "imagenet", channels=8)
+    monkeypatch.setattr(models, "TERRAMIND_SHA256", "0" * 64)
+    with pytest.raises(RuntimeError, match="sha256"):
+        models.build("terramind_s", "imagenet", channels=8)
+
+
+def test_the_teacher_reads_the_radar_in_its_own_normalisation():
+    db = np.random.default_rng(0).uniform(-30, 0, (2, 8, 8)).astype("float32")
+    db[:, 0, 0] = np.nan
+    want = (db - np.reshape([-10.93, -17.329], (2, 1, 1))) / np.reshape([4.391, 4.459], (2, 1, 1))
+    want[:, 0, 0] = 0
+    got = models.to_s1rtc(torch.from_numpy(np.concatenate([normalize(db)] * 2))[None])[0].numpy()
+    np.testing.assert_allclose(got, np.concatenate([want, want]), atol=1e-5)
+    assert (got[:, 0, 0] == 0).all()
+
+
+def test_the_teacher_needs_extra_channels_for_its_stem():
+    with pytest.raises(ValueError, match="aux"):
+        models.build("terramind_s", None, channels=4)
+
+
+@pytest.mark.network
+def test_the_published_weights_are_the_pinned_ones():
+    vit = models.build("terramind_s", "imagenet", channels=8).get_submodule("encoder")
+    path = models.hf_hub_download(**models.TERRAMIND)
+    state = torch.load(path, map_location="cpu", weights_only=True)
+    assert torch.equal(
+        vit.state_dict()["blocks.11.mlp.fc2.weight"], state["encoder.11.mlp.fc2.weight"]
+    )
+    check_tokens(vit, state)
