@@ -44,3 +44,4 @@ Code và plan lệch nhau ở vài chỗ mà nếu để tới lúc có số m�
 - Điểm ảnh model trả 255 (không có dữ liệu) bị bỏ khỏi điểm số của mọi bản được so, không tính là đúng hay sai.
 - Khi model lùi về `change_rule`, dùng luật của baseline (`configs/postprocess.toml`), không dùng luật riêng của model hỏng.
 - Lượt ảnh lùi vì `model_missing` hoặc `aux_missing` được Phase 6 chạy lại như `read_failed`.
+- Trên `val`, "bản đồ cuối" là `seasonal_rule=False`: `val` không có sự kiện Việt Nam và không có lớp "nước theo mùa". Luật mùa giữ như luật an toàn, chưa được kiểm trên `val`.
