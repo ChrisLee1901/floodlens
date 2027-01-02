@@ -93,7 +93,7 @@ Sửa khi làm (2026-12-31): thống kê cần quỹ đạo và ngày chụp nê
 - [ ] WorldCover là bản đồ 2020-2021 nên lũ trong hai năm đó có thể đã lẫn vào lớp này: báo mức tăng của I2 riêng cho sự kiện sau 2021.
 - [ ] I4 chỉ lấy ảnh ghép chụp **trước** sự kiện. Chạy thật có 4 vùng cố định nên ghép sẵn một lần mỗi mùa, có che mây; `vn_dev` cũng phải dùng đúng cách ghép này, không dùng ảnh S2 của GEOID.
 - [ ] Sàng lọc I1, I2, I3, I4 → tối đa 2 ý → xác nhận riêng từng ý, rồi thử gộp nếu cả hai được giữ. Gộp không hơn ý tốt nhất thì lấy ý đơn.
-- [ ] Chi phí chạy thật: thống kê nhiều ngày và lớp phụ lưu sẵn theo vùng, quỹ đạo, tháng trong Release `aux-<vùng>`, gồm cả tháng 10 và 11/2025 cho phần phát lại. Tổng thời gian 4 vùng trên runner có mục tiêu ≤ 20 phút; chậm hơn thì tối ưu hoặc chia job, không bỏ ý chỉ vì chậm (ADR 0004).
+- [x] Chi phí chạy thật: thống kê nhiều ngày và lớp phụ lưu sẵn theo vùng, quỹ đạo, tháng trong Release `aux-<vùng>`, gồm cả tháng 10 và 11/2025 cho phần phát lại. Tổng thời gian 4 vùng trên runner có mục tiêu ≤ 20 phút; chậm hơn thì tối ưu hoặc chia job, không bỏ ý chỉ vì chậm (ADR 0004).
 - [x] Thiếu lớp phụ khi chạy thật: dùng `change_rule`, trạng thái `low_confidence`, lý do `aux_missing`. Không điền 0 rồi chạy tiếp. Test trường hợp này.
 - [ ] Mở `vn_dev` lần 1.
 
@@ -168,7 +168,7 @@ Sửa khi làm (2027-01-01, ADR 0016): ngưỡng lũ chọn theo F-beta β² = 2
 
 **Files:** Modify `kaggle/src/export.py`, `models/production.json`, `docs/{model-card,experiments}.md`
 
-- [ ] INT8 tĩnh theo kênh trước, hiệu chỉnh bằng 200 tile `train`. Mất quá 0,01 `val_macro` thì lần lượt: để lớp cuối của decoder ở FP32 → để khối attention ở FP32 → huấn luyện có mô phỏng lượng tử (QAT) 5 epoch, tốc độ học bằng 1/10 → encoder nhỏ hơn. Không dùng FP16.
+- [x] INT8 tĩnh theo kênh trước, hiệu chỉnh bằng 200 tile `train`. Mất quá 0,01 `val_macro` thì lần lượt: để lớp cuối của decoder ở FP32 → để khối attention ở FP32 → huấn luyện có mô phỏng lượng tử (QAT) 5 epoch, tốc độ học bằng 1/10 → encoder nhỏ hơn. Không dùng FP16.
 - [x] Chạy thử trọn đường suy luận của v2 (dựng kênh phụ, tile thiếu lớp phụ) trên `vn_dev` để Phase 3 không vỡ ở lần mở `vn_test` duy nhất. Lượt này chung với lần mở thứ 3. (Chạy trong `evaluate_v2` 2027-01-02: dựng kênh phụ đủ 47 tile, không tile nào thiếu lớp; nhánh thiếu lớp chỉ được kiểm bằng unit test.)
 - [x] Mở `vn_dev` lần 3 với bản INT8 cuối, cả v1 và v2. Áp luật 5.
 - [ ] Bảng tổng trong `docs/experiments.md`: từng bước từ v1 tới v2, mỗi bước đóng góp bao nhiêu, khoảng tin cậy, giờ GPU; danh sách ý đã thử mà thua. Ghi rõ `val` đã dùng để chọn nên điểm `val` lạc quan.

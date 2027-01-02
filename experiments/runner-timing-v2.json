@@ -1,0 +1,146 @@
+{
+ "workflow_run": "https://github.com/ChrisLee1901/floodlens/actions/runs/53281165976",
+ "model": "int8 per_channel (model-probe-v3)",
+ "runs": [
+  {
+   "at": "2027-01-02T10:00:16Z",
+   "machine": "Linux x86_64, 4 CPUs",
+   "ok": true,
+   "minutes": 4.93,
+   "target_minutes": 20,
+   "target_met": true,
+   "peak_ram_gb": 3.53,
+   "target_ram_gb": 8,
+   "areas": {
+    "hue": {
+     "scene": "hue_20261209T2243_18",
+     "total_s": 80.1
+    },
+    "quang-nam": {
+     "scene": "quang-nam_20261216T2235_120",
+     "total_s": 67.4
+    },
+    "quang-ngai": {
+     "scene": "quang-ngai_20261212T1055_55",
+     "total_s": 80.7
+    },
+    "le-thuy": {
+     "scene": "le-thuy_20261217T1104_128",
+     "total_s": 67.6
+    }
+   }
+  },
+  {
+   "at": "2027-01-02T10:03:53Z",
+   "machine": "Linux x86_64, 4 CPUs",
+   "ok": true,
+   "minutes": 3.22,
+   "target_minutes": 20,
+   "target_met": true,
+   "peak_ram_gb": 3.66,
+   "target_ram_gb": 8,
+   "areas": {
+    "hue": {
+     "scene": "hue_20261209T2243_18",
+     "total_s": 57.0
+    },
+    "quang-nam": {
+     "scene": "quang-nam_20261216T2235_120",
+     "total_s": 44.0
+    },
+    "quang-ngai": {
+     "scene": "quang-ngai_20261212T1055_55",
+     "total_s": 47.3
+    },
+    "le-thuy": {
+     "scene": "le-thuy_20261217T1104_128",
+     "total_s": 44.7
+    }
+   }
+  },
+  {
+   "at": "2027-01-02T10:07:35Z",
+   "machine": "Linux x86_64, 4 CPUs",
+   "ok": true,
+   "minutes": 3.36,
+   "target_minutes": 20,
+   "target_met": true,
+   "peak_ram_gb": 3.89,
+   "target_ram_gb": 8,
+   "areas": {
+    "hue": {
+     "scene": "hue_20261209T2243_18",
+     "total_s": 57.6
+    },
+    "quang-nam": {
+     "scene": "quang-nam_20261216T2235_120",
+     "total_s": 46.9
+    },
+    "quang-ngai": {
+     "scene": "quang-ngai_20261212T1055_55",
+     "total_s": 50.3
+    },
+    "le-thuy": {
+     "scene": "le-thuy_20261217T1104_128",
+     "total_s": 47.1
+    }
+   }
+  },
+  {
+   "at": "2027-01-02T10:11:25Z",
+   "machine": "Linux x86_64, 4 CPUs",
+   "ok": true,
+   "minutes": 3.47,
+   "target_minutes": 20,
+   "target_met": true,
+   "peak_ram_gb": 3.8,
+   "target_ram_gb": 8,
+   "areas": {
+    "hue": {
+     "scene": "hue_20261209T2243_18",
+     "total_s": 59.2
+    },
+    "quang-nam": {
+     "scene": "quang-nam_20261216T2235_120",
+     "total_s": 50.5
+    },
+    "quang-ngai": {
+     "scene": "quang-ngai_20261212T1055_55",
+     "total_s": 51.8
+    },
+    "le-thuy": {
+     "scene": "le-thuy_20261217T1104_128",
+     "total_s": 46.7
+    }
+   }
+  },
+  {
+   "at": "2027-01-02T10:15:55Z",
+   "machine": "Linux x86_64, 4 CPUs",
+   "ok": true,
+   "minutes": 4.0,
+   "target_minutes": 20,
+   "target_met": true,
+   "peak_ram_gb": 3.58,
+   "target_ram_gb": 8,
+   "areas": {
+    "hue": {
+     "scene": "hue_20261209T2243_18",
+     "total_s": 70.6
+    },
+    "quang-nam": {
+     "scene": "quang-nam_20261216T2235_120",
+     "total_s": 56.4
+    },
+    "quang-ngai": {
+     "scene": "quang-ngai_20261212T1055_55",
+     "total_s": 60.8
+    },
+    "le-thuy": {
+     "scene": "le-thuy_20261217T1104_128",
+     "total_s": 52.3
+    }
+   }
+  }
+ ]
+}

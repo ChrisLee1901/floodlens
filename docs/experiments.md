@@ -247,3 +247,7 @@ Luật chặn (ADR 0017, so hai bản đồ đang chạy thật):
 - **So với v1 quyết định thô thì v2 thấp hơn** (-0,0322, CI 95% [-0,1200; 0,0289], không quyết định). Nếu luật so với con số 0,3587 đã công bố thì v2 đã bị chặn. Cách so đã đổi sang bản đồ đang chạy trước khi có số nào của v2 trên `vn_dev`, nhưng sau khi đã biết 0,3587.
 - Riêng hậu xử lý lấy của v1 0,0553 IoU trên `vn_dev` (recall 0,491 → 0,393). Trên `val` các luật này gần như không đổi điểm. `vn_dev` chỉ để chặn nên không dùng số này để đổi luật (luật cứng 3).
 - Trên điểm GFM có chấm: v2 đã dò 0,3540 thấp hơn GFM 0,3637; v1 quyết định thô 0,3910 cao hơn GFM.
+
+## 2B.6: v2 trên runner GitHub (2027-01-02)
+
+5 lượt, 4 CPU (`experiments/runner-timing-v2.json`): 4 vùng mất 3,2-4,9 phút (trung vị 3,5; mục tiêu ≤ 20), RAM đỉnh 3,5-3,9 GB (giới hạn 8). Đo trên lượt ảnh tháng 12/2026 với thống kê nhiều ngày dựng sẵn trong Release `aux-<vùng>`, khác lượt ảnh của bản đo v1 (tháng 6/2026) nên không so trực tiếp hai bản.
