@@ -212,4 +212,15 @@ Kaggle CPU (`experiments/tune-i1_full.json`), 602 tile `val`, 21 activation đư
 | Cụm nhỏ 0,2 ha thay 0,5 ha | -0,0009 | -0,0008 | bỏ |
 | Tắt lọc dốc | +0,0008 | +0,0051 | bỏ |
 
+Trạng thái từng luật hậu xử lý của v2:
+
+| Luật | Bật/tắt | Lý do |
+|---|---|---|
+| Nhiệt độ 1,5 và ngưỡng lũ 0,30 | bật | qua luật ADR 0016 |
+| Ngưỡng kép | tắt | làm giảm `val_macro`; đã xóa khỏi đường chạy thật, chỉ còn trong `scripts/tune_postprocess.py` để chạy lại được bước dò |
+| Lọc dốc 5° | bật | tắt đi không tăng đủ 0,005 (ADR 0017) |
+| Cụm nhỏ nhất 0,5 ha | bật | 0,2 ha và 1,0 ha không tăng đủ 0,005 (ADR 0017) |
+| Nước thường xuyên (JRC) | bật | luật an toàn, không dò |
+| "Nước theo mùa" | bật | luật an toàn, chưa kiểm được trên `val` (ADR 0017) |
+
 Cấu hình chọn: `{"max_slope_deg": 5, "min_area_ha": 0.5, "seasonal_from": "12-20", "seasonal_to": "08-31", "overlap": 64, "tta": false, "temperature": 1.5, "flood_threshold": 0.3}`. Trên toàn `val`: `val_macro` 0,4148, F-beta 0,5505. Hai số này đo trên chính `val` đã dùng để chọn nên lạc quan; số để riêng ở trên mới dùng để so. `vn_dev` và `vn_test` chưa mở.

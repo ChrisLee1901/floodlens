@@ -161,8 +161,8 @@ Sửa khi làm (2027-01-01, ADR 0016): ngưỡng lũ chọn theo F-beta β² = 2
 - [x] Hiệu chỉnh xác suất bằng một nhiệt độ duy nhất, rồi chọn ngưỡng lớp lũ trong 0,30-0,70, bước 0,05. Mọi tham số được bật ở task này phải qua luật 4, tính `dry_fp_raw` với ngưỡng mới. Bản INT8 cuối ở 2B.7 khác bản đã dò thì dò lại một lần, cùng lưới tham số.
 - [x] Dò: chồng cửa sổ 64 / 128 / 256; ngưỡng kép (hạt cao, lan thấp) so với ngưỡng đơn; cụm nhỏ nhất 0,2 / 0,5 / 1,0 ha; lọc dốc bật/tắt.
 - [x] Lật/xoay khi suy luận (4 hướng): chỉ giữ nếu tăng ≥ 0,005 (runner có mục tiêu ≤ 20 phút; chậm hơn thì tối ưu, ADR 0004). Bằng chứng chưa rõ, nên mặc định là tắt. Trình duyệt luôn chạy một lượt; Task 5.3 so với Python cũng một lượt.
-- [ ] Mỗi luật hậu xử lý có dòng "bật/tắt" trong `docs/experiments.md`. Luật không giúp thì xóa, trừ các luật an toàn: nước thường xuyên và "nước theo mùa".
-- [ ] Test: ngưỡng kép không làm mất vùng đã qua ngưỡng cao; kết quả không đổi khi ảnh bị cắt lệch theo cửa sổ (chênh ≤ 0,5% điểm ảnh).
+- [x] Mỗi luật hậu xử lý có dòng "bật/tắt" trong `docs/experiments.md`. Luật không giúp thì xóa, trừ các luật an toàn: nước thường xuyên và "nước theo mùa".
+- [x] Test: ngưỡng kép không làm mất vùng đã qua ngưỡng cao; kết quả không đổi khi ảnh bị cắt lệch theo cửa sổ (chênh ≤ 0,5% điểm ảnh).
 
 ### Task 2B.7: Lượng tử và chốt v2 🤖
 
