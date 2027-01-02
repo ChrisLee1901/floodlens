@@ -330,3 +330,7 @@ Mức tăng của I2 sau 2021 nhỏ hơn, nhưng I1 không dùng WorldCover cũn
 **`dry_fp` của các lượt sàng lọc I2, I3, I4:** không có. Kết quả đã lưu (`experiments/dry_fp-*.json`) chỉ có các lượt đủ dữ liệu, và muốn có thì phải chạy model lại.
 
 **`dry_fp` của bản đồ v2 sau hậu xử lý** (0,194% / 0,036%): `tune-i1_full.json` chỉ lưu tỉ lệ gộp, không lưu số đếm từng lượt ảnh, nên không tính lại được từ số đếm, không tách được theo vùng và không có số trên điểm GFM có chấm. Số đếm từng lượt chỉ có cho INT8 argmax (`infer_v2-i1_full.json`).
+
+## 2B.7: lượt chạy thật đầu tiên của v2 (2027-01-02, sau khi phát hành)
+
+Lệ Thủy, lượt ảnh 15/12/2026 (tham chiếu 3/12): v2 98,0 km² trạng thái `ok`; `change_rule` 12,4; GFM 10,0; v1 INT8 13,5 km². Không phải lỗi code: dựng lại ra đúng mặt nạ, FP32 ra 97,98, argmax 89,9. Khoảng 88 km² là ruộng lúa đang có nước (ảnh quang học 5 và 8/12: 92-94% điểm quang mây là nước), phần lớn đã tối từ ảnh 3/12. v2 dựa vào "tối hơn trung vị một năm" nhiều hơn "đổi so với ảnh tham chiếu". Các lượt tháng 12 khác trước 20/12 dao động 7,5-98 km². Mọi lượt đo `dry_fp` ở tháng 1 và 6 nên không thấy. Một vùng, không có nhãn thật. Model, ngưỡng và luật không đổi.

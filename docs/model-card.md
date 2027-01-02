@@ -88,6 +88,12 @@ This is not a clean test. Six of the 8 passes are the same three areas the model
 - A missing or broken image is `no_data` or `low_confidence`, never "no flood".
 - No person checks the maps by hand.
 
+## Known failure: standing field water reported as new water
+
+Found on 2027-01-02, after the release, on the first live run (Le Thuy, one area, no ground truth). The pass of 15 December 2026 gave **98.0 km²** of new water with status `ok`; `change_rule` on the same pass gave 12.4 km², GFM 10.0 km². About 88 km² of the v2 area is rice field. Optical images of 5 and 8 December show open water on 92-94% of its clear pixels, and most of it was already dark on the 3 December reference: it had not newly appeared. v2 follows "darker than the one-year median" more than "changed since the reference". On other December passes before the seasonal rule starts (20 December) the area swung between 7.5 and 98 km².
+
+The dry-season false-alarm passes are all from January or June, so the rates above say nothing about September to 19 December. Do not read a v2 map of those months as newly appeared water. Nothing publishes v2 maps yet; this has to be settled, by a rule fixed in an ADR and tested on other data, before anything does. The model and threshold were not changed after seeing this.
+
 ## Where it goes wrong
 
 - On `vn_dev` it misses about half of the labelled flood, and about half of its flood pixels are not in the label.

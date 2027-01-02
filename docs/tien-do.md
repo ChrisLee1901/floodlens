@@ -18,7 +18,8 @@ v2 = `floodlens-v2` (INT8, thêm thống kê ảnh nhiều ngày, ngưỡng lũ 
 
 1. Phase 3; Phase 4 chạy song song được. Task 4.1 đã làm một phần trên Phase 2B (`run_pass(..., model)`, ONNX, fallback `model_missing`/`aux_missing`).
 2. Trước khi chạy thật hàng tháng: dựng thống kê nhiều ngày cho mỗi tháng mới (`probe.yml`, input `stats_months`; đã có tới 2027-01). Thiếu thì v2 lùi về `change_rule`. Phase 6 phải tự động hóa.
-3. Mặt nạ đã đăng cho 4 vùng, năm 2025-2027. File năm sau phải đăng trước 1/12 (ADR 0012).
+3. **Chặn trước khi công bố bản đồ v2** (Phase 5/6): v2 báo nước đọng trên ruộng là nước mới trước 20/12 (`docs/model-card.md`, mục Known failure). Cần ADR chốt luật trước rồi kiểm trên dữ liệu khác. Hướng đề xuất: ngoài mùa lọc, gắn `low_confidence` khi phần lớn vùng báo đã tối sẵn trên ảnh tham chiếu. Hoặc lùi `models/production.json` về v1 hay luật.
+4. Mặt nạ đã đăng cho 4 vùng, năm 2025-2027. File năm sau phải đăng trước 1/12 (ADR 0012).
 
 ## Việc nhỏ còn nợ (không chặn)
 

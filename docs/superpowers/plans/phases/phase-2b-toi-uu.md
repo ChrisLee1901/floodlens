@@ -175,4 +175,4 @@ Sửa khi làm (2027-01-01, ADR 0016): ngưỡng lũ chọn theo F-beta β² = 2
 - [x] Mở `vn_dev` lần 3 với bản INT8 cuối, cả v1 và v2. Áp luật 5.
 - [x] Bảng tổng trong `docs/experiments.md`: từng bước từ v1 tới v2, mỗi bước đóng góp bao nhiêu, khoảng tin cậy, giờ GPU; danh sách ý đã thử mà thua. Ghi rõ `val` đã dùng để chọn nên điểm `val` lạc quan.
 - [x] Subagent `opus` tính lại bảng từ `experiments/runs.csv` và ma trận nhầm lẫn thô.
-- [ ] Phát hành `model-floodlens-v2` (ONNX, SHA-256, model card, mục `production.json` gồm `inputs` và `postprocess` của v2). Không ý nào được giữ thì không phát hành v2: v1 đi tiếp sang Phase 3 và README nói thẳng. (Làm sau khi merge vào `main`.)
+- [x] Phát hành `model-floodlens-v2` (ONNX, SHA-256, model card, mục `production.json` gồm `inputs` và `postprocess` của v2). Không ý nào được giữ thì không phát hành v2: v1 đi tiếp sang Phase 3 và README nói thẳng. (Làm sau khi merge vào `main`.)
