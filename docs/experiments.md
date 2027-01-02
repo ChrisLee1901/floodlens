@@ -196,3 +196,20 @@ Kaggle CPU, 5,36 giờ, không tốn quota GPU (`experiments/infer_v2-i1_full.js
 | INT8, lật/xoay 4 hướng | 0,41507 (+0,0010) | tắt (cần +0,005) |
 
 `dry_fp_raw` của INT8 ở argmax: 0,089% (mốc của cổng ngưỡng); `change_rule` 19,3%, Otsu 29,6%, GFM 0,21% (trên điểm ảnh GFM có chấm, INT8 0,096%). Dịch lưới cửa sổ đổi 0,17% điểm ảnh (giới hạn 0,5%). Model: 14,5 MB.
+
+## 2B.6: ngưỡng và hậu xử lý của `i1_full` INT8 (2027-01-02)
+
+Kaggle CPU (`experiments/tune-i1_full.json`), 602 tile `val`, 21 activation được tính, luật ADR 0016 và 0017.
+
+- Nhiệt độ 1,5 (NLL 0,1208 → 0,1035).
+- Ngưỡng lũ 0,30, cả 21 lượt bỏ-một-sự-kiện đều chọn. 0,30 là **mép dưới của lưới**: ngưỡng tốt nhất theo F-beta có thể thấp hơn, lưới đã chốt trước nên không đổi.
+- Trên phần để riêng: F-beta 0,5372 → 0,5556 (+0,0184, CI 90% [0,0096; 0,0279]), `val_macro` 0,4140 → 0,4147. Nhận ngưỡng.
+- `dry_fp_raw` từ 0,089% lên 0,194% (cổng cho tối đa +1 điểm); sau hậu xử lý 0,036%.
+
+| Luật thử thêm | Đổi `val_macro` | Đổi F-beta | Quyết định |
+|---|---|---|---|
+| Ngưỡng kép (hạt trừ 0,10) | -0,0086 | +0,0057 | bỏ |
+| Cụm nhỏ 0,2 ha thay 0,5 ha | -0,0009 | -0,0008 | bỏ |
+| Tắt lọc dốc | +0,0008 | +0,0051 | bỏ |
+
+Cấu hình chọn: `{"max_slope_deg": 5, "min_area_ha": 0.5, "seasonal_from": "12-20", "seasonal_to": "08-31", "overlap": 64, "tta": false, "temperature": 1.5, "flood_threshold": 0.3}`. Trên toàn `val`: `val_macro` 0,4148, F-beta 0,5505. Hai số này đo trên chính `val` đã dùng để chọn nên lạc quan; số để riêng ở trên mới dùng để so. `vn_dev` và `vn_test` chưa mở.
