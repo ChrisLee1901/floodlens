@@ -170,6 +170,20 @@ def test_unpacked_splits_are_memory_mapped_and_equal_the_stored_ones(tmp_path):
     assert not list(tiles.glob("vn_dev*")) and not data.DEV_LOG.exists()
 
 
+def test_unpack_reads_many_tiles_in_parallel_into_name_order(tmp_path):
+    out, tiles = tmp_path / "data", tmp_path / "tiles"
+    out.mkdir()
+    names = data.split_tiles("val", 13)[::-1]
+    data.write_split("val", {n: codes(np.full((8, 8), k)) for k, n in enumerate(names)}, out)
+    for split in ("train", "dry_train"):
+        data.write_split(split, {}, out)
+    data.unpack(out, tiles)
+    assert json.loads((tiles / "val.json").read_text("utf-8")) == sorted(names)
+    with np.load(out / "val.npz") as z:
+        for name, got in data.load_split("val", tiles).items():
+            np.testing.assert_array_equal(got, z[name])
+
+
 def test_the_unpacked_path_keeps_the_locks_and_the_log(tmp_path):
     out, tiles = stored(tmp_path), tmp_path / "tiles"
     data.unpack(out, tiles)
@@ -760,3 +774,78 @@ def test_a_missing_slice_is_a_gap_but_two_passes_are_refused(monkeypatch, produc
         return
     out = data.dev_tile(tile)
     assert (out[:4, 600:] == 0).all() and (out[:4, :400] > 0).all()  # a gap, not dry land
+
+
+def test_unpack_joins_the_parts_of_a_layer(tmp_path):
+    one, two, tiles = tmp_path / "one", tmp_path / "two", tmp_path / "tiles"
+    one.mkdir()
+    two.mkdir()
+    a, b, c = data.split_tiles("train", 3)
+    val = data.split_tiles("val")[0]
+    data.write_split(
+        "train", {c: np.full((5, 8, 8), 3, "uint8"), a: np.full((5, 8, 8), 1, "uint8")}, one
+    )
+    data.write_split("train", {b: np.full((5, 8, 8), 2, "uint8")}, two)
+    data.write_split("val", {val: np.full((5, 8, 8), 4, "uint8")}, two)
+    data.write_split("dry_train", {}, two)  # no dry_train anywhere else
+    data.unpack([one, two], tiles)
+    got = data.load_split("train", tiles)
+    assert list(got) == sorted([a, b, c])
+    assert [int(got[n][0, 0, 0]) for n in (a, b, c)] == [1, 2, 3]
+    assert int(data.load_split("val", tiles)[val][0, 0, 0]) == 4
+    assert not list(tiles.glob("dry_train*"))
+    data.write_split("train", {a: codes(np.zeros((8, 8)))}, two)
+    with pytest.raises(ValueError, match="two"):
+        data.unpack([one, two], tmp_path / "again")
+
+
+# --- the extra training tiles of E1
+
+
+def test_train_extra_is_a_split_of_its_own_and_never_val_or_vietnam():
+    extra = data.split_tiles("train_extra")
+    assert len(extra) == 3000 and data.split_tiles("train_extra", 2) == extra[:2]
+    assert data.split_tiles("train_extra", 0) == []
+    for split in ROWS:
+        assert not set(extra) & {r["tile"] for r in ROWS[split]}
+    assert not {t.split("-")[0] for t in extra} & {r["event_id"] for r in ROWS["val"]}
+    assert len(data.split_tiles("train")) == 3000  # as before
+
+
+def test_the_extra_build_reads_only_its_own_tiles(tmp_path, offline):
+    extra = data.split_tiles("train_extra", 3)
+    offline.fail[extra[0]] = [data.BadTile("post_not_in_catalog")]
+    report = data.main(tmp_path / "out", n_train=3, extra=True)
+    assert list(report["splits"]) == ["train_extra"]
+    assert report["splits"]["train_extra"]["tiles"] == 2
+    assert offline.calls == extra and [a for a, _ in offline.asked] == [extra]
+    assert list(data.load_split("train_extra", tmp_path / "out")) == sorted(extra[1:])
+    p = json.loads((tmp_path / "out/progress.json").read_text())
+    assert p["finished"] and p["job"] == "data_extra"
+    assert sorted(f.name for f in (tmp_path / "out").iterdir()) == [
+        "data_report.json", "progress.json", "train_extra.npz"
+    ]  # fmt: skip
+    assert not data.DEV_LOG.exists()  # vn_dev stays closed
+
+
+def test_an_unfinished_extra_build_goes_on(tmp_path, offline):
+    extra = data.split_tiles("train_extra", 2)
+    offline.fail[extra[0]] = [timeout() for _ in range(20)]
+    data.main(tmp_path / "s1", n_train=2, extra=True)
+    offline.fail.clear()
+    offline.calls.clear()
+    data.main(tmp_path / "s2", n_train=2, previous=tmp_path / "s1", extra=True)
+    assert offline.calls == [extra[0]]
+    assert len(data.load_split("train_extra", tmp_path / "s2")) == 2
+
+
+def test_the_extra_tiles_are_unpacked_beside_the_others(tmp_path):
+    out, more, tiles = stored(tmp_path), tmp_path / "more", tmp_path / "tiles"
+    more.mkdir()
+    name = data.split_tiles("train_extra", 1)[0]
+    data.write_split("train_extra", {name: codes(np.zeros((8, 8), "uint8"))}, more)
+    data.unpack(out, tiles)
+    assert not (tiles / "train_extra.npy").exists()
+    data.unpack([more], tiles)
+    assert list(data.load_split("train_extra", tiles)) == [name]
+    assert len(data.load_split("train", tiles)) == 2

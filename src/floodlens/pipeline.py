@@ -1,24 +1,29 @@
 """One pass of one area -> a class map and a PassResult in <out>/<scene id>/.
 
-Anything missing gives `no_data` with areas of None: it must never read as "no flood".
+A pass without imagery, reference or permanent water gives `no_data` with areas of None; a model
+that cannot run gives way to change_rule, `low_confidence`. Neither may read as "no flood".
 """
 
 import hashlib
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
+import onnxruntime as ort
 import rasterio
 
-from floodlens import context, sentinel
+from floodlens import aux_layers, context, production, sentinel
 from floodlens.baselines import change_rule, load_thresholds
+from floodlens.infer import probabilities
 from floodlens.postprocess import postprocess
+from floodlens.preprocess import LAYER, make_input
 from floodlens.types import CLASSES, Area, PassResult, Scene
 
 MODEL = "change-rule-v1"
 MIN_COVERAGE = 0.6
+MIN_STATS = 0.9  # share of the valid pixels with multi-date statistics (ADR 0017)
 KM2_PER_PIXEL = 1e-4  # 10 m grid
 
 
@@ -66,7 +71,30 @@ def _write_mask(path: Path, mask: np.ndarray, area: Area) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _map(area: Area, scene: Scene, mask_path: Path) -> PassResult:
+def _model_prob(
+    model: dict, area: Area, scene: Scene, pre: np.ndarray, post: np.ndarray, valid: np.ndarray
+) -> np.ndarray | None:
+    """Class probabilities of an onnx model, None for a rule. Raises ModelMissing or MissingAux."""
+    path = production.fetch(model)
+    if path is None:
+        return None
+    channels = model["inputs"][4:]  # after the four radar ones
+    names = {LAYER[c["name"]] for c in channels}
+    try:
+        layers = aux_layers.load_aux(sorted(names - {"stats"}), area, scene)
+    except sentinel.ReadFailed as e:  # the pass itself was read: the rule can still map it
+        raise context.MissingAux(f"aux_missing: {e}") from e
+    if "stats" in names:
+        before = aux_layers.month_start(scene)
+        layers["stats"] = aux_layers.load_stats(area, scene.relative_orbit, before)
+        have = float((layers["stats"] > 0).all(axis=0)[valid].mean())
+        if have < MIN_STATS:
+            raise context.MissingAux(f"aux_missing: statistics on {have:.1%} of the valid pixels")
+    x = make_input(pre, post, aux=layers, channels=channels)
+    return probabilities(ort.InferenceSession(path), x, model["postprocess"])
+
+
+def _map(area: Area, scene: Scene, mask_path: Path, model: dict) -> PassResult:
     post = sentinel.read_scene(scene, area)
     # checked first: pick_reference also returns None for a pass without imagery
     if not np.isfinite(post).all(axis=0).any():
@@ -78,22 +106,37 @@ def _map(area: Area, scene: Scene, mask_path: Path) -> PassResult:
         return _no_data(scene, "no_reference")
     pre = sentinel.read_scene(reference, area)
     valid = np.isfinite(np.concatenate([pre, post])).all(axis=0)
-    fraction = float(valid.mean())
-    if not fraction:
+    if not valid.any():
         return _no_data(scene, "low_coverage", reference)
 
     # December belongs to the next year's season (ADR 0012)
     ctx = context.load(area, day.year + (day.month == 12))
-    flood = change_rule(pre, post, *load_thresholds())
-    mask = postprocess(one_hot(flood), ctx, day, valid)
+    name, prob, failed = model["name"], None, None
+    try:
+        prob = _model_prob(model, area, scene, pre, post, valid)
+    except (production.ModelMissing, context.MissingAux) as e:
+        print(e)
+        name = MODEL
+        failed = "model_missing" if isinstance(e, production.ModelMissing) else "aux_missing"
+    if prob is None:
+        prob = one_hot(change_rule(pre, post, *load_thresholds()))
+    cfg = None  # a rule, or a model that failed: configs/postprocess.toml, the baseline's rules
+    if model["kind"] == "onnx" and not failed:
+        cfg = model["postprocess"]
+    mask = postprocess(prob, ctx, day, valid, cfg)
+    # from the mask: a pixel the model gave NaN for is not covered either
+    fraction = float((mask != CLASSES["nodata"]).mean())
+    if not fraction:
+        return _no_data(scene, "low_coverage", reference)
     km2 = {name: float((mask == code).sum()) * KM2_PER_PIXEL for name, code in CLASSES.items()}
-    low = fraction < MIN_COVERAGE
+    low = "low_coverage" if fraction < MIN_COVERAGE else None
+    reasons = tuple(r for r in (low, failed) if r)
     return PassResult(
         scene_id=scene.id,
         reference_id=reference.id,
-        status="low_confidence" if low else "ok",
-        reasons=("low_coverage",) if low else (),
-        model=MODEL,
+        status="low_confidence" if reasons else "ok",
+        reasons=reasons,
+        model=name,
         flood_km2=km2["flood"],
         seasonal_km2=km2["seasonal"],
         permanent_km2=km2["permanent"],
@@ -103,7 +146,8 @@ def _map(area: Area, scene: Scene, mask_path: Path) -> PassResult:
     )
 
 
-def run_pass(area: Area, scene: Scene, out: Path) -> PassResult:
+def run_pass(area: Area, scene: Scene, out: Path, model: dict) -> PassResult:
+    """`model` is an entry in the form of models/production.json."""
     folder = out / scene.id
     folder.mkdir(parents=True, exist_ok=True)
     mask_path = folder / "mask.tif"
@@ -111,13 +155,15 @@ def run_pass(area: Area, scene: Scene, out: Path) -> PassResult:
     for old in (mask_path, record):  # a failed rerun must not leave the old result behind
         old.unlink(missing_ok=True)
     try:
-        result = _map(area, scene, mask_path)
+        result = _map(area, scene, mask_path, model)
     except sentinel.ReadFailed as e:
         print(e)
         result = _no_data(scene, "read_failed")
     except context.MissingAux as e:  # without permanent water there is no honest map
         print(e)
         result = _no_data(scene, "aux_missing")
+    if result.status == "no_data":
+        result = replace(result, model=model["name"])
     tmp = record.with_suffix(".tmp")
     tmp.write_text(json.dumps(asdict(result), indent=1) + "\n", "utf-8", newline="\n")
     tmp.replace(record)

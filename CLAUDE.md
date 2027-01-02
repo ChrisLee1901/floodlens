@@ -2,7 +2,7 @@
 
 Bản đồ nước lũ Việt Nam từ ảnh radar Sentinel-1: model tự huấn luyện trên Kaggle, tự chạy khi có ảnh mới, công bố cả tỉ lệ báo nhầm. Dự án cá nhân cho CV, chi phí 0 USD.
 
-**Trạng thái:** xong Phase 0 (`docs/adr/0001-kha-thi.md`), Phase 1 và Phase 2 (release `model-unet-r18-v1`, `docs/model-card.md`), tiếp theo là Phase 2B (Phase 4 chạy song song được). Làm tiếp thì đọc `docs/tien-do.md` trước. Cập nhật dòng này khi xong mỗi phase.
+**Trạng thái:** xong Phase 0 (`docs/adr/0001-kha-thi.md`), Phase 1, Phase 2 (release `model-unet-r18-v1`, `docs/model-card-v1.md`) và Phase 2B (release `model-floodlens-v2`, `docs/model-card.md`), tiếp theo là Phase 3 (Phase 4 chạy song song được; một phần Task 4.1 đã làm, ADR 0017). Làm tiếp thì đọc `docs/tien-do.md` trước. Cập nhật dòng này khi xong mỗi phase.
 
 ## Đọc gì
 
@@ -48,7 +48,7 @@ uv sync --all-extras
 uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q -m "not network"
 uv run floodlens run --area hue --since 2026-12-20 --out runs/live
 uv run python kaggle/build_notebooks.py          # sinh lại notebook
-uv run python scripts/kaggle_run.py train        # chạy trên Kaggle, tải kết quả về runs/
+uv run python scripts/kaggle_run.py sweep        # train trên Kaggle (configs/sweep.toml), tải kết quả về runs/
 pnpm -C web dev
 ```
 

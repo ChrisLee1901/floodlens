@@ -42,6 +42,10 @@ Each activation contributes at most 60 tiles, picked alternately from the wettes
 | `dropped` | `vn_other_event` | 19 |
 | `dropped` | `near_vietnam` | 0 (no other activation near Vietnam) |
 
+### `splits_extra.csv`
+
+3,000 more training tiles for experiment E1 (Phase 2B), written by the same script. Same columns, `split` is `train_extra`. They continue the round-robin of `train` (`rank` 3000 to 5999) with the cap per activation raised from 60 to 120 tiles, `train` included. No new activation, no tile of `splits.csv`, none touching `val` or a Vietnam tile. `splits.csv` is unchanged.
+
 Two tiles "overlap" when their footprints share area; touching edges do not count.
 
 ## GFM (Copernicus Global Flood Monitoring)
@@ -71,6 +75,8 @@ A pass without a GFM item is not used; any other GFM read error stops the script
 | `dry_eval` | quang-nam 2026-01-15 1.60%; le-thuy 2026-01-06 7.22%, 01-08 9.71%, 01-12 7.54%, 01-18 2.61%, 01-20 1.24%, 01-24 1.21% |
 
 **`dry_fp` is likely optimistic, above all for GFM.** GFM both filtered these dates and is one of the baselines: dates on which it raises many alarms were removed, so its false-alarm rate on the remaining dates is capped by construction. State this next to the numbers.
+
+**Statistics background of the v2 runs.** Models with the multi-date statistics (v2) also read up to 8 earlier passes of the same orbit for each `dry_eval` pass. Over Hue these include autumn 2025: 2025-10-23 and 2025-12-10 for `hue_20260115`, 2025-10-26 and 2025-12-19 for `hue_20260617`. 15 of the 25 `vn_test` cells are in Hue, and 2025-10-26 may be a "before" image of `vn_test` (not checked; GEOID-Flood dates that event from 2025-10-25, so the pass may already show some flooding). No `vn_test` label or score was used. Any `dry_fp` of v2 must carry this note.
 
 What "dry" means here:
 

@@ -14,11 +14,11 @@ from floodlens.infer import WINDOW
 MAX_GAP = 1e-3  # logits, ONNX FP32 against PyTorch
 
 
-def export(model: torch.nn.Module, path: Path) -> Path:
+def export(model: torch.nn.Module, path: Path, channels: int = 4) -> Path:
     model = model.cpu().eval()
     torch.onnx.export(
         model,
-        (torch.zeros(1, 4, WINDOW, WINDOW),),
+        (torch.zeros(1, channels, WINDOW, WINDOW),),
         str(path),
         input_names=["input"],
         output_names=["logits"],

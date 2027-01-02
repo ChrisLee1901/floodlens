@@ -4,6 +4,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import time
 import tomllib
 import urllib.request
@@ -46,13 +47,15 @@ class ReadFailed(Exception):
 
 
 def _retry[T](fn: Callable[[], T]) -> T:
-    for delay in (2, 4, 8, None):
+    for delay, refused in ((2, 30), (4, 60), (8, 120), (0, 0)):
         try:
             return fn()
         except Exception as e:  # STAC, HTTP and GDAL each raise their own types
-            if delay is None:
+            if not delay:
                 raise ReadFailed(f"read_failed: {e}") from e
-            time.sleep(delay)
+            # "rate limited", HTTP 429: asking again within seconds only prolongs it
+            limited = re.search(r"rate limit|too many requests|\b429\b", str(e), re.IGNORECASE)
+            time.sleep(refused if limited else delay)
     raise AssertionError("unreachable")
 
 
@@ -243,14 +246,17 @@ def coverage(scene: Scene, area: Area) -> float:
     return _reference_stats(scene, scene, area, everywhere)["coverage"]
 
 
-def read_scene(scene: Scene, area: Area) -> np.ndarray:
-    """(2, H, W) linear VV, VH on the area's grid; NaN where there is no image. Cached."""
+def read_scene(scene: Scene, area: Area, hrefs: list[dict[str, str]] | None = None) -> np.ndarray:
+    """(2, H, W) linear VV, VH on the area's grid; NaN where there is no image. Cached.
+
+    `hrefs`, one per item of the scene, saves a catalogue search.
+    """
     path = _cache_path(scene, area, "npy")
     if path.exists():
         return np.load(path)
 
     transform, shape = grid(area)
-    hrefs = _hrefs(scene.items)
+    hrefs = hrefs or _hrefs(scene.items)
     jobs = [h[band] for band in BANDS for h in hrefs]
     with ThreadPoolExecutor(max_workers=4) as pool:
         parts = list(pool.map(lambda href: _read(href, area.epsg, transform, shape), jobs))

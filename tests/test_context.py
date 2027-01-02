@@ -89,6 +89,15 @@ def test_missing_source_data_raises(monkeypatch, tmp_path, kw):
     assert not list((tmp_path / "cache").glob("*static*"))
 
 
+def test_sparse_layer_keeps_holes_as_nan(monkeypatch, tmp_path):
+    fake_catalog(monkeypatch, tmp_path, part=0.5)
+    out = context._sparse_layer(AREA, "jrc-gsw", "occurrence", context.Resampling.nearest)
+    assert np.isnan(out[:, -1]).all() and (out[:, 0] == 80).all()
+    monkeypatch.setattr(sentinel, "_search", lambda collection, **_: [])
+    with pytest.raises(context.MissingAux, match="no jrc-gsw item"):
+        context._sparse_layer(AREA, "jrc-gsw", "occurrence", context.Resampling.nearest)
+
+
 def test_empty_catalog_raises(monkeypatch):
     monkeypatch.setattr(sentinel, "_search", lambda collection, **_: [])
     with pytest.raises(context.MissingAux, match="aux_missing"):

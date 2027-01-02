@@ -12,6 +12,14 @@ TITLES = {
     "data": "floodlens: build the training tiles (CPU)",
     "train": "floodlens: train the flood segmentation model (GPU)",
     "evaluate": "floodlens: export to ONNX and score on Vietnam 2024 (CPU)",
+    "sweep": "floodlens: train and compare the ideas of Phase 2B (GPU)",
+    "diagnose": "floodlens: where the model loses points (CPU)",
+    "data_aux": "floodlens: extra input layers (CPU)",
+    "probe": "floodlens: false alarms on dry-season cropland (CPU)",
+    "int8_gap": "floodlens: what INT8 costs the A1 screening run (CPU)",
+    "infer_v2": "floodlens: INT8 of the v2 candidate, windows and probabilities (CPU)",
+    "tune": "floodlens: temperature, threshold and post-processing of v2 (CPU)",
+    "evaluate_v2": "floodlens: score v2 beside v1 on Vietnam 2024, once (CPU)",
 }
 COMMIT_LINE = "COMMIT = "
 SETUP = f"""\
@@ -32,7 +40,8 @@ sys.path[:0] = [HOME + "/kaggle/src", HOME + "/scripts"]
 CREDITS = (
     "Contains modified Copernicus Sentinel data. Labels: GEOID-Flood (CC BY 4.0), from Copernicus "
     "EMS © European Union. Dry-season labels: JRC Global Surface Water (EC JRC/Google) and "
-    "Copernicus Emergency Management Service Global Flood Monitoring."
+    "Copernicus Emergency Management Service Global Flood Monitoring. Land cover: ESA WorldCover "
+    "(CC BY 4.0). Elevation: Copernicus DEM."
 )
 
 

@@ -6,11 +6,11 @@ import { readFileSync } from "node:fs";
 import os from "node:os";
 import * as ort from "onnxruntime-web/wasm";
 
-const [modelPath, inputPath, runs = "10"] = process.argv.slice(2);
-if (!modelPath) throw new Error("usage: node bench.mjs <model.onnx> [input.bin] [runs]");
+const [modelPath, inputPath, runs = "10", channels = "4"] = process.argv.slice(2);
+if (!modelPath) throw new Error("usage: node bench.mjs <model.onnx> [input.bin] [runs] [channels]");
 ort.env.wasm.numThreads = 1;
 
-const shape = [1, 4, 512, 512];
+const shape = [1, Number(channels), 512, 512];
 const size = shape.reduce((a, b) => a * b);
 let input = Float32Array.from({ length: size }, (_, i) => Math.sin(i)); // noise-like fallback
 if (inputPath) {

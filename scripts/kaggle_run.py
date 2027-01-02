@@ -1,11 +1,11 @@
-"""Run a notebook on Kaggle until it is finished: python scripts/kaggle_run.py data|train|evaluate
+"""Run a notebook on Kaggle until it is finished: python scripts/kaggle_run.py <notebook>
 
 A run counts as current while the files it uses (USES) are unchanged. To feed a notebook from an
 older run on purpose, add: --input-commit <sha of that run>
 
 Checks the quota, pushes kaggle/<name>.ipynb at the current public commit, waits, and downloads
-the small results to runs/kaggle/<name>/. A data build or a training that is not finished goes on
-in a second notebook (data and data-b, train-a and train-b), each mounting the other's output. All
+the small results to runs/kaggle/<name>/. A data build or a sweep that is not finished goes on in
+a second notebook (data and data-b, sweep-a and sweep-b), each mounting the other's output. All
 state is on Kaggle, so running this again follows the session in progress.
 """
 
@@ -25,21 +25,82 @@ MAX_SESSIONS = 4
 # by the quota can lose its output
 MIN_QUOTA = 6.0
 SLOTS = {"data": ["data", "data-b"], "train": ["train-a", "train-b"], "evaluate": ["evaluate"]}
-INPUTS = {"data": [], "train": ["data"], "evaluate": ["data", "train"]}
+SLOTS |= {"sweep": ["sweep-a", "sweep-b"], "diagnose": ["diagnose"], "probe": ["probe"]}
+SLOTS |= {"int8_gap": ["int8-gap"], "data_extra": ["data-extra", "data-extra-b"]}
+SLOTS |= {"infer_v2": ["infer-v2", "infer-v2-b"], "tune": ["tune", "tune-b"]}
+SLOTS |= {"evaluate_v2": ["evaluate-v2", "evaluate-v2-b"]}
+INPUTS = {"data": [], "data_extra": [], "train": ["data"], "evaluate": ["data", "train"]}
+INPUTS |= {"diagnose": ["data", "train"], "probe": ["evaluate", "sweep"]}
+INPUTS |= {
+    "int8_gap": ["data", "aux_stats_train", "aux_stats_val", "aux_stats_train_rest", "sweep"]
+}
+INPUTS |= {"infer_v2": [*INPUTS["int8_gap"], "diagnose"], "tune": ["infer_v2"]}
+INPUTS |= {"evaluate_v2": ["data", "evaluate", "sweep", "infer_v2"]}
+# = data_aux.PARTS, a test compares them
+AUX = ("timing", "stats_train", "stats_val", "static_train", "static_val")
+AUX += ("optical_train", "optical_val", "stats_train_rest", "static_train_rest", "stats_extra")
+GPU = ("train", "sweep")
+KEPT = ("sweep",)  # a session always goes on from the last one, which holds every earlier run
+# what Phase 2B builds on, whatever code has changed since: the tiles and v1 must not move
+PINNED = {"data": "ad59e25", "train": "b5b2003"}
+PINNED |= {"aux_stats_train": "18c1031", "aux_stats_val": "18c1031"}
+PINNED |= {"aux_static_train": "43bf090", "aux_static_val": "43bf090"}
+PINNED |= {"aux_stats_train_rest": "29fcea1", "aux_static_train_rest": "a7751b9"}
+PINNED |= {"aux_optical_train": "06272a8", "aux_optical_val": "06272a8"}
+PINNED |= {"data_extra": "8389861", "aux_stats_extra": "3e30ba2"}
+# the runs holding the models a notebook scores; their names stay commands, unlike PINNED's
+PINNED_FOR = {"probe": {"evaluate": "3e177fb", "sweep": "02389dc"}}
+PINNED_FOR |= {"int8_gap": {"sweep": "4937156"}}  # a1_screen
+PINNED_FOR |= {"infer_v2": {"sweep": "aa5ab14", "diagnose": "40dfedd"}}  # i1_full; val's layers
+PINNED_FOR |= {"tune": {"infer_v2": "4d410b4"}}  # the probabilities of the INT8 that ships
+# v1 INT8, v2 FP32, v2 INT8: the files whose SHA-256 the notebook checks
+PINNED_FOR |= {"evaluate_v2": {"evaluate": "3e177fb", "sweep": "aa5ab14", "infer_v2": "4d410b4"}}
+# the statistics of the sweep's runs (I2-I4 are dropped, their layers no longer mounted) and the
+# tiles of E1. These are mounted once they are pinned: before that, listing them would stop every
+# sweep with "no finished run"
+REST_PARTS = ("aux_stats_train_rest", "data_extra", "aux_stats_extra")
+INPUTS["sweep"] = ["data", "aux_stats_train", "aux_stats_val"]
+INPUTS["sweep"] += [p for p in REST_PARTS if p in PINNED]
 _ALWAYS = ["pyproject.toml", "data/splits.csv", "kaggle/src/session.py", "kaggle/src/data.py"]
+_ALWAYS += ["data/splits_extra.csv"]
 _ALWAYS += [f"src/floodlens/{m}.py" for m in ("types", "preprocess", "metrics", "baselines")]
 _ALWAYS += ["src/floodlens/sentinel.py", "scripts/fetch_gfm.py"]
 _ALWAYS += ["src/floodlens/dry.py", "src/floodlens/context.py"]  # dry_train
 _ALWAYS += ["data/dry_passes.csv", "configs/areas.toml"]
 _TRAIN = [f"src/floodlens/{m}.py" for m in ("infer", "postprocess")]
 _TRAIN += ["kaggle/src/train.py", "kaggle/src/export.py"]
-_TRAIN += ["configs/train.toml", "configs/postprocess.toml"]
+_TRAIN += ["kaggle/src/models.py"]
+_TRAIN += ["configs/train.toml", "configs/inputs.toml", "configs/postprocess.toml"]
 # the files whose change makes a notebook's finished run old; the notebooks contain the setup cell
 USES = {
     "data": [*_ALWAYS, "kaggle/data.ipynb"],
+    "data_extra": [*_ALWAYS, "kaggle/data.ipynb"],
     "train": [*_ALWAYS, *_TRAIN, "kaggle/train.ipynb"],
     "evaluate": [*_ALWAYS, *_TRAIN, "kaggle/evaluate.ipynb", "configs/baseline.toml"],
+    "sweep": [*_ALWAYS, *_TRAIN, "kaggle/src/sweep.py", "configs/sweep.toml", "kaggle/sweep.ipynb"]
+    + ["src/floodlens/aux_layers.py", "kaggle/src/data_aux.py"],
+    "diagnose": [*_ALWAYS, *_TRAIN, "kaggle/src/diagnose.py", "kaggle/diagnose.ipynb"],
+    "probe": [*_ALWAYS, *_TRAIN, "kaggle/src/probe.py", "kaggle/probe.ipynb"]
+    + ["scripts/probe_rice.py", "src/floodlens/aux_layers.py", "src/floodlens/pipeline.py"]
+    + ["configs/baseline.toml", "src/floodlens/production.py", "models/production.json"],
+    "int8_gap": [*_ALWAYS, *_TRAIN, "kaggle/src/int8_gap.py", "kaggle/int8_gap.ipynb"]
+    + ["kaggle/src/evaluate.py"],
 }
+USES["infer_v2"] = [*USES["int8_gap"], *USES["probe"], "kaggle/src/diagnose.py"]
+USES["infer_v2"] += ["kaggle/src/infer_v2.py", "kaggle/infer_v2.ipynb", "configs/prebuilt.toml"]
+USES["infer_v2"] += ["experiments/dry_fp-i1_full.json"]  # its control
+USES["tune"] = [*USES["probe"], "scripts/tune_postprocess.py", "src/floodlens/experiments.py"]
+USES["tune"] += ["kaggle/src/tune.py", "kaggle/tune.ipynb"]
+USES["evaluate_v2"] = [*USES["infer_v2"], "src/floodlens/experiments.py", "kaggle/src/data_aux.py"]
+USES["evaluate_v2"] += ["kaggle/src/evaluate_v2.py", "kaggle/evaluate_v2.ipynb"]
+USES["evaluate_v2"] += [f"experiments/{f}-i1_full.json" for f in ("infer_v2", "tune")]
+USES["evaluate_v2"] += [f"experiments/eval-v1/{f}.json" for f in ("evaluation", "val_per_tile")]
+for _part in AUX:  # one notebook file, data_aux, in two slots per part
+    _slug = f"aux-{_part.replace('_', '-')}"
+    SLOTS[f"aux_{_part}"], INPUTS[f"aux_{_part}"] = [_slug, f"{_slug}-b"], ["data"]
+    USES[f"aux_{_part}"] = [*_ALWAYS, "src/floodlens/aux_layers.py", "kaggle/src/data_aux.py"]
+    USES[f"aux_{_part}"] += ["kaggle/data_aux.ipynb"]
+INPUTS["aux_stats_extra"] = ["data_extra"]
 ACTIVE = ("QUEUED", "RUNNING", "NEW_SCRIPT", "CANCEL_REQUESTED")
 # everything but the tiles and the checkpoints, which stay on Kaggle; a training has folders
 WANTED = r"^(\w+/)?[^/]*\.(json|csv|toml|png|onnx|bin)$"
@@ -130,12 +191,15 @@ def fetch(kernel: str, slot: str) -> dict | None:
 
 
 def finished_input(owner: str, name: str, commit: str, input_commit: str | None) -> str:
-    """The kernel with an earlier notebook's finished run of this code, or of `input_commit`."""
+    """The kernel with an earlier notebook's finished run of this code, of `input_commit` or of
+    the pinned commit.
+    """
     found, others = {}, []
+    wanted = tuple(c for c in (input_commit, PINNED.get(name)) if c)
     for slot in SLOTS[name]:
         kernel = f"{owner}/floodlens-{slot}"
         if status(kernel) == "COMPLETE" and (p := fetch(kernel, slot)) and p["finished"]:
-            if input_commit and p["commit"].startswith(input_commit):
+            if p["commit"].startswith(wanted):
                 return kernel
             if same_code(name, p["commit"], commit):
                 found[kernel] = p
@@ -144,27 +208,30 @@ def finished_input(owner: str, name: str, commit: str, input_commit: str | None)
     if kernel := newest(found):
         return kernel
     hint = f"; to use an older one add --input-commit {' or '.join(others)}" if others else ""
+    if name in PINNED:  # building it again would overwrite it
+        raise SystemExit(f"the pinned '{name}' run ({PINNED[name]}) is missing on Kaggle{hint}")
     raise SystemExit(
         f"no finished '{name}' run of this code: python scripts/kaggle_run.py {name}{hint}"
     )
 
 
-def check_quota() -> None:
+def check_quota(hours: float = MIN_QUOTA) -> None:
     out = must("quota", "-v")
     found = re.search(r"^GPU,[^,]*,([\d.]+)h,[^,]*,(\S+)", out, re.M)
     if not found:
         raise SystemExit(f"cannot read the GPU quota, nothing pushed: {out}")
     print(f"GPU quota left: {found[1]} h", flush=True)
-    if float(found[1]) < MIN_QUOTA:
-        raise SystemExit(f"GPU quota too low, need {MIN_QUOTA} h. Try again after {found[2]}")
+    if float(found[1]) < hours:
+        raise SystemExit(f"GPU quota too low, need {hours} h. Try again after {found[2]}")
 
 
 def push(name: str, slot: str, owner: str, sources: list[str], commit: str) -> None:
-    gpu = name == "train"
+    gpu = name in GPU
+    file = "data_aux" if name.startswith("aux_") else name.removesuffix("_extra")
     meta = {
         "id": f"{owner}/floodlens-{slot}",
         "title": f"floodlens {slot.replace('-', ' ')}",
-        "code_file": f"{name}.ipynb",
+        "code_file": f"{file}.ipynb",
         "language": "python",
         "kernel_type": "notebook",
         "is_private": not gpu,  # the training log and curves are public
@@ -172,11 +239,14 @@ def push(name: str, slot: str, owner: str, sources: list[str], commit: str) -> N
         "enable_internet": True,
         "kernel_sources": sources,
     }
-    book = json.loads(notebook(name, commit))
+    book = json.loads(notebook(file, commit))
     (cell,) = [c for c in book["cells"] if c["source"].startswith("COMMIT = ")]
     cell["source"] = f"COMMIT = {commit!r}"
+    if name != file:  # set here, so that the other notebooks stay as they are
+        part = name.removeprefix("aux_").removeprefix("data_")
+        cell["source"] += f"\nimport os\n\nos.environ['FLOODLENS_PART'] = {part!r}"
     with tempfile.TemporaryDirectory() as tmp:
-        (Path(tmp) / f"{name}.ipynb").write_text(json.dumps(book, ensure_ascii=False), "utf-8")
+        (Path(tmp) / f"{file}.ipynb").write_text(json.dumps(book, ensure_ascii=False), "utf-8")
         (Path(tmp) / "kernel-metadata.json").write_text(json.dumps(meta), "utf-8")
         accelerator = ["--accelerator", "NvidiaTeslaT4"] if gpu else []
         out = must("kernels", "push", "-p", tmp, *accelerator)
@@ -185,7 +255,9 @@ def push(name: str, slot: str, owner: str, sources: list[str], commit: str) -> N
         raise SystemExit(f"push failed or lost an input: {out}")
 
 
-def run(name: str, input_commit: str | None = None) -> None:
+def run(name: str, input_commit: str | None = None, gpu_hours: float = MIN_QUOTA) -> None:
+    if name == "evaluate_v2" and (ROOT / "experiments" / "evaluate_v2-i1_full.json").exists():
+        raise SystemExit("v2 has its score on vn_dev (ADR 0017): it is not opened again")
     owner = must("config", "view")
     owner = re.search(r"username: (\S+)", owner)[1]  # pyright: ignore[reportOptionalSubscript]
     kernels = {slot: f"{owner}/floodlens-{slot}" for slot in SLOTS[name]}
@@ -199,24 +271,49 @@ def run(name: str, input_commit: str | None = None) -> None:
             here = commit or pushed_commit()
             latest = newest({s: p for s, p in ends.items() if same_code(name, p["commit"], here)})
             last = newest(ends)
-            if latest is None and last and not ends[last]["finished"]:
-                latest = last  # other code, but there is a checkpoint to go on from
+            if name == "evaluate_v2" and last and ends[last]["finished"]:
+                latest = last  # of whatever code: vn_dev is not opened again for a result
             if latest and ends[latest]["finished"]:
                 folder = ROOT / "runs" / "kaggle" / latest
                 if name == "data":
                     shutil.copy(folder / "baseline.toml", ROOT / "configs" / "baseline.toml")
                     print("configs/baseline.toml updated: commit and push it before `evaluate`")
+                if name == "probe":
+                    shutil.copy(
+                        folder / "dry_fp.json", ROOT / "experiments" / "dry_fp-i1_full.json"
+                    )
+                if name == "int8_gap":
+                    shutil.copy(
+                        folder / "int8_gap.json", ROOT / "experiments" / "int8_gap-a1_screen.json"
+                    )
+                if name == "infer_v2":
+                    shutil.copy(
+                        folder / "infer_v2.json", ROOT / "experiments" / "infer_v2-i1_full.json"
+                    )
+                if name == "tune":
+                    shutil.copy(folder / "tune.json", ROOT / "experiments" / "tune-i1_full.json")
+                if name == "evaluate_v2":
+                    to = ROOT / "experiments"
+                    shutil.copy(folder / "evaluate_v2.json", to / "evaluate_v2-i1_full.json")
+                    shutil.copy(folder / "per_tile.json", to / "evaluate_v2-i1_full-per_tile.json")
                 print(f"finished: {folder}")
                 return
+            # other code, but there is a checkpoint or earlier runs to go on from
+            if last and (name in KEPT or (latest is None and not ends[last]["finished"])):
+                latest = last
             error = ends[latest].get("error") if latest else None
             if latest and error and same_code(name, ends[latest]["commit"], here):
                 raise SystemExit(f"{kernels[latest]} stopped: {error}")
             # out of time: go on with the code it started with. Stopped by an error: with the fix
-            commit = ends[latest]["commit"] if latest and not error else here
+            goes_on = latest and not error and not ends[latest]["finished"]
+            commit = ends[latest]["commit"] if latest and goes_on else here
             current = next(s for s in SLOTS[name] if s != latest or len(SLOTS[name]) == 1)
-            sources = [finished_input(owner, i, commit, input_commit) for i in INPUTS[name]]
-            if name == "train":
-                check_quota()
+            pins = PINNED_FOR.get(name, {})
+            sources = [
+                finished_input(owner, i, commit, input_commit or pins.get(i)) for i in INPUTS[name]
+            ]
+            if name in GPU:
+                check_quota(gpu_hours)
             push(name, current, owner, sources + ([kernels[latest]] if latest else []), commit)
         while (state := status(kernels[current])) in ACTIVE:
             time.sleep(POLL)
@@ -238,9 +335,16 @@ def run(name: str, input_commit: str | None = None) -> None:
     raise SystemExit(f"{MAX_SESSIONS} sessions and still not finished; stopping")
 
 
-if __name__ == "__main__":
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("name", choices=SLOTS)
+    # no pinned name: its session would overwrite the tiles or v1's checkpoint on Kaggle
+    parser.add_argument("name", choices=[n for n in SLOTS if n not in PINNED])
     parser.add_argument("--input-commit", help="use the input run of this commit")
-    args = parser.parse_args()
-    run(args.name, args.input_commit)
+    hours = "GPU hours this session needs, unpacking included"
+    parser.add_argument("--gpu-hours", type=float, default=MIN_QUOTA, help=hours)
+    args = parser.parse_args(argv)
+    run(args.name, args.input_commit, args.gpu_hours)
+
+
+if __name__ == "__main__":
+    main()

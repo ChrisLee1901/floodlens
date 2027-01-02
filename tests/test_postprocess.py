@@ -1,3 +1,4 @@
+import hashlib
 from datetime import date
 
 import numpy as np
@@ -119,3 +120,33 @@ def test_config_values():
         "seasonal_from": "12-20",
         "seasonal_to": "08-31",
     }
+
+
+def test_no_threshold_is_argmax():
+    p = prob(flood=BIG)
+    p[:, :10, :5] = np.array([0.3, 0.25, 0.45]).reshape(3, 1, 1)
+    assert (run(p)[:10, :5] == 0).all()
+    cfg = load_config()
+    del cfg["flood_threshold"]
+    assert (run(p, cfg=cfg)[BIG] == 2).all()
+
+
+def test_maps_are_those_of_the_code_that_still_had_hysteresis():
+    """SHA-256 of what postprocess gave with hysteresis off at commit a9ec9dc."""
+    rng = np.random.default_rng(0)
+    coarse = rng.integers(0, 100, (17, 10, 10)).repeat(4, 1).repeat(4, 2)
+    p = (coarse[:3] + rng.integers(1, 40, (3, *SHAPE))).astype("float32")
+    p /= p.sum(axis=0)
+    c = Context(
+        coarse[3] > 90, coarse[4] > 50, (coarse[5] // 14).astype("uint8"), coarse[6:15] > 70
+    )
+    cfg = load_config() | {"flood_threshold": 0.3}
+    argmax = {k: v for k, v in cfg.items() if k != "flood_threshold"}
+    maps = [
+        run(p, c, day, coarse[15] > 10, cfg=x) for x in (cfg, argmax) for day in (JULY, NOVEMBER)
+    ]
+    assert set(np.unique(maps)) == {0, 1, 2, 3, 255}
+    assert (
+        hashlib.sha256(np.stack(maps).tobytes()).hexdigest()
+        == "2757be85c743d99df8208a60a32a98e3818afb6861ceea82231fcc3900f04505"
+    )

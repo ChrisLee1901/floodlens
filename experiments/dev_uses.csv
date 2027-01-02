@@ -16,3 +16,4 @@ opened_at,commit,purpose
 2026-12-30T08:28:32Z,2323e3234e6651cb8aa7968baec0f29778252a4b,"criterion 5 of Phase 0, model on PC pixels: gate for INT8 per_channel"
 2026-12-30T10:30:19Z,ad59e25dfbd146a9cbe8e029b67e8a4a86394287,"build the vn_dev tiles in the data notebook, no score computed"
 2026-12-30T20:25:37Z,3e177fb5e2a13791a83ab6c485e7072fb04b9b2d,"Phase 2: v1 full, FP32 and INT8 per_channel, single look"
+2027-01-02T07:57:27Z,70d3789d5a66e905c8c1b4791144c35c9a6c6700,"Phase 2B: v1 INT8 (raw and live rules), v2 i1_full FP32, INT8 argmax and INT8 tuned, scored once together (ADR 0017)"

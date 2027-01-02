@@ -8,6 +8,7 @@ import numpy as np
 from rasterio.features import sieve
 
 from floodlens.context import SEASON_MONTHS, Context
+from floodlens.infer import is_flood
 from floodlens.types import CLASSES
 
 
@@ -25,6 +26,7 @@ def postprocess(
 ) -> np.ndarray:
     """`day` is the pass date, `valid` the pixels with imagery; the rest stays 255.
 
+    No `flood_threshold` in `cfg` means argmax.
     Order: threshold, slope, 0.5 ha sieve on all water, then the seasonal relabel (so a patch is
     sized before it is split into seasonal and flood), then permanent water and nodata.
     `seasonal_rule=False` gives the map that `dry_fp_raw` is measured on: after slope and sieve.
@@ -32,7 +34,7 @@ def postprocess(
     cfg = cfg or load_config()
     valid = valid & np.isfinite(prob).all(axis=0)
     flat = ctx.slope <= cfg["max_slope_deg"]
-    flood = valid & flat & (prob[2] >= cfg["flood_threshold"])
+    flood = valid & flat & is_flood(prob, cfg.get("flood_threshold"))
     permanent = valid & flat & ~flood & (prob[1] > prob[0])
 
     # cluster size counts all water, so a flood fringe along a river survives

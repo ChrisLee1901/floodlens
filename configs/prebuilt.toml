@@ -12,6 +12,54 @@ sha256 = "96c131d7736e267d5fe05b7dc6e113da107fb1eed18fd27208ded8dc4c5736f1"
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-2027.npz"
 sha256 = "494cfba41efae9f8a64b4a1de2d9c6eb09051f7ec4d52d439b30aa83bb9394e1"
 
+[hue.stats-128-2025-10]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-stats-128-2025-10.npz"
+sha256 = "768545260c04cb0e94ea190819ea6f22738c7817f1bb774fae01567ec96af47f"
+
+[hue.stats-128-2025-11]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-stats-128-2025-11.npz"
+sha256 = "f277236afef52fd1f9f69f998e0e4a458a14d48ba4a4078abe3a5febd2bd9aa3"
+
+[hue.stats-128-2026-12]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-stats-128-2026-12.npz"
+sha256 = "abbd06cd36cabef8121de2326b73633a0bef67c3984b4d2057a924012eb1b298"
+
+[hue.stats-128-2027-01]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-stats-128-2027-01.npz"
+sha256 = "4b9549e10a60d9a31aed93bde074af7ab3c35b0260144791b4a060dc4e0f7661"
+
+[hue.stats-18-2025-10]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-stats-18-2025-10.npz"
+sha256 = "0c38d63b256d8799cc01816715041c7c084a4f14e156785375620badebc21308"
+
+[hue.stats-18-2025-11]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-stats-18-2025-11.npz"
+sha256 = "5b0340760c16f63fb538fb46c2b6e2cff405e8e4b4182708a11aa4c4a4bc967f"
+
+[hue.stats-18-2026-12]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-stats-18-2026-12.npz"
+sha256 = "977e84d29d1f3b30994e3843c294075a770987996cb908433907b544c25c9c9b"
+
+[hue.stats-18-2027-01]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-stats-18-2027-01.npz"
+sha256 = "9b342fb8fa52796a553ea152fd8f76ad403c714f898194bae1069d9560e570a4"
+
+[hue.stats-55-2025-10]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-stats-55-2025-10.npz"
+sha256 = "e4087095e12c6639412e5f39865285f5e0d550681eb5bde98f831321e6fafbce"
+
+[hue.stats-55-2025-11]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-stats-55-2025-11.npz"
+sha256 = "f112d3e55c875b4e79c9f63b1311770c682b4b22bef9fb77f950f69338cc3fd1"
+
+[hue.stats-55-2026-12]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-stats-55-2026-12.npz"
+sha256 = "d171c353d4f40634cabd2542701a8c99acc2adc1f24e1e5fa340f0c3b7fafd97"
+
+[hue.stats-55-2027-01]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-hue/aux-hue-stats-55-2027-01.npz"
+sha256 = "5ca19da8ae844ed6b3488948b18d4c27a98800cb225b6544be1ac0baff6e55df"
+
 [le-thuy.2025]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-2025.npz"
 sha256 = "7a57a2d4c36596813739fc15274d27e252e801c90a9f72c6d0d12d5976dd8cc5"
@@ -23,6 +71,54 @@ sha256 = "c7d5525fbb5746f9b9be43048020ff160f85f0b70cad6c948e1495a7b3ffc6ec"
 [le-thuy.2027]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-2027.npz"
 sha256 = "23ee48457f5a4b77b77e2342ec84093a2e30e1ad934e03500d7499f38bdd2a16"
+
+[le-thuy.stats-128-2025-10]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-stats-128-2025-10.npz"
+sha256 = "29d28c4f582d22bdb20c0a92e30bea62f2064e842a7c93fea4d457669abebede"
+
+[le-thuy.stats-128-2025-11]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-stats-128-2025-11.npz"
+sha256 = "1494ae5475903f68defadd0a5cfe3407d2ec3efb422332cda7efd105ceaceff0"
+
+[le-thuy.stats-128-2026-12]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-stats-128-2026-12.npz"
+sha256 = "fc3e0f2299c8dc505d4f50d35e9d0f233c8580308a2aeabba0fffad49f739a7e"
+
+[le-thuy.stats-128-2027-01]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-stats-128-2027-01.npz"
+sha256 = "babca62b1145ebdeaeca5dee6cb86c8f0f06430560b981f0f3bf51c2a112db2d"
+
+[le-thuy.stats-18-2025-10]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-stats-18-2025-10.npz"
+sha256 = "6f7c79dc44b922fc4c95871dec3c65c262aae6b9bad0e3ccfd4a72332b87950c"
+
+[le-thuy.stats-18-2025-11]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-stats-18-2025-11.npz"
+sha256 = "9d4954c5dc16f8a52ba0d9abeb136fa706ce2b4523b1ad15a1c4e8cbf4898f74"
+
+[le-thuy.stats-18-2026-12]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-stats-18-2026-12.npz"
+sha256 = "529747d24c1d456ed01d1b08e1468982d4c6695358f86c785ecd7dbef0c1a942"
+
+[le-thuy.stats-18-2027-01]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-stats-18-2027-01.npz"
+sha256 = "52134762343d9b2ee0e43bd95f7f77ab30837806937a11c3fa2f20af3536ffff"
+
+[le-thuy.stats-55-2025-10]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-stats-55-2025-10.npz"
+sha256 = "ed6310e8824e759659b87bf2047bbd361103ef41a167c81bf5c931b63608e5e5"
+
+[le-thuy.stats-55-2025-11]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-stats-55-2025-11.npz"
+sha256 = "aa5c4042ac182b2321abe6899db169c44946748252f2241fa022bc5aaa79d4e3"
+
+[le-thuy.stats-55-2026-12]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-stats-55-2026-12.npz"
+sha256 = "f549bb32d037c049ef4a1b8911218c15241e948b36e713fb10523efbbce4cb1a"
+
+[le-thuy.stats-55-2027-01]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-le-thuy/aux-le-thuy-stats-55-2027-01.npz"
+sha256 = "f053ffc125419e775336f58c0d62a80a84a205b8ad9b006d72cd5937c5cdecb1"
 
 [quang-nam.2025]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-2025.npz"
@@ -36,6 +132,54 @@ sha256 = "359e76c5200893cf8fece25263f9cad7c38bd42862a31f5241756ee2d18298e7"
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-2027.npz"
 sha256 = "8d558ec68e9df1b93c6ba9d38275fb6233513b8a8f7243c45af973b7fb461bfa"
 
+[quang-nam.stats-120-2025-10]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-stats-120-2025-10.npz"
+sha256 = "5bab55e3aa42fba2d479700eaa44b25b865056518a3f3cb0e5d5a836e2aad3cb"
+
+[quang-nam.stats-120-2025-11]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-stats-120-2025-11.npz"
+sha256 = "5841e3cb4b4a8761c9bef74aeb4808f22ff320996e8c7379737c2637a8bd909d"
+
+[quang-nam.stats-120-2026-12]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-stats-120-2026-12.npz"
+sha256 = "f2d73d5dd26be498850a0d51e043647951b32f5159b10d5571d4ac57e0ed4759"
+
+[quang-nam.stats-120-2027-01]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-stats-120-2027-01.npz"
+sha256 = "849c1e9b3d3f543753aec9072e94ab7355e9bbbe54f9f378ba19e3f60ca361cc"
+
+[quang-nam.stats-18-2025-10]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-stats-18-2025-10.npz"
+sha256 = "c74d5345dccca48a4ff04e49fb1a93d6f5b492f74f7f385d5bda10217f04ab7c"
+
+[quang-nam.stats-18-2025-11]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-stats-18-2025-11.npz"
+sha256 = "82dc6d113fce66144ef7a017846528a35cc8a300b108df85f7ee3667d0c1a4d5"
+
+[quang-nam.stats-18-2026-12]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-stats-18-2026-12.npz"
+sha256 = "a6e7d456732cc56743dd2a1fcd126206a3ffe61ce455d8f5a1cb84cd74fbd2a7"
+
+[quang-nam.stats-18-2027-01]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-stats-18-2027-01.npz"
+sha256 = "f8197627095f0ebcd11ecc66e93643b9c9a644b3a7997a32e9ca5a5812d406ba"
+
+[quang-nam.stats-55-2025-10]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-stats-55-2025-10.npz"
+sha256 = "8278c264d90dd694eae7fbd2f6761d35d196322883d46ded6679453bbd9a95cb"
+
+[quang-nam.stats-55-2025-11]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-stats-55-2025-11.npz"
+sha256 = "61434b748c6be57d77f77812a54dd068b3173025942c87c2bc781e54294b8b05"
+
+[quang-nam.stats-55-2026-12]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-stats-55-2026-12.npz"
+sha256 = "f8d7dcd78af94f3c1da5965597d484db63503ecc1f8db60ff452e23b4a63833f"
+
+[quang-nam.stats-55-2027-01]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-nam/aux-quang-nam-stats-55-2027-01.npz"
+sha256 = "30700c280d5336a16c6d8a7480dab67b97cdee597c23494449931f866a263ce8"
+
 [quang-ngai.2025]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-2025.npz"
 sha256 = "2baeacc6282486b6b720962e77a8e2f4bf794a158ae83483daf64d491416662e"
@@ -47,3 +191,35 @@ sha256 = "9431bc39aaa3d74fa1864dc387d4aacd6302ae085743337fe1776081509785ad"
 [quang-ngai.2027]
 url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-2027.npz"
 sha256 = "e79ec1c29f5358a0f7c98ba6be78cbf966ab9702bf45af4d987293d9afd7dc66"
+
+[quang-ngai.stats-120-2025-10]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-stats-120-2025-10.npz"
+sha256 = "e555e52b7e35c59ce4e462964f146f2b21e979a5fbb9dd42148efe78ac3f0e71"
+
+[quang-ngai.stats-120-2025-11]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-stats-120-2025-11.npz"
+sha256 = "0a146e3f63bbf550c44eb61b33af6de40c7b5acf63a77e6c3f04b2ea54947657"
+
+[quang-ngai.stats-120-2026-12]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-stats-120-2026-12.npz"
+sha256 = "1631a7ab0bb6c4985bac89ac98e5edda64ffb3d8fa7250bc64b0e15064dece24"
+
+[quang-ngai.stats-120-2027-01]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-stats-120-2027-01.npz"
+sha256 = "ec7b76376081ede4c1a14c3ccdc70945ab042d39a914b534962ea2c8e9d0b301"
+
+[quang-ngai.stats-55-2025-10]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-stats-55-2025-10.npz"
+sha256 = "d27d2dc298f47d3a6eda140aff2fe846ad8535d4617825ce5f64c8d94ea280a8"
+
+[quang-ngai.stats-55-2025-11]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-stats-55-2025-11.npz"
+sha256 = "b242778c6ca9809f041e2ecdc5ad84e5c759d8496845dc20eea30ebcac417322"
+
+[quang-ngai.stats-55-2026-12]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-stats-55-2026-12.npz"
+sha256 = "64ab141ee26b1720b8c4349e3b04b5d515588f245bfa9e7657b33a1cb5eb4a2e"
+
+[quang-ngai.stats-55-2027-01]
+url = "https://github.com/ChrisLee1901/floodlens/releases/download/aux-quang-ngai/aux-quang-ngai-stats-55-2027-01.npz"
+sha256 = "e4a9117b01049042132269897a10744423feedee4b295b8f4c8820b79fe4b5d1"

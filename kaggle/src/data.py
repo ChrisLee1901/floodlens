@@ -2,6 +2,8 @@
 
 Labels are GEOID-Flood's, pixels are Planetary Computer's, as in a live run (ADR 0010): GEOID's own
 two passes for `train` and `val`, the pair a live run would pick for `vn_dev`.
+`train_extra` is the 3,000 more tiles of E1, a build of its own (FLOODLENS_PART=extra): `data` is
+never built again.
 `dry_train` (ADR 0011) is every allowed window of the locked dry passes, labelled by floodlens.dry.
 `vn_test` cannot be selected, downloaded, read or loaded here.
 """
@@ -10,8 +12,10 @@ import csv
 import hashlib
 import json
 import math
+import os
 import shutil
 import subprocess
+import threading
 import time
 import urllib.request
 import zipfile
@@ -35,8 +39,10 @@ from floodlens.metrics import confusion, flood_iou
 from floodlens.preprocess import dequantize, quantize
 from floodlens.types import CLASSES, Area, Scene
 
-ALLOWED = ("train", "val", "vn_dev")  # never add vn_test: it is locked until Task 3.2
+# never add vn_test: it is locked until Task 3.2
+ALLOWED = ("train", "train_extra", "val", "vn_dev")
 SPLITS = Path("data/splits.csv")
+SPLITS_EXTRA = Path("data/splits_extra.csv")  # train_extra only
 DRY_PASSES = Path("data/dry_passes.csv")
 DEV_LOG = INPUT.parent / "working/dev_uses.csv" if ON_KAGGLE else Path("experiments/dev_uses.csv")
 GEOID = Path("/tmp/geoid") if ON_KAGGLE else Path("runs/cache/geoid")
@@ -52,7 +58,8 @@ WAITS = (60, 300, 300, 300)  # seconds before reading the tiles with network err
 LAST_READ = STOP - 30 * 60  # leaves time to write the output; the next session goes on
 SIZE = 1024
 MAX_OUTPUT = 19e9  # bytes of .npz; Kaggle keeps 20 GB of output
-UNPACKED = ("train", "val", "dry_train")  # not vn_dev: only its logged load_split reads it
+# not vn_dev: only its logged load_split reads it
+UNPACKED = ("train", "val", "dry_train", "train_extra")
 IGNORE = CLASSES["nodata"]
 BANDS = ("pre_vv", "pre_vh", "post_vv", "post_vh", "label")
 # vn_dev also keeps GEOID's own pair (a side column only) and the GFM layer (255 = not judged)
@@ -70,8 +77,11 @@ class BadTile(Exception):
 
 def _rows() -> dict[str, dict[str, str]]:
     """Rows of the allowed splits only, so a locked tile is unknown to everything below."""
-    with SPLITS.open(encoding="utf-8", newline="") as f:
-        return {r["tile"]: r for r in csv.DictReader(f) if r["split"] in ALLOWED}
+    rows = {}
+    for path in (SPLITS, SPLITS_EXTRA):
+        with path.open(encoding="utf-8", newline="") as f:
+            rows |= {r["tile"]: r for r in csv.DictReader(f) if r["split"] in ALLOWED}
+    return rows
 
 
 def _dry_passes() -> dict[str, dry.DryPass]:
@@ -92,7 +102,7 @@ def _check(tiles: Iterable[str], *splits: str) -> None:
 
 
 def split_tiles(split: str, n: int | None = None) -> list[str]:
-    """The first n tiles of a split: by `rank` for train and val, file order for vn_dev."""
+    """The first n tiles of a split: by `rank`, file order for vn_dev."""
     _check([], split)
     rows = [r for r in _rows().values() if r["split"] == split]
     if split != "vn_dev":
@@ -132,32 +142,65 @@ def write_split(split: str, tiles: dict[str, np.ndarray], folder: Path) -> None:
         )
 
 
-def unpack(src: Path, dst: Path) -> None:
+def _read_into(out: np.ndarray, path: Path, index: dict[str, int]) -> None:
+    """out[index[name]] = tile `name` of the npz at `path`, four at a time (zlib frees the GIL)."""
+    local, handles = threading.local(), []
+
+    def one(name: str) -> None:
+        if not hasattr(local, "z"):  # a handle per thread
+            local.z = np.load(path)
+            handles.append(local.z)
+        out[index[name]] = local.z[name]
+
+    try:
+        with ThreadPoolExecutor(4) as pool:
+            list(pool.map(one, index))
+    finally:
+        for z in handles:
+            z.close()
+
+
+def unpack(src: Path | list[Path], dst: Path) -> None:
     """One array file per split under `dst`, for load_split to memory-map.
 
     All tiles are about 17 GB: the training processes share the pages instead of each holding them.
+    A list is the parts of one layer: a split joins those that have it, and may be in none.
     """
     dst.mkdir(parents=True, exist_ok=True)
     for split in UNPACKED:
         target = dst / f"{split}.npy"
         if target.exists():
             continue
-        with np.load(src / f"{split}.npz") as z:
-            names = sorted(z.files)
-            _check(names, split)
-            if not names:
-                continue
-            shape = (len(names), *z[names[0]].shape)
-            need, free = math.prod(shape), shutil.disk_usage(dst).free
-            print(f"unpack {split}: {need / 1e9:.1f} GB, {free / 1e9:.1f} GB free", flush=True)
-            if need > free:
-                raise RuntimeError(f"not enough free space in {dst} to unpack {split}")
-            part = dst / f"{split}.part"
-            out = np.lib.format.open_memmap(part, "w+", np.uint8, shape)
-            for i, name in enumerate(names):
-                out[i] = z[name]
-            out.flush()
-            del out  # close the map before the rename
+        if isinstance(src, list):
+            paths = [p for p in (folder / f"{split}.npz" for folder in src) if p.exists()]
+        elif split == "train_extra":  # only ever in a list: `data` has none
+            continue
+        else:
+            paths = [src / f"{split}.npz"]
+        held, shape = {}, ()
+        for path in paths:
+            with np.load(path) as z:
+                held[path] = z.files
+                if z.files:
+                    shape = z[z.files[0]].shape
+        names = sorted(n for own in held.values() for n in own)
+        _check(names, split)
+        if len(set(names)) != len(names):
+            raise ValueError(f"tiles of {split} in two sources: {paths}")
+        if not names:
+            continue
+        shape = (len(names), *shape)
+        need, free = math.prod(shape), shutil.disk_usage(dst).free
+        print(f"unpack {split}: {need / 1e9:.1f} GB, {free / 1e9:.1f} GB free", flush=True)
+        if need > free:
+            raise RuntimeError(f"not enough free space in {dst} to unpack {split}")
+        part = dst / f"{split}.part"
+        out = np.lib.format.open_memmap(part, "w+", np.uint8, shape)
+        index = {n: i for i, n in enumerate(names)}
+        for path, own in held.items():
+            _read_into(out, path, {n: index[n] for n in own})
+        out.flush()
+        del out  # close the map before the rename
         (dst / f"{split}.json").write_text(json.dumps(names), "utf-8")
         part.replace(target)  # only a complete split has this name
 
@@ -175,6 +218,31 @@ def load_split(split: str, folder: Path, purpose: str | None = None) -> dict[str
     with np.load(folder / f"{split}.npz") as z:
         _check(z.files, split)
         return {name: z[name] for name in sorted(z.files)}
+
+
+def stored_names(split: str, folder: Path) -> set[str]:
+    """Names of the tiles in <split>.npz, none without the file; no array is read."""
+    if split not in UNPACKED:  # vn_dev only opens through its logged load_split
+        raise PermissionError(f"locked or unknown split: {split}")
+    path = folder / f"{split}.npz"
+    if not path.exists():
+        return set()
+    with zipfile.ZipFile(path) as z:
+        names = {n.removesuffix(".npy") for n in z.namelist()}
+    _check(names, split)
+    return names
+
+
+def stored_valid(split: str, folder: Path, names: list[str]) -> dict[str, np.ndarray]:
+    """{tile: (H, W) bool} for those of `names` that are stored: pixels with both S1 images.
+
+    One stored tile in memory at a time.
+    """
+    have = stored_names(split, folder) & set(names)
+    if not have:
+        return {}
+    with np.load(folder / f"{split}.npz") as z:
+        return {n: (z[n][:4] > 0).all(axis=0) for n in sorted(have)}
 
 
 # --- reading
@@ -300,7 +368,7 @@ def _stack(pair: np.ndarray, label: np.ndarray) -> np.ndarray:
 
 def pc_tile(tile: str) -> np.ndarray:
     """(5, H, W) in BANDS order: GEOID's own two passes, read from Planetary Computer."""
-    _check([tile], "train", "val")
+    _check([tile], "train", "train_extra", "val")
     label, area, cut = _place(tile)
     pre, post = (_same_pass(area, image)[0] for image in ("pre", "post"))
     pair = _read_pair(pre, post, area, cut, label)
@@ -514,25 +582,34 @@ def main(
     n_val: int | None = None,
     n_dev: int | None = None,
     previous: Path | None = None,
+    extra: bool = False,
 ) -> dict:
-    work = work or work_dir("data")
+    """Build `data`, or with `extra` only train_extra (n_train of it), as the job data_extra."""
+    job = "data_extra" if extra else "data"
+    work = work or work_dir(job)
     work.mkdir(parents=True, exist_ok=True)
-    previous = previous or find("data")
+    previous = previous or find(job)
     before = json.loads((previous / "progress.json").read_text("utf-8")) if previous else {}
     if before.get("finished", True):
         previous = None  # nothing to go on from
     number = before["session"] + 1 if previous else 1
-    session = Session(work, "data", elapsed0=session_age(), number=number)
+    session = Session(work, job, elapsed0=session_age(), number=number)
     names = {"train": n_train, "val": n_val, "vn_dev": n_dev}
+    if extra:
+        names = {"train_extra": n_train}
     names = {split: split_tiles(split, n) for split, n in names.items()}
-    log_dev("build the vn_dev tiles in the data notebook, no score computed")
-    download([*names["train"], *names["val"]], layers=("label", "validity"))
-    download(names["vn_dev"])
+    if not extra:
+        log_dev("build the vn_dev tiles in the data notebook, no score computed")
+    only_labels = [t for split, tiles in names.items() if split != "vn_dev" for t in tiles]
+    download(only_labels, layers=("label", "validity"))
+    if not extra:
+        download(names["vn_dev"])
     print(f"download finished after {session.elapsed():.0f} s", flush=True)
     _catalog()  # fill the cache once: the reading threads must not all write the file
 
     report: dict = {"commit": COMMIT, "geoid_revision": REVISION, "pixels": "planetary computer"}
-    report |= {"splits_sha256": hashlib.sha256(SPLITS.read_bytes()).hexdigest(), "splits": {}}
+    source = SPLITS_EXTRA if extra else SPLITS
+    report |= {"splits_sha256": hashlib.sha256(source.read_bytes()).hexdigest(), "splits": {}}
     old = json.loads((previous / "data_report.json").read_text("utf-8")) if previous else {}
     DEV_PAIRS.update(old.get("vn_dev_pairs", {}))
     report["vn_dev_with_gfm"] = old.get("vn_dev_with_gfm", 0)
@@ -571,13 +648,14 @@ def main(
             print("change_rule:", best(table))
         if split == "vn_dev":
             report["vn_dev_pairs"] = DEV_PAIRS
-    missing, report["splits"]["dry_train"] = build_dry(work, session)
-    left |= missing
-    entry = report["splits"]["dry_train"]
-    size = (work / "dry_train.npz").stat().st_size / 1e9
-    print(f"dry_train: {entry['tiles']}/{entry['wanted']} tiles, {size:.2f} GB, "
-          f"{session.elapsed():.0f} s, "
-          f"dropped {dict(entry['dropped'])}", flush=True)  # fmt: skip
+    if not extra:
+        missing, report["splits"]["dry_train"] = build_dry(work, session)
+        left |= missing
+        entry = report["splits"]["dry_train"]
+        size = (work / "dry_train.npz").stat().st_size / 1e9
+        print(f"dry_train: {entry['tiles']}/{entry['wanted']} tiles, {size:.2f} GB, "
+              f"{session.elapsed():.0f} s, "
+              f"dropped {dict(entry['dropped'])}", flush=True)  # fmt: skip
     report["hours"] = round(session.elapsed() / 3600, 3)
     text = json.dumps(report, indent=1)
     (work / "data_report.json").write_text(text, "utf-8")
@@ -597,4 +675,4 @@ def main(
 
 
 if __name__ == "__main__":
-    main()
+    main(extra=os.environ.get("FLOODLENS_PART") == "extra")  # set by scripts/kaggle_run.py

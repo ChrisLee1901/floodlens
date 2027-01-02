@@ -1,0 +1,101 @@
+# Runs of Phase 2B, in the order they are trained. Every value not written here is that of
+# configs/train.toml, which is frozen: it is the recipe of v1. Never edit or reuse the id of a run
+# that has started; add a new one. Ids: letters, digits, _ (kaggle_run.py downloads no other folder).
+
+[runs.m0_1500] # learning curve; the longest first, so the two GPUs end together
+tiles = 1500
+gpus = 1
+
+[runs.m0_750]
+tiles = 750
+gpus = 1
+
+[runs.m0_screen]
+tiles = 1000
+gpus = 1
+
+# Screens of Task 2B.2 against m0_screen, the longest first. aux: names of configs/inputs.toml
+[runs.i1_screen]
+tiles = 1000
+gpus = 1
+aux = ["stats"]
+
+[runs.i2_screen]
+tiles = 1000
+gpus = 1
+aux = ["cover"]
+
+[runs.i3_screen]
+tiles = 1000
+gpus = 1
+aux = ["terrain"]
+
+[runs.i4_screen]
+tiles = 1000
+gpus = 1
+aux = ["optical"]
+
+# Confirmation of I1 against v1 (configs/train.toml [runs.full]): all 3,000 tiles (the default), both GPUs
+[runs.i1_full]
+gpus = 2
+aux = ["stats"]
+
+# Confirmation of I2 against v1, as i1_full
+[runs.i2_full]
+gpus = 2
+aux = ["cover"]
+
+# Task 2B.3: A1 screen against i1_screen, which differs in the backbone only (kaggle/src/models.py)
+[runs.a1_screen]
+tiles = 1000
+gpus = 1
+aux = ["stats"]
+arch = "cpubone_b1"
+
+# Confirmation of A1 against i1_full (ResNet18), which differs in the backbone only
+# Off: diverged to NaN at epoch 8 and dropped (docs/experiments.md); left on, every sweep retries it
+# [runs.a1_full]
+# gpus = 2
+# aux = ["stats"]
+# arch = "cpubone_b1"
+
+# Task 2B.4: screens against i1_screen, each with one change. The longer one first
+[runs.e2_screen]
+tiles = 1000
+gpus = 1
+aux = ["stats"]
+hard = 0.3
+
+[runs.e3_screen]
+tiles = 1000
+gpus = 1
+aux = ["stats"]
+mix_pre = true
+
+# E4 goes last and only while the round stays under its cap (docs/experiments.md)
+# [runs.e4_screen]
+# tiles = 1000
+# gpus = 1
+# aux = ["stats"]
+# dice = false
+
+# The one confirmation of the round, against i1_full: E1 and, added here before it starts, the keys
+# of the screens that go on (hard = 0.3, mix_pre = true, dice = false). Off until those are read and
+# data_extra and aux_stats_extra are pinned in scripts/kaggle_run.py: a sweep trains all it lists
+# Dropped: val_macro 0.4038 against 0.4132, and over the round cap (docs/experiments.md)
+# [runs.e1_full]
+# tiles = 6000
+# epochs = 10 # as many steps as 3,000 tiles x 20
+# gpus = 2
+# aux = ["stats"]
+
+# Task 2B.5: the teacher, i1_full with TerraMind-1.0-small and the recipe it needs. One attempt; the
+# gate for distillation is in docs/experiments.md
+# Dropped: the teacher missed its gate (docs/experiments.md, 2B.5)
+# [runs.a2_full]
+# gpus = 2
+# aux = ["stats"]
+# arch = "terramind_s"
+# encoder_lr = 0.1
+# clip = 1.0
+# warmup = 1
