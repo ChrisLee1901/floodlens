@@ -1,4 +1,4 @@
-# Tiến độ (cập nhật 2027-01-01)
+# Tiến độ (cập nhật 2027-01-02)
 
 Repo: https://github.com/ChrisLee1901/floodlens
 
@@ -10,14 +10,14 @@ Repo: https://github.com/ChrisLee1901/floodlens
 
 v1 = `unet-r18-v1` (INT8), release `model-unet-r18-v1`. Số và giới hạn: `docs/model-card-v1.md`, `docs/ablation.md`.
 
-## Phase 2B (nhánh `phase-2b`, PR #7 nháp)
+## Phase 2B xong (2027-01-02)
 
-Xong 2B.1-2B.5: chỉ giữ I1 (`i1_full`, `val_macro` 0,4132 so với v1 0,3776). A1, E1-E4 và chưng cất TerraMind đều bỏ (`docs/experiments.md`). Còn 2B.6 (ngưỡng theo ADR 0016, cần một phần Task 4.1), 2B.7 và phần đường chạy thật của 2B.2. Sổ việc: `.superpowers/sdd/phase-2b-toi-uu/progress.md`.
+v2 = `floodlens-v2` (INT8, thêm thống kê ảnh nhiều ngày, ngưỡng lũ 0,30), release `model-floodlens-v2`. Số và giới hạn: `docs/model-card.md`, `docs/experiments.md`. v2 qua luật chặn khi so với bản đồ v1 đang chạy (ADR 0017), thấp hơn v1 quyết định thô trên `vn_dev`.
 
 ## Làm tiếp
 
-1. Phase 2B: `docs/superpowers/plans/phases/phase-2b-toi-uu.md`. Phase 4 chạy song song được. Trước lượt train của 2B: xem lại `MIN_QUOTA` trong `scripts/kaggle_run.py` (đòi 6 giờ kể cả khi chỉ còn một lượt) và khoảng hở crash giữa `best.pt` và checkpoint trong `train.py`.
-2. Task 4.1: thêm tham số `model` cho `run_pass` (ONNX và `models/production.json`); bắt `production.ModelMissing`.
+1. Phase 3; Phase 4 chạy song song được. Task 4.1 đã làm một phần trên Phase 2B (`run_pass(..., model)`, ONNX, fallback `model_missing`/`aux_missing`).
+2. Trước khi chạy thật hàng tháng: dựng thống kê nhiều ngày cho mỗi tháng mới (`probe.yml`, input `stats_months`; đã có tới 2027-01). Thiếu thì v2 lùi về `change_rule`. Phase 6 phải tự động hóa.
 3. Mặt nạ đã đăng cho 4 vùng, năm 2025-2027. File năm sau phải đăng trước 1/12 (ADR 0012).
 
 ## Việc nhỏ còn nợ (không chặn)
