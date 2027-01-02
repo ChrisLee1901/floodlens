@@ -10,6 +10,7 @@ from collections.abc import Iterable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from functools import cache
+from pathlib import Path
 
 import numpy as np
 from rasterio.features import geometry_mask
@@ -31,6 +32,8 @@ from floodlens.types import Area, Scene
 # "before" = first day of the month of the "after" pass; passes of the same orbit, this much earlier
 MIN_GAP, DAYS = 12, 365
 N_PASSES, MIN_PASSES = 8, 4  # read per area and month; the fewest that make a statistic
+# of a published file, like context.RULE: bump the number when the code changes meaning
+STATS_RULE = f"v1 {MIN_GAP}-{DAYS}d passes {MIN_PASSES}-{N_PASSES} db={DB_RANGE} sd={SD_RANGE}"
 # GLO-30 HAND (ASF): the same one-degree cells and names as the DEM items, public
 HAND_URL = "https://glo-30-hand.s3.amazonaws.com/v1/2021/{}.tif"
 # Sentinel-2 composite (I4)
@@ -96,6 +99,31 @@ def reference_stats(
         median[few], sd[few] = np.nan, np.nan
         out.append((median, sd))
     return np.stack([out[0][0], out[1][0], out[0][1], out[1][1]]).astype("float32")
+
+
+def stats_codes(area: Area, orbit: int, before: date) -> np.ndarray:
+    """(4, H, W) uint8 codes of `reference_stats`; MissingAux when there are too few passes."""
+    stats = reference_stats(area, orbit, before)
+    if stats is None:
+        raise context.MissingAux(
+            f"aux_missing: fewer than {MIN_PASSES} passes of orbit {orbit} "
+            f"over {area.id} in the year before {before}"
+        )
+    return np.concatenate([encode(stats[:2], *DB_RANGE), encode(stats[2:], *SD_RANGE)])
+
+
+def stats_key(orbit: int, before: date) -> str:
+    return f"stats-{orbit}-{before:%Y-%m}"
+
+
+def save_stats(area: Area, orbit: int, before: date) -> Path:
+    codes = stats_codes(area, orbit, before)
+    return context.write(area, stats_key(orbit, before), STATS_RULE, {"stats": codes})
+
+
+def load_stats(area: Area, orbit: int, before: date) -> np.ndarray:
+    """The published `stats_codes`: a live run never computes them (8 passes per area)."""
+    return context.published(area, stats_key(orbit, before), STATS_RULE)["stats"]
 
 
 def single_passes(area: Area, scene: Scene, skip: date | None) -> np.ndarray:
@@ -265,11 +293,5 @@ def load_aux(names: Iterable[str], area: Area, scene: Scene | None) -> dict[str,
         if name == "optical":
             layers[name] = _optical(area, month_start(scene))
             continue
-        stats = reference_stats(area, scene.relative_orbit, month_start(scene))
-        if stats is None:
-            raise context.MissingAux(
-                f"aux_missing: fewer than {MIN_PASSES} passes of orbit {scene.relative_orbit} "
-                f"over {area.id} in the year before {month_start(scene)}"
-            )
-        layers[name] = np.concatenate([encode(stats[:2], *DB_RANGE), encode(stats[2:], *SD_RANGE)])
+        layers[name] = stats_codes(area, scene.relative_orbit, month_start(scene))
     return layers

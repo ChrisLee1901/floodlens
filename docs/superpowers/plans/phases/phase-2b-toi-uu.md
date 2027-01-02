@@ -94,7 +94,7 @@ Sửa khi làm (2026-12-31): thống kê cần quỹ đạo và ngày chụp nê
 - [ ] I4 chỉ lấy ảnh ghép chụp **trước** sự kiện. Chạy thật có 4 vùng cố định nên ghép sẵn một lần mỗi mùa, có che mây; `vn_dev` cũng phải dùng đúng cách ghép này, không dùng ảnh S2 của GEOID.
 - [ ] Sàng lọc I1, I2, I3, I4 → tối đa 2 ý → xác nhận riêng từng ý, rồi thử gộp nếu cả hai được giữ. Gộp không hơn ý tốt nhất thì lấy ý đơn.
 - [ ] Chi phí chạy thật: thống kê nhiều ngày và lớp phụ lưu sẵn theo vùng, quỹ đạo, tháng trong Release `aux-<vùng>`, gồm cả tháng 10 và 11/2025 cho phần phát lại. Tổng thời gian 4 vùng trên runner có mục tiêu ≤ 20 phút; chậm hơn thì tối ưu hoặc chia job, không bỏ ý chỉ vì chậm (ADR 0004).
-- [ ] Thiếu lớp phụ khi chạy thật: dùng `change_rule`, trạng thái `low_confidence`, lý do `aux_missing`. Không điền 0 rồi chạy tiếp. Test trường hợp này.
+- [x] Thiếu lớp phụ khi chạy thật: dùng `change_rule`, trạng thái `low_confidence`, lý do `aux_missing`. Không điền 0 rồi chạy tiếp. Test trường hợp này.
 - [ ] Mở `vn_dev` lần 1.
 
 ### Task 2B.3: Kiến trúc 🤖

@@ -1,3 +1,4 @@
+import hashlib
 import io
 from datetime import UTC, date, datetime, timedelta
 
@@ -95,6 +96,27 @@ def test_a_pixel_seen_three_times_is_missing_and_constant_passes_hit_the_sd_floo
     assert codes.dtype == np.uint8 and codes[:, 0, 0].tolist() == [0, 0, 0, 0]
     assert codes[:2, 1, 1].tolist() == quantize(np.array([0.1, 0.1])).tolist()
     assert codes[2:, 1, 1].tolist() == [1, 1]  # 1 = 0.5 dB
+
+
+def test_published_statistics_are_the_codes_of_the_training(monkeypatch, tmp_path):
+    fake = Catalogue(monkeypatch, [scene(ago(d)) for d in (80, 60, 40, 20)])
+    monkeypatch.setattr(context, "AUX", tmp_path)
+    trained = aux_layers.load_aux(["stats"], AREA, scene(AFTER))["stats"]
+    path = aux_layers.save_stats(AREA, 55, BEFORE)
+    assert path.name == "aux-t-stats-55-2024-09.npz"
+    config = tmp_path / "prebuilt.toml"
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    config.write_text(f'[t.stats-55-2024-09]\nurl = "file:///no"\nsha256 = "{sha}"\n')
+    monkeypatch.setattr(context, "CONFIG", config)
+    fake.read.clear()
+    np.testing.assert_array_equal(aux_layers.load_stats(AREA, 55, BEFORE), trained)
+    assert not fake.read
+    for orbit, before in ((18, BEFORE), (55, date(2024, 10, 1))):
+        with pytest.raises(context.MissingAux, match="no entry"):
+            aux_layers.load_stats(AREA, orbit, before)
+    monkeypatch.setattr(aux_layers, "STATS_RULE", "other")
+    with pytest.raises(context.MissingAux, match="other rules"):
+        aux_layers.load_stats(AREA, 55, BEFORE)
 
 
 def test_load_aux_never_returns_zeros_for_a_missing_layer(monkeypatch):

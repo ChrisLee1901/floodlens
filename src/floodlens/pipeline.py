@@ -79,12 +79,14 @@ def _model_prob(
     if path is None:
         return None
     channels = model["inputs"][4:]  # after the four radar ones
-    names = sorted({LAYER[c["name"]] for c in channels})
+    names = {LAYER[c["name"]] for c in channels}
     try:
-        layers = aux_layers.load_aux(names, area, scene)
+        layers = aux_layers.load_aux(sorted(names - {"stats"}), area, scene)
     except sentinel.ReadFailed as e:  # the pass itself was read: the rule can still map it
         raise context.MissingAux(f"aux_missing: {e}") from e
-    if "stats" in layers:
+    if "stats" in names:
+        before = aux_layers.month_start(scene)
+        layers["stats"] = aux_layers.load_stats(area, scene.relative_orbit, before)
         have = float((layers["stats"] > 0).all(axis=0)[valid].mean())
         if have < MIN_STATS:
             raise context.MissingAux(f"aux_missing: statistics on {have:.1%} of the valid pixels")

@@ -61,3 +61,8 @@ Code và plan lệch nhau ở vài chỗ mà nếu để tới lúc có số m�
 - Lỗi mạng sau khi mở: đọc lại trong cùng phiên tới gần hết giờ. Vẫn hỏng thì tự chạy thêm đúng một phiên, ghi và tính là một lượt mở. Không số nào của v2 được tính trước khi đọc đủ lớp.
 - Đã có kết quả thì không mở lại. Dùng hết 3 lượt mà chưa có kết quả thì giữ v1.
 - Lỗi xảy ra sau khi đã lưu ma trận nhầm lẫn từng tile: tính tiếp từ file đó, không mở lại.
+
+## Bổ sung (2027-01-02, đường chạy thật của v2, trước khi đo trên runner)
+
+- Chạy thật không tự tính thống kê nhiều ngày: chỉ đọc file dựng sẵn theo vùng, quỹ đạo, tháng. Tháng chưa dựng thì lùi về `change_rule`, `aux_missing`.
+- Đo thời gian và RAM của v2 trên bốn lượt tháng 12/2026 (`V2_PASSES` trong `scripts/probe_live.py`), không dùng lượt tháng 6/2026: 365 ngày nền của tháng 12/2026 bắt đầu từ 01/12/2025, nên không đọc ảnh mùa lũ 2025 của `vn_test`. Vì khác lượt ảnh nên số đo không so thẳng được với v1.

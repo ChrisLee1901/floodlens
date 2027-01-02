@@ -207,10 +207,15 @@ def build(area: Area, year: int) -> Context:
 
 
 def save(area: Area, year: int, ctx: Context) -> Path:
-    path = AUX / f"aux-{area.id}-{year}.npz"
+    return write(area, str(year), RULE, asdict(ctx))
+
+
+def write(area: Area, key: str, rule: str, arrays: dict[str, np.ndarray]) -> Path:
+    """The file to publish as `key` of an area; `published` reads it back."""
+    path = AUX / f"aux-{area.id}-{key}.npz"
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("wb") as f:
-        layers = dict(asdict(ctx), rule=RULE, bbox=area.bbox, epsg=area.epsg)
+        layers = dict(arrays, rule=rule, bbox=area.bbox, epsg=area.epsg)
         np.savez_compressed(f, **layers)  # pyright: ignore[reportArgumentType]
     return path
 
@@ -219,21 +224,27 @@ def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def load(area: Area, year: int | None = None, config: Path = CONFIG) -> Context:
+def load(area: Area, year: int | None = None, config: Path | None = None) -> Context:
     """Layers for passes of `year` (default: this year): local copy or the GitHub Release."""
-    year = year or datetime.now(UTC).year
-    entry = tomllib.loads(config.read_text("utf-8")).get(area.id, {}).get(str(year))
+    layers = published(area, str(year or datetime.now(UTC).year), RULE, config)
+    return Context(**{k: layers[k] for k in ("permanent", "cropland", "slope", "seasonal")})
+
+
+def published(area: Area, key: str, rule: str, config: Path | None = None) -> dict[str, np.ndarray]:
+    """The arrays of a prebuilt file, its SHA-256, rule and grid checked."""
+    config = config or CONFIG
+    entry = tomllib.loads(config.read_text("utf-8")).get(area.id, {}).get(key)
     if not entry:
-        raise MissingAux(f"aux_missing: no entry for {area.id} {year} in {config}")
-    path = AUX / f"aux-{area.id}-{year}.npz"
+        raise MissingAux(f"aux_missing: no entry for {area.id} {key} in {config}")
+    path = AUX / f"aux-{area.id}-{key}.npz"
     if not path.exists() or _sha256(path) != entry["sha256"]:
         _download(entry["url"], entry["sha256"], path)
     with np.load(path) as f:
-        if str(f["rule"]) != RULE:
+        if str(f["rule"]) != rule:
             raise MissingAux(f"aux_missing: {path} was built with other rules: {f['rule']}")
         if tuple(f["bbox"]) != area.bbox or int(f["epsg"]) != area.epsg:
             raise MissingAux(f"aux_missing: {path} was built for another grid of {area.id}")
-        return Context(**{k: f[k] for k in ("permanent", "cropland", "slope", "seasonal")})
+        return dict(f)
 
 
 def _download(url: str, sha256: str, path: Path) -> None:

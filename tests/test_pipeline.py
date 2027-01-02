@@ -3,6 +3,7 @@ import json
 from dataclasses import replace
 from datetime import UTC, date, datetime
 
+import build_aux
 import numpy as np
 import pytest
 import rasterio
@@ -252,17 +253,32 @@ def test_pixels_the_model_gives_nan_for_are_missing_not_dry(monkeypatch, tmp_pat
     no_map(r, tmp_path)
 
 
-def stats(monkeypatch, have):
-    """Statistics equal to the "before" image on the first `have` of the rows, none below."""
+def stats(monkeypatch, folder, have):
+    """Published statistics equal to the "before" image on the first `have` of the rows, none
+    below; not published at all for 0. Afterwards nothing can compute them."""
     db = np.full((4, *SHAPE), np.nan, "float32")
     db[:2, : round(SHAPE[0] * have)] = -12
     db[2:, : round(SHAPE[0] * have)] = 1
-    monkeypatch.setattr(aux_layers, "reference_stats", lambda *a: db if have else None)
+    monkeypatch.setattr(context, "AUX", folder / "aux")
+    monkeypatch.setattr(context, "CONFIG", folder / "prebuilt.toml")
+    context.CONFIG.write_text("")
+    monkeypatch.setattr(build_aux, "URL", (folder / "gone").as_uri() + "/{area}-{key}.npz")
+    path = None
+    if have:
+        monkeypatch.setattr(aux_layers, "reference_stats", lambda *a: db)
+        path = aux_layers.save_stats(AREA, 18, date(2025, 11, 1))
+        build_aux.record("t", "stats-18-2025-11", hashlib.sha256(path.read_bytes()).hexdigest())
+
+    def never(*a):
+        raise AssertionError("a live run computed statistics")
+
+    monkeypatch.setattr(aux_layers, "reference_stats", never)
+    return path
 
 
 def test_an_eight_channel_model_gets_the_statistics(monkeypatch, tmp_path):
     fake(monkeypatch)
-    stats(monkeypatch, 0.95)
+    stats(monkeypatch, tmp_path, 0.95)
     # only the channel diff_vh speaks: -25 - -12 dB is clipped to -10, which is -2 to the model
     model = onnx_model(tmp_path, [0] * 5 + [-1, 0, 0], STATS)
     r = pipeline.run_pass(AREA, SCENE, tmp_path, model)
@@ -280,26 +296,35 @@ def falls_back(r, out, *reasons):
 @pytest.mark.parametrize("have", [0, 0.8])
 def test_statistics_missing_or_under_90_percent_fall_back_to_the_rule(monkeypatch, tmp_path, have):
     fake(monkeypatch)
-    stats(monkeypatch, have)
+    stats(monkeypatch, tmp_path, have)
     model = onnx_model(tmp_path, [0] * 8, STATS)  # would say "no flood"
     falls_back(pipeline.run_pass(AREA, SCENE, tmp_path, model), tmp_path, "aux_missing")
 
 
 def test_statistics_are_counted_on_valid_pixels_only(monkeypatch, tmp_path):
     fake(monkeypatch, post=image(-25, cover=0.8))
-    stats(monkeypatch, 0.8)
+    stats(monkeypatch, tmp_path, 0.8)
     model = onnx_model(tmp_path, [0] * 8, STATS)
     assert pipeline.run_pass(AREA, SCENE, tmp_path, model).model == "tiny"
 
 
-def test_statistics_that_cannot_be_read_fall_back_to_the_rule(monkeypatch, tmp_path):
+def test_altered_statistics_count_as_missing(monkeypatch, tmp_path):
+    fake(monkeypatch)
+    path = stats(monkeypatch, tmp_path, 1)
+    assert path
+    path.write_bytes(path.read_bytes() + b"x")  # and the release cannot be reached
+    model = onnx_model(tmp_path, [0] * 8, STATS)
+    falls_back(pipeline.run_pass(AREA, SCENE, tmp_path, model), tmp_path, "aux_missing")
+
+
+def test_a_layer_that_cannot_be_read_falls_back_to_the_rule(monkeypatch, tmp_path):
     fake(monkeypatch, post=image(-25, cover=0.5))
 
     def fail(*a):
         raise sentinel.ReadFailed("read_failed: timeout")
 
-    monkeypatch.setattr(aux_layers, "reference_stats", fail)
-    model = onnx_model(tmp_path, [0] * 8, STATS)
+    monkeypatch.setattr(aux_layers, "_static", fail)
+    model = onnx_model(tmp_path, [0] * 5, [{"name": "slope", "min": 0.0, "max": 30.0}])
     r = pipeline.run_pass(AREA, SCENE, tmp_path, model)
     falls_back(r, tmp_path, "low_coverage", "aux_missing")
 
@@ -314,7 +339,7 @@ def test_a_missing_or_altered_model_file_falls_back_to_the_rule(monkeypatch, tmp
 @pytest.mark.parametrize("reason", ["model_missing", "aux_missing"])
 def test_the_fallback_uses_the_rules_of_the_baseline(monkeypatch, tmp_path, reason):
     fake(monkeypatch)
-    stats(monkeypatch, 0)
+    stats(monkeypatch, tmp_path, 0)
     # the failed model's own rules would drop every cluster
     model = onnx_model(tmp_path, [0] * 8, STATS, min_area_ha=1e6)
     if reason == "model_missing":

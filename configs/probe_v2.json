@@ -1,0 +1,59 @@
+{
+ "name": "unet-r18-v2",
+ "kind": "onnx",
+ "url": "https://github.com/ChrisLee1901/floodlens/releases/download/model-unet-r18-v2/model-int8.onnx",
+ "sha256": "77bb03957a72a12eb89fa2fd6353e1e02a55f152d89ac4a78409393d9cb6b63a",
+ "precision": "int8",
+ "inputs": [
+  {
+   "name": "pre_vv",
+   "min": -35.0,
+   "max": 5.0
+  },
+  {
+   "name": "pre_vh",
+   "min": -35.0,
+   "max": 5.0
+  },
+  {
+   "name": "post_vv",
+   "min": -35.0,
+   "max": 5.0
+  },
+  {
+   "name": "post_vh",
+   "min": -35.0,
+   "max": 5.0
+  },
+  {
+   "name": "diff_vv",
+   "min": -10.0,
+   "max": 10.0
+  },
+  {
+   "name": "diff_vh",
+   "min": -10.0,
+   "max": 10.0
+  },
+  {
+   "name": "z_vv",
+   "min": -5.0,
+   "max": 5.0
+  },
+  {
+   "name": "z_vh",
+   "min": -5.0,
+   "max": 5.0
+  }
+ ],
+ "postprocess": {
+  "max_slope_deg": 5,
+  "min_area_ha": 0.5,
+  "seasonal_from": "12-20",
+  "seasonal_to": "08-31",
+  "overlap": 64,
+  "tta": false,
+  "temperature": 1.5,
+  "flood_threshold": 0.3
+ }
+}

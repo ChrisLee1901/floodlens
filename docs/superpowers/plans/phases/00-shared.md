@@ -109,6 +109,7 @@ Mã lý do: `no_reference`, `low_coverage`, `read_failed`, `drift_vv`, `drift_vh
 | `otsu(post) -> mask`, `change_rule(pre, post, vh_max, drop_min) -> mask` | `baselines.py` |
 | `predict(session, x) -> ndarray (3,H,W)` xác suất, cửa sổ 512 chồng 64, trộn mép | `infer.py` |
 | `context.load(area, year=None) -> Context` (year của lượt bay; mặc định năm hiện tại): chỉ tải file dựng sẵn theo `configs/prebuilt.toml`, kiểm SHA-256, thiếu thì `MissingAux`. `seasonal` là `(9, H, W)` theo tháng 12, 1-8; dựng bằng `scripts/build_aux.py` (ADR 0006) | `context.py` |
+| `load_stats(area, orbit, before) -> ndarray (4,H,W)` mã uint8 của thống kê nhiều ngày cho lượt trong tháng `before`: chỉ tải file dựng sẵn, khóa `stats-<quỹ đạo>-<YYYY-MM>` trong `configs/prebuilt.toml`, thiếu hoặc sai SHA-256 thì `MissingAux`; dựng bằng `scripts/build_aux.py --stats` | `aux_layers.py` |
 | `postprocess(prob, ctx, day, valid, cfg=None, seasonal_rule=True) -> ndarray uint8` (`day` ngày chụp; ngoài `valid` là 255) | `postprocess.py` |
 | `confusion(pred, label, ignore=255)`, `flood_iou(c)`, `bootstrap_ci(per_tile, n=2000, seed=0)` | `metrics.py` |
 | `run_pass(area, scene, model) -> PassResult` | `pipeline.py` |
