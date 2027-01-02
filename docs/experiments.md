@@ -224,3 +224,26 @@ Trạng thái từng luật hậu xử lý của v2:
 | "Nước theo mùa" | bật | luật an toàn, chưa kiểm được trên `val` (ADR 0017) |
 
 Cấu hình chọn: `{"max_slope_deg": 5, "min_area_ha": 0.5, "seasonal_from": "12-20", "seasonal_to": "08-31", "overlap": 64, "tta": false, "temperature": 1.5, "flood_threshold": 0.3}`. Trên toàn `val`: `val_macro` 0,4148, F-beta 0,5505. Hai số này đo trên chính `val` đã dùng để chọn nên lạc quan; số để riêng ở trên mới dùng để so. `vn_dev` và `vn_test` chưa mở.
+
+## 2B.6: chấm v2 trên `vn_dev` (2027-01-02, lượt mở 1 của v2)
+
+Kaggle CPU (`experiments/evaluate_v2-i1_full.json`, số đếm từng tile ở `-per_tile.json`), commit `70d3789`. 47/51 tile chấm được (4 tile thiếu ảnh sau lũ), không tile nào lùi về `change_rule`, cả 47 tile thuộc một đợt lũ (EMSR754). Đối chứng v1 ra 0,3587 đúng như đã công bố.
+
+| Bản | Flood IoU gộp | Precision | Recall | IoU trên điểm GFM có chấm |
+|---|---|---|---|---|
+| v1 INT8, quyết định thô (đối chứng) | 0,3587 | 0,5706 | 0,4913 | 0,3910 |
+| **v1 INT8 đang chạy thật** | 0,3034 | 0,5708 | 0,3931 | 0,3353 |
+| v2 FP32 | 0,3244 | 0,5371 | 0,4502 | 0,3551 |
+| v2 INT8 argmax | 0,3238 | 0,5368 | 0,4493 | 0,3544 |
+| **v2 INT8 đã dò** | 0,3265 | 0,4899 | 0,4947 | 0,3540 |
+| `change_rule` (thô) | 0,2757 | 0,4148 | 0,4512 | 0,3214 |
+| Otsu (thô) | 0,0859 | 0,0882 | 0,7690 | 0,1016 |
+| GFM (thô) | — | — | — | 0,3637 |
+
+Luật chặn (ADR 0017, so hai bản đồ đang chạy thật):
+
+- v2 đã dò trừ v1 đang chạy: +0,0231, CI 95% [0,0006; 0,0486]. Không bị chặn, chọn v2 đã dò.
+- INT8 mất 0,0006 so với FP32 (giới hạn 0,01).
+- **So với v1 quyết định thô thì v2 thấp hơn** (-0,0322, CI 95% [-0,1200; 0,0289], không quyết định). Nếu luật so với con số 0,3587 đã công bố thì v2 đã bị chặn. Cách so đã đổi sang bản đồ đang chạy trước khi có số nào của v2 trên `vn_dev`, nhưng sau khi đã biết 0,3587.
+- Riêng hậu xử lý lấy của v1 0,0553 IoU trên `vn_dev` (recall 0,491 → 0,393). Trên `val` các luật này gần như không đổi điểm. `vn_dev` chỉ để chặn nên không dùng số này để đổi luật (luật cứng 3).
+- Trên điểm GFM có chấm: v2 đã dò 0,3540 thấp hơn GFM 0,3637; v1 quyết định thô 0,3910 cao hơn GFM.
