@@ -41,3 +41,11 @@ v2 báo nước đọng trên ruộng là nước mới (`docs/model-card.md`, m
 ## Hạn chế
 
 Các mốc 30%, 80%, 5 lượt và 20 km² là phán đoán. GFM cũng có thể sót lũ hoặc khoanh nước đọng, nên đạt B là bằng chứng, không phải chứng minh. Các lượt không độc lập. Người soạn tiêu chí đã thấy IoU giữa v2 và nhãn trên `val` khi đếm số đơn vị, chưa thấy `rule_iou`.
+
+## Kết quả (ghi 2027-01-02, sau khi chạy)
+
+- **A đạt:** 20 đơn vị, 25% bị gắn cờ (mốc 30%). Bản đồ kém: 4 đơn vị, không cái nào bị gắn cờ. Cặp giống lúc chạy thật: chỉ 2 đơn vị, 1 bị gắn cờ. Số liệu: `experiments/disagreement-a.json`.
+- **B không đạt:** 70 lượt, 22 lượt nghi vấn, 8 bị gắn cờ (36%, cần 80%), 14 lượt lọt. Số liệu: `experiments/disagreement-b.json` (run 53311475758).
+- Theo mục "Khi không đạt": luật vẫn trong code, **không công bố bản đồ**. Việc đổi `production.json` chờ chủ repo quyết.
+- Thống kê 2023 có trong `configs/prebuilt.toml`; runner chạy B qua input `validate_years` của `probe.yml`.
+
