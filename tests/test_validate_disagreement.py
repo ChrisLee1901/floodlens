@@ -36,3 +36,4 @@ def test_a_pass_gfm_mostly_confirms_is_not_suspect():
 def test_relative_orbit_of_a_product():
     name = "S1A_IW_GRDH_1SDV_20231015T225012_20231015T225037_050776_061E9A_1234"
     assert v.relative_orbit(name) == (50776 - 73) % 175 + 1
+    assert v.relative_orbit("S1C" + name[3:]) == (50776 - 172) % 175 + 1
