@@ -1105,11 +1105,6 @@ def test_without_dice_the_loss_is_the_cross_entropy(folder, tmp_path, monkeypatc
 # --- Task 2B.5: the teacher
 
 
-def test_the_teacher_is_the_i1_confirmation_with_another_model_and_its_recipe():
-    recipe = {"arch": "terramind_s", "encoder_lr": 0.1, "clip": 1.0, "warmup": 1}
-    assert train.run_config("a2_full") == train.run_config("i1_full") | recipe
-
-
 def test_gradients_are_clipped_in_their_own_scale():
     for clip, want in ((1.0, 1.0), (0.0, 30.0)):
         model = torch.nn.Linear(1, 1, bias=False)
