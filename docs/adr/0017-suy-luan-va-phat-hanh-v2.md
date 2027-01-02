@@ -53,3 +53,11 @@ Code và plan lệch nhau ở vài chỗ mà nếu để tới lúc có số m�
 - Cổng `dry_fp` luôn so với INT8 argmax, để mức tăng không cộng dồn; phương án trượt cổng thì bỏ, không thử phương án kia.
 - `dry_fp` chỉ đếm đất trồng, nên không thấy được báo nhầm ở sườn đồi khi tắt lọc dốc hoặc hạ cụm nhỏ nhất. Giữ luật như đã chốt; nếu luật nào trong hai luật đó đổi thì model card ghi giới hạn này.
 - Bậc "INT8 argmax" của thang `vn_dev` là đúng cấu hình `dry_fp.postprocess` trong `experiments/infer_v2-i1_full.json` (dốc 5°, cụm 0,5 ha, chồng 64, không lật/xoay, không ngưỡng, không ngưỡng kép).
+
+## Bổ sung (2027-01-02, trước khi mở `vn_dev` cho v2, chưa có số nào của v2 trên `vn_dev`)
+
+- Mức chặn 0,02 của luật 5 so **bản đồ đang chạy thật** của hai bản: mỗi bậc v2 với v1 INT8 qua hậu xử lý trong `models/production.json` (ngưỡng 0,5, dốc 5°, cụm 0,5 ha, nước thường xuyên; tắt luật mùa như v2). Mức 0,02 không đổi. v1 quyết định thô (0,3587, đã biết) chỉ là đối chứng, báo bên cạnh, không quyết định. Lý do: v2 đã có các luật này, so với v1 thô là trộn model với luật.
+- v2 FP32 dùng cấu hình của bậc INT8 argmax. Mức mất 0,01 là FP32 trừ INT8 argmax, kể cả khi bậc đã dò được chọn: nó đo riêng lượng tử.
+- Lỗi mạng sau khi mở: đọc lại trong cùng phiên tới gần hết giờ. Vẫn hỏng thì tự chạy thêm đúng một phiên, ghi và tính là một lượt mở. Không số nào của v2 được tính trước khi đọc đủ lớp.
+- Đã có kết quả thì không mở lại. Dùng hết 3 lượt mà chưa có kết quả thì giữ v1.
+- Lỗi xảy ra sau khi đã lưu ma trận nhầm lẫn từng tile: tính tiếp từ file đó, không mở lại.
