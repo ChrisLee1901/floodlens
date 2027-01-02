@@ -18,12 +18,13 @@ Mọi điểm là IoU của lớp lũ. Nhiều nhãn do chuyên viên vẽ từ 
 | `change_rule`, thô | 0,215 | 0,276 | 0,321 | 19,34% / 2,80% |
 | Otsu, thô | 0,072 | 0,086 | 0,102 | 29,56% / 5,16% |
 
-Báo nhầm luôn đếm sau luật độ dốc và diện tích, kể cả với baseline. GFM là sản phẩm Global Flood Monitoring của Copernicus; `change_rule` là luật ngưỡng trên mức giảm tán xạ ngược.
+Báo nhầm luôn đếm sau luật độ dốc và diện tích, kể cả với baseline. Số 0,19% của v2 tính trên mọi điểm ảnh, số 0,21% của GFM chỉ trên điểm GFM có chấm, nên hai số không so ngang được. GFM là sản phẩm Global Flood Monitoring của Copernicus; `change_rule` là luật ngưỡng trên mức giảm tán xạ ngược.
 
 **Chỗ v2 thua hoặc chưa chứng minh được là hơn:**
 
 - Ở trận lũ Việt Nam, v2 thấp hơn GFM trên điểm ảnh GFM có chấm (-0,010, khoảng 95% từ -0,061 đến +0,048) và thấp hơn quyết định thô của v1 (-0,032, từ -0,120 đến +0,029). Nó hơn bản đồ v1 đã chạy (+0,023, từ +0,001 đến +0,049). So với `change_rule` thì tăng +0,051, nhưng khoảng tin cậy (-0,039 đến +0,117) chứa số 0.
-- Đó là một trận lũ, đã dùng để kiểm các model trước. Các luật hậu xử lý lấy của v1 0,055 điểm ở trận này.
+- Trên `val`, v2 thấp hơn quyết định thô của v1 ở 5 trong 21 trận, và thấp hơn Otsu ở một trận (EMSR639, 0,120 so với 0,134).
+- Tập Việt Nam này là một trận lũ, đã dùng để kiểm các model trước. Các luật hậu xử lý lấy của v1 0,055 điểm ở trận này.
 - `val` đã dùng để chọn model và ngưỡng, nên số của nó lạc quan. Mỗi model chỉ train một seed; khoảng tin cậy không gồm dao động giữa các seed.
 - Ngưỡng lũ 0,30 là giá trị thấp nhất mà lưới dò cho phép.
 - v2 cần thống kê dựng sẵn cho từng tháng (hiện có: tháng 10 và 11/2025, 12/2026, 1/2027). Thiếu thì bản đồ lùi về `change_rule` và ghi `low_confidence`.

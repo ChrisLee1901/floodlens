@@ -254,7 +254,7 @@ Luật chặn (ADR 0017, so hai bản đồ đang chạy thật):
 
 ## 2B.7: bảng tổng, từ v1 tới v2
 
-Mọi số tính lại từ `experiments/val/*.json`, `infer_v2-i1_full.json`, `tune-i1_full.json` và `evaluate_v2-i1_full-per_tile.json`; giờ GPU từ `experiments/runs.csv`. **`val` đã dùng để chọn ý, chọn ngưỡng và xét hậu xử lý, nên mọi điểm `val` dưới đây lạc quan.** Khoảng tin cậy 90% là bootstrap theo cặp trên 21 activation: chỉ đo dao động giữa các trận lũ, không đo dao động do seed (mỗi model một seed).
+Mọi số tính lại từ `experiments/val/*.json`, `infer_v2-i1_full.json`, `tune-i1_full.json` và `evaluate_v2-i1_full-per_tile.json`; giờ GPU từ `experiments/runs.csv`, trừ 2B.1 (ghi chú dưới bảng). **`val` đã dùng để chọn ý, chọn ngưỡng và xét hậu xử lý, nên mọi điểm `val` dưới đây lạc quan.** Khoảng tin cậy 90% là bootstrap theo cặp trên 21 activation: chỉ đo dao động giữa các trận lũ, không đo dao động do seed (mỗi model một seed).
 
 | Bước | Đổi gì | `val_macro` sau bước | Đóng góp | CI 90% | Giờ phiên GPU |
 |---|---|---|---|---|---|
@@ -271,8 +271,8 @@ Mọi số tính lại từ `experiments/val/*.json`, `infer_v2-i1_full.json`, `
 
 - Gần như toàn bộ mức tăng đến từ I1. Mức tăng của ngưỡng nằm ở F-beta (+0,0184 trên phần để riêng, CI 90% +0,0096..+0,0279), không ở `val_macro`.
 - Dòng tổng so bản đồ v2 **sau** hậu xử lý với v1 **thô**: bản đồ đang chạy của v1 chưa từng được chấm trên `val`. So cùng kiểu (thô, INT8, cửa sổ chồng 64): v2 0,4140, v1 0,3779, chênh +0,0361 (+0,0197..+0,0538).
-- Giờ là giờ phiên (hai GPU); I1 và I2 sàng lọc chung một phiên 1,11 giờ, E2 và E3 chung 1,20 giờ, nên tổng nhỏ hơn cộng cột trong `runs.csv`. Việc ở 2B.6 chạy trên CPU.
-- Baseline trên cùng tile `val`, quyết định thô: `change_rule` 0,2147, Otsu 0,0720; bản đồ v2 hơn `change_rule` +0,2001 (+0,1589..+0,2404), ở cả 21 activation. Ngưỡng của `change_rule` cũng dò trên `val`. `val` không có lớp GFM.
+- Giờ là giờ phiên (hai GPU); I1 và I2 sàng lọc chung một phiên 1,11 giờ, E2 và E3 chung 1,20 giờ, nên ở hai vòng đó tổng nhỏ hơn cộng cột trong `runs.csv`. Riêng 1,33 giờ của 2B.1 là giờ của cả phiên `sweep` (mục "2B.1: đường học"), không phải từ `runs.csv`: ba dòng ở đó cộng lại là 1,11. Việc ở 2B.6 chạy trên CPU.
+- Baseline trên cùng tile `val`, quyết định thô: `change_rule` 0,2147, Otsu 0,0720; bản đồ v2 hơn `change_rule` +0,2001 (+0,1589..+0,2404), ở cả 21 activation. Otsu hơn bản đồ v2 ở một activation, EMSR639 (0,134 so với 0,120); đó là trận `val` mà một baseline thắng. Ngưỡng của `change_rule` cũng dò trên `val`. `val` không có lớp GFM.
 - Bản đồ v2 thấp hơn v1 (thô, INT8) ở 5 trong 21 activation, nhiều nhất là EMSR771 (-0,021).
 
 Trên `vn_dev` (một trận lũ, chỉ để chặn, khoảng 95% theo tile, flood IoU gộp):
@@ -322,3 +322,5 @@ v2 đang chạy trừ: v1 đang chạy +0,0231 (+0,0006..+0,0486); v1 thô -0,03
 Mức tăng của I2 sau 2021 nhỏ hơn, nhưng I1 không dùng WorldCover cũng vậy, nên chênh lệch này không chứng minh WorldCover bị lẫn lũ. I2 đã bỏ nên không đổi quyết định.
 
 **`dry_fp` của các lượt sàng lọc I2, I3, I4:** không có. Kết quả đã lưu (`experiments/dry_fp-*.json`) chỉ có các lượt đủ dữ liệu, và muốn có thì phải chạy model lại.
+
+**`dry_fp` của bản đồ v2 đang chạy** (0,194% / 0,036%): `tune-i1_full.json` chỉ lưu tỉ lệ gộp, không lưu số đếm từng lượt ảnh, nên không tính lại được từ số đếm, không tách được theo vùng và không có số trên điểm GFM có chấm. Số đếm từng lượt chỉ có cho INT8 argmax (`infer_v2-i1_full.json`).

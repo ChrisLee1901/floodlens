@@ -18,12 +18,13 @@ All scores are flood IoU. Many labels were drawn by analysts from the same Senti
 | `change_rule`, raw | 0.215 | 0.276 | 0.321 | 19.34% / 2.80% |
 | Otsu, raw | 0.072 | 0.086 | 0.102 | 29.56% / 5.16% |
 
-False alarms are always counted after the slope and size rules, also for the baselines. GFM is the Copernicus Global Flood Monitoring product; `change_rule` is a threshold on the drop in backscatter.
+False alarms are always counted after the slope and size rules, also for the baselines. The 0.19% of v2 is over all pixels and the 0.21% of GFM only over the pixels it judged, so the two are not like for like. GFM is the Copernicus Global Flood Monitoring product; `change_rule` is a threshold on the drop in backscatter.
 
 **Where v2 loses or is not proven better:**
 
 - On the Vietnamese event v2 is below GFM on the pixels GFM judged (-0.010, 95% interval -0.061 to +0.048) and below v1's raw decision (-0.032, -0.120 to +0.029). It beats the map v1 served (+0.023, +0.001 to +0.049). Over `change_rule` the gain is +0.051, but the interval (-0.039 to +0.117) includes zero.
-- That is one flood event, already used to check earlier models. The post-processing rules took 0.055 from v1 on it.
+- On `val`, v2 is below v1's raw decision on 5 of the 21 events, and below Otsu on one (EMSR639, 0.120 against 0.134).
+- The Vietnamese set is one flood event, already used to check earlier models. The post-processing rules took 0.055 from v1 on it.
 - `val` was used to choose the model and its thresholds, so its numbers are optimistic. Each model was trained with one seed; the intervals do not cover the spread between seeds.
 - The flood threshold, 0.30, is the lowest value the search allowed.
 - v2 needs statistics built beforehand for each month (now: October and November 2025, December 2026, January 2027). Without them the map falls back to `change_rule` and is marked `low_confidence`.

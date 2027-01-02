@@ -90,7 +90,7 @@ This is not a clean test. Six of the 8 passes are the same three areas the model
 
 - On `vn_dev` it misses about half of the labelled flood, and about half of its flood pixels are not in the label.
 - The flood threshold was chosen to favour finding flood over avoiding false alarms (F-beta, β² = 2, ADR 0016). The chosen value, 0.30, is the lowest the search allowed, so the best value by that measure may be lower.
-- Some events do much worse than the mean: on `val` the served map scores 0.02 on EMSR359 and 0.09 on EMSR659. It is below v1's raw decision on 5 of the 21 events.
+- Some events do much worse than the mean: on `val` the served map scores 0.02 on EMSR359 and 0.09 on EMSR659. It is below v1's raw decision on 5 of the 21 events, and on one, EMSR639, Otsu beats it (0.134 against 0.120).
 - The seasonal rule could not be tested on `val`. Between 20 December and 31 August, real flooding on often-flooded cropland may show as "seasonal water".
 
 Known limits of C-band radar, **not measured for this model**: water among buildings or under vegetation can be missed; smooth dry surfaces and radar shadow can look like water; a flood that has drained before the satellite passes is invisible.
