@@ -11,6 +11,7 @@ from onnx import TensorProto, helper
 
 from floodlens import aux_layers, cli, context, pipeline, production, sentinel
 from floodlens.context import Context
+from floodlens.postprocess import load_config
 from floodlens.types import Area, Scene
 
 AREA = Area("t", "t", "t", (105.0, 16.0, 105.003, 16.003), 32648)
@@ -19,7 +20,7 @@ SCENE = Scene("t_post", "t", datetime(2025, 11, 7, 22, tzinfo=UTC), "s1a", 18, (
 BEFORE = Scene("t_pre", "t", datetime(2025, 10, 14, 22, tzinfo=UTC), "s1a", 18, ("pre",))
 
 RULE = {"name": "change-rule-v1", "kind": "rule", "url": None, "sha256": None}
-RADAR = production.load()["inputs"]
+RADAR = production.load()["inputs"][:4]
 STATS = [
     {"name": n, "min": -r, "max": r}
     for n, r in (("diff_vv", 10.0), ("diff_vh", 10.0), ("z_vv", 5.0), ("z_vh", 5.0))
@@ -54,7 +55,7 @@ def onnx_model(folder, flood, channels=(), **rules):
         "url": path.as_uri(),
         "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
         "inputs": [*RADAR, *channels],
-        "postprocess": production.load()["postprocess"] | rules,
+        "postprocess": load_config() | rules,
     }
 
 

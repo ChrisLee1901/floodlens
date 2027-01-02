@@ -1,5 +1,6 @@
 import hashlib
 import json
+import tomllib
 
 import pytest
 
@@ -69,6 +70,9 @@ def test_the_committed_model_file_is_complete():
     spec = production.load()
     keys = "name kind url sha256 precision inputs postprocess trained_commit splits_sha256"
     assert set(spec) == {*keys.split(), "kaggle_url", "metrics"}
-    assert [c["name"] for c in spec["inputs"]] == ["pre_vv", "pre_vh", "post_vv", "post_vh"]
-    assert all((c["min"], c["max"]) == preprocess.DB_RANGE for c in spec["inputs"])
+    radar, extra = spec["inputs"][:4], spec["inputs"][4:]
+    assert [c["name"] for c in radar] == ["pre_vv", "pre_vh", "post_vv", "post_vh"]
+    assert all((c["min"], c["max"]) == preprocess.DB_RANGE for c in radar)
+    with open("configs/inputs.toml", "rb") as f:
+        assert extra == tomllib.load(f)["stats"]  # v2, in the order it was trained with
     assert len(spec["sha256"]) == 64 and spec["url"].endswith(".onnx")
