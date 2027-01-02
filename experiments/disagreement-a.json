@@ -1,0 +1,387 @@
+{
+ "model": "77bb03957a72a12eb89fa2fd6353e1e02a55f152d89ac4a78409393d9cb6b63a",
+ "result": {
+  "units": 20,
+  "flagged_share": 0.25,
+  "passed": true
+ },
+ "poor_maps": {
+  "units": 4,
+  "flagged_share": 0.0
+ },
+ "live_like": {
+  "units": 2,
+  "flagged_share": 0.5
+ },
+ "units": [
+  {
+   "unit": "EMSR258|20171205|153",
+   "v2_km2": 113.3708,
+   "label_km2": 100.7613,
+   "label_iou": 0.5992493342624624,
+   "rule_iou": 0.6196763851129652,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR260|20171212|168",
+   "v2_km2": 11.9502,
+   "label_km2": 8.9933,
+   "label_iou": 0.3806217275912666,
+   "rule_iou": 0.3414143118234219,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR273|20180311|73",
+   "v2_km2": 32.2824,
+   "label_km2": 29.5317,
+   "label_iou": 0.5147169048393937,
+   "rule_iou": 0.4836301695849302,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR292|20180629|7",
+   "v2_km2": 18.1507,
+   "label_km2": 21.3655,
+   "label_iou": 0.4721182851279519,
+   "rule_iou": 0.2225459157892566,
+   "flagged": true,
+   "live_like": true
+  },
+  {
+   "unit": "EMSR359|20190512|168",
+   "v2_km2": 0.28240000000000004,
+   "label_km2": 2.8176,
+   "label_iou": 0.02472904376457676,
+   "rule_iou": 0.05137070881699185,
+   "flagged": false,
+   "live_like": true
+  },
+  {
+   "unit": "EMSR407|20191114|81",
+   "v2_km2": 15.8438,
+   "label_km2": 10.400500000000001,
+   "label_iou": 0.18509597376928263,
+   "rule_iou": 0.35480098056215725,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR487|20201208|168",
+   "v2_km2": 8.2185,
+   "label_km2": 11.5084,
+   "label_iou": 0.5739187579578593,
+   "rule_iou": 0.604707024141696,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR487|20201214|168",
+   "v2_km2": 0.051300000000000005,
+   "label_km2": 0.1579,
+   "label_iou": 0.0,
+   "rule_iou": 0.015642910120693142,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR488|20201211|44",
+   "v2_km2": 0.0082,
+   "label_km2": 0.0396,
+   "label_iou": 0.0,
+   "rule_iou": 0.0,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR501|20210212|175",
+   "v2_km2": 70.57690000000001,
+   "label_km2": 53.113800000000005,
+   "label_iou": 0.7136162140777634,
+   "rule_iou": 0.6215498978445578,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR639|20221103|165",
+   "v2_km2": 39.5103,
+   "label_km2": 92.40700000000001,
+   "label_iou": 0.11977090210592481,
+   "rule_iou": 0.30670336643244744,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR659|20230503|168",
+   "v2_km2": 0.7056,
+   "label_km2": 0.0,
+   "label_iou": 0.0,
+   "rule_iou": 0.07522259748234572,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR659|20230504|15",
+   "v2_km2": 0.0,
+   "label_km2": 0.0,
+   "label_iou": 0.0,
+   "rule_iou": 0.0,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR659|20230510|95",
+   "v2_km2": 1.4117000000000002,
+   "label_km2": 9.4769,
+   "label_iou": 0.08775360294650154,
+   "rule_iou": 0.22346579476861167,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR664|20230522|95",
+   "v2_km2": 108.33080000000001,
+   "label_km2": 67.56920000000001,
+   "label_iou": 0.5825887768582784,
+   "rule_iou": 0.4665881993765466,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR696|20230913|7",
+   "v2_km2": 13.1407,
+   "label_km2": 2.6798,
+   "label_iou": 0.3683014354066986,
+   "rule_iou": 0.15711487943508673,
+   "flagged": true,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR696|20230917|73",
+   "v2_km2": 0.0115,
+   "label_km2": 0.5147,
+   "label_iou": 0.0,
+   "rule_iou": 0.0012320822189500254,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR721|20240521|168",
+   "v2_km2": 1.8524,
+   "label_km2": 0.7414000000000001,
+   "label_iou": 0.013822434875066455,
+   "rule_iou": 0.1447892857817488,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR755|20240916|146",
+   "v2_km2": 0.772,
+   "label_km2": 1.6889,
+   "label_iou": 0.2847674679847225,
+   "rule_iou": 0.06713145663421906,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR756|20240915|124",
+   "v2_km2": 31.7555,
+   "label_km2": 21.6694,
+   "label_iou": 0.5467653958944282,
+   "rule_iou": 0.41870603806692613,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR756|20240916|146",
+   "v2_km2": 1.7876,
+   "label_km2": 1.4789,
+   "label_iou": 0.6305595766984475,
+   "rule_iou": 0.5607610474631751,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR756|20240918|175",
+   "v2_km2": 33.3344,
+   "label_km2": 26.418400000000002,
+   "label_iou": 0.6578697218330999,
+   "rule_iou": 0.5856149618102648,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR756|20240920|22",
+   "v2_km2": 40.465900000000005,
+   "label_km2": 39.537,
+   "label_iou": 0.40771457365633357,
+   "rule_iou": 0.3667771009959667,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR756|20240923|73",
+   "v2_km2": 0.5777,
+   "label_km2": 0.0037,
+   "label_iou": 0.0,
+   "rule_iou": 0.025220308985656872,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR762|20240919|15",
+   "v2_km2": 0.0,
+   "label_km2": 0.0,
+   "label_iou": 0.0,
+   "rule_iou": null,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR762|20240921|44",
+   "v2_km2": 0.0,
+   "label_km2": 0.062400000000000004,
+   "label_iou": 0.0,
+   "rule_iou": 0.0,
+   "flagged": false,
+   "live_like": true
+  },
+  {
+   "unit": "EMSR762|20240925|95",
+   "v2_km2": 8.0718,
+   "label_km2": 17.5319,
+   "label_iou": 0.3308876352265044,
+   "rule_iou": 0.11255312705165443,
+   "flagged": true,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR763|20240925|95",
+   "v2_km2": 64.6699,
+   "label_km2": 28.027800000000003,
+   "label_iou": 0.6188663220269919,
+   "rule_iou": 0.51594652569364,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR771|20241020|117",
+   "v2_km2": 71.1422,
+   "label_km2": 45.5837,
+   "label_iou": 0.599398538204402,
+   "rule_iou": 0.550685106794139,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR771|20241024|168",
+   "v2_km2": 28.4832,
+   "label_km2": 24.6401,
+   "label_iou": 0.7617825050430955,
+   "rule_iou": 0.5298766263120209,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR772|20241030|80",
+   "v2_km2": 719.3311,
+   "label_km2": 571.3199000000001,
+   "label_iou": 0.4653677023893889,
+   "rule_iou": 0.22902724791210044,
+   "flagged": true,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR772|20241030|88",
+   "v2_km2": 15.046000000000001,
+   "label_km2": 14.840800000000002,
+   "label_iou": 0.5130853715374172,
+   "rule_iou": 0.49432720671658725,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR779|20241123|80",
+   "v2_km2": 361.5541,
+   "label_km2": 341.3277,
+   "label_iou": 0.40515064427656744,
+   "rule_iou": 0.21901598399735867,
+   "flagged": true,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR779|20241123|88",
+   "v2_km2": 218.26010000000002,
+   "label_km2": 186.14280000000002,
+   "label_iou": 0.46987864969302046,
+   "rule_iou": 0.18652769252284715,
+   "flagged": true,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR843|20250924|66",
+   "v2_km2": 0.0,
+   "label_km2": 0.0,
+   "label_iou": 0.0,
+   "rule_iou": 0.0,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR843|20250925|168",
+   "v2_km2": 0.0881,
+   "label_km2": 0.1554,
+   "label_iou": 0.3852411388727484,
+   "rule_iou": 0.14081902245706737,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR850|20251123|153",
+   "v2_km2": 14.4313,
+   "label_km2": 11.7439,
+   "label_iou": 0.08499349751040139,
+   "rule_iou": 0.47988987582706427,
+   "flagged": false,
+   "live_like": true
+  },
+  {
+   "unit": "EMSR850|20251124|175",
+   "v2_km2": 18.8743,
+   "label_km2": 12.3609,
+   "label_iou": 0.6311210792809325,
+   "rule_iou": 0.4367655954069035,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR855|20260107|117",
+   "v2_km2": 0.8492000000000001,
+   "label_km2": 0.6951,
+   "label_iou": 0.592275181967598,
+   "rule_iou": 0.24631415585855226,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR856|20260110|153",
+   "v2_km2": 72.4812,
+   "label_km2": 42.735,
+   "label_iou": 0.5883318915801615,
+   "rule_iou": 0.5027400264481825,
+   "flagged": false,
+   "live_like": false
+  },
+  {
+   "unit": "EMSR856|20260111|175",
+   "v2_km2": 7.3201,
+   "label_km2": 16.4415,
+   "label_iou": 0.16852581578352124,
+   "rule_iou": 0.3414150177941661,
+   "flagged": false,
+   "live_like": false
+  }
+ ]
+}
