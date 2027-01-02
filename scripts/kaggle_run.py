@@ -28,12 +28,14 @@ SLOTS = {"data": ["data", "data-b"], "train": ["train-a", "train-b"], "evaluate"
 SLOTS |= {"sweep": ["sweep-a", "sweep-b"], "diagnose": ["diagnose"], "probe": ["probe"]}
 SLOTS |= {"int8_gap": ["int8-gap"], "data_extra": ["data-extra", "data-extra-b"]}
 SLOTS |= {"infer_v2": ["infer-v2", "infer-v2-b"], "tune": ["tune", "tune-b"]}
+SLOTS |= {"evaluate_v2": ["evaluate-v2", "evaluate-v2-b"]}
 INPUTS = {"data": [], "data_extra": [], "train": ["data"], "evaluate": ["data", "train"]}
 INPUTS |= {"diagnose": ["data", "train"], "probe": ["evaluate", "sweep"]}
 INPUTS |= {
     "int8_gap": ["data", "aux_stats_train", "aux_stats_val", "aux_stats_train_rest", "sweep"]
 }
 INPUTS |= {"infer_v2": [*INPUTS["int8_gap"], "diagnose"], "tune": ["infer_v2"]}
+INPUTS |= {"evaluate_v2": ["data", "evaluate", "sweep", "infer_v2"]}
 # = data_aux.PARTS, a test compares them
 AUX = ("timing", "stats_train", "stats_val", "static_train", "static_val")
 AUX += ("optical_train", "optical_val", "stats_train_rest", "static_train_rest", "stats_extra")
@@ -51,6 +53,8 @@ PINNED_FOR = {"probe": {"evaluate": "3e177fb", "sweep": "02389dc"}}
 PINNED_FOR |= {"int8_gap": {"sweep": "4937156"}}  # a1_screen
 PINNED_FOR |= {"infer_v2": {"sweep": "aa5ab14", "diagnose": "40dfedd"}}  # i1_full; val's layers
 PINNED_FOR |= {"tune": {"infer_v2": "4d410b4"}}  # the probabilities of the INT8 that ships
+# v1 INT8, v2 FP32, v2 INT8: the files whose SHA-256 the notebook checks
+PINNED_FOR |= {"evaluate_v2": {"evaluate": "3e177fb", "sweep": "aa5ab14", "infer_v2": "4d410b4"}}
 # the statistics of the sweep's runs (I2-I4 are dropped, their layers no longer mounted) and the
 # tiles of E1. These are mounted once they are pinned: before that, listing them would stop every
 # sweep with "no finished run"
@@ -87,6 +91,10 @@ USES["infer_v2"] += ["kaggle/src/infer_v2.py", "kaggle/infer_v2.ipynb", "configs
 USES["infer_v2"] += ["experiments/dry_fp-i1_full.json"]  # its control
 USES["tune"] = [*USES["probe"], "scripts/tune_postprocess.py", "src/floodlens/experiments.py"]
 USES["tune"] += ["kaggle/src/tune.py", "kaggle/tune.ipynb"]
+USES["evaluate_v2"] = [*USES["infer_v2"], "src/floodlens/experiments.py", "kaggle/src/data_aux.py"]
+USES["evaluate_v2"] += ["kaggle/src/evaluate_v2.py", "kaggle/evaluate_v2.ipynb"]
+USES["evaluate_v2"] += [f"experiments/{f}-i1_full.json" for f in ("infer_v2", "tune")]
+USES["evaluate_v2"] += [f"experiments/eval-v1/{f}.json" for f in ("evaluation", "val_per_tile")]
 for _part in AUX:  # one notebook file, data_aux, in two slots per part
     _slug = f"aux-{_part.replace('_', '-')}"
     SLOTS[f"aux_{_part}"], INPUTS[f"aux_{_part}"] = [_slug, f"{_slug}-b"], ["data"]
@@ -280,6 +288,10 @@ def run(name: str, input_commit: str | None = None, gpu_hours: float = MIN_QUOTA
                     )
                 if name == "tune":
                     shutil.copy(folder / "tune.json", ROOT / "experiments" / "tune-i1_full.json")
+                if name == "evaluate_v2":
+                    to = ROOT / "experiments"
+                    shutil.copy(folder / "evaluate_v2.json", to / "evaluate_v2-i1_full.json")
+                    shutil.copy(folder / "per_tile.json", to / "evaluate_v2-i1_full-per_tile.json")
                 print(f"finished: {folder}")
                 return
             # other code, but there is a checkpoint or earlier runs to go on from

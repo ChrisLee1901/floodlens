@@ -529,3 +529,32 @@ def test_tune_is_a_private_cpu_notebook_on_the_pinned_probabilities(fake, tmp_pa
     assert one["kernel_sources"] == ["someone/floodlens-infer-v2"]
     assert two["kernel_sources"] == ["someone/floodlens-infer-v2", "someone/floodlens-tune"]
     assert (tmp_path / "experiments/tune-i1_full.json").read_text() == "{}"
+
+
+def test_evaluate_v2_mounts_the_pinned_models_and_keeps_every_dev_opening(fake, tmp_path):
+    pins = kaggle_run.PINNED_FOR["evaluate_v2"]
+    assert pins == {"evaluate": "3e177fb", "sweep": "aa5ab14", "infer_v2": "4d410b4"}
+    sources = {"data": "data", "evaluate": "evaluate", "sweep": "sweep-b", "infer_v2": "infer-v2"}
+    for name, slot in sources.items():
+        commit = (pins | kaggle_run.PINNED)[name] + "0" * 33
+        done(f"floodlens-{slot}", fake, progress(name, True, commit=commit))
+    (tmp_path / "experiments").mkdir()
+    fake.quota = 0.0  # CPU
+    log = "opened_at,commit,purpose\nT1,c,look\n"
+    first = progress("evaluate_v2", False) | {"dev_uses.csv": log}
+    end = progress("evaluate_v2", True, session=2, at=LATER) | {"dev_uses.csv": log + "T2,c,look\n"}
+    end |= {"evaluate_v2.json": "{}", "per_tile.json": "[]"}
+    fake.plan = [(["COMPLETE"], first), (["COMPLETE"], end)]
+    kaggle_run.main(["evaluate_v2"])
+    (one, _, args), (two, _, _) = fake.pushed
+    assert [m["id"] for m in (one, two)] == [
+        f"someone/floodlens-evaluate-v2{s}" for s in ("", "-b")
+    ]
+    assert one["code_file"] == "evaluate_v2.ipynb" and one["is_private"]
+    assert not one["enable_gpu"] and "--accelerator" not in args
+    assert one["kernel_sources"] == [f"someone/floodlens-{s}" for s in sources.values()]
+    assert two["kernel_sources"] == [*one["kernel_sources"], one["id"]]
+    experiments = tmp_path / "experiments"
+    assert (experiments / "evaluate_v2-i1_full.json").read_text() == "{}"
+    assert (experiments / "evaluate_v2-i1_full-per_tile.json").read_text() == "[]"
+    assert (experiments / "dev_uses.csv").read_text() == log + "T2,c,look\n"
