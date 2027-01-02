@@ -18,7 +18,7 @@ Mọi điểm là IoU của lớp lũ. Nhiều nhãn do chuyên viên vẽ từ 
 | `change_rule`, thô | 0,215 | 0,276 | 0,321 | 19,34% / 2,80% |
 | Otsu, thô | 0,072 | 0,086 | 0,102 | 29,56% / 5,16% |
 
-Báo nhầm luôn đếm sau luật độ dốc và diện tích, kể cả với baseline. Số 0,19% của v2 tính trên mọi điểm ảnh, số 0,21% của GFM chỉ trên điểm GFM có chấm, nên hai số không so ngang được. GFM là sản phẩm Global Flood Monitoring của Copernicus; `change_rule` là luật ngưỡng trên mức giảm tán xạ ngược. Bản đồ chạy thật mà v2 thay, `change_rule` sau các luật, chưa được chấm trên `vn_dev`; chỉ biết số thô 0,276.
+Báo nhầm luôn đếm sau luật độ dốc và diện tích, kể cả với baseline. Số 0,19% của v2 tính trên mọi điểm ảnh, số 0,21% của GFM chỉ trên điểm GFM có chấm, nên hai số không so ngang được. GFM là sản phẩm Global Flood Monitoring của Copernicus; `change_rule` là luật ngưỡng trên mức giảm tán xạ ngược. Bản đồ chạy thật mà v2 thay, `change_rule` sau các luật, chưa được chấm trên `vn_dev`; chỉ biết số thô 0,276. Các lượt đo mùa khô của v2 dùng ảnh Huế mùa thu 2025, có thể thuộc những ngày lũ của `vn_test`, làm nền thống kê (xem model card).
 
 **Chỗ v2 thua hoặc chưa chứng minh được là hơn:**
 

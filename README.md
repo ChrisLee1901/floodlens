@@ -18,7 +18,7 @@ All scores are flood IoU. Many labels were drawn by analysts from the same Senti
 | `change_rule`, raw | 0.215 | 0.276 | 0.321 | 19.34% / 2.80% |
 | Otsu, raw | 0.072 | 0.086 | 0.102 | 29.56% / 5.16% |
 
-False alarms are always counted after the slope and size rules, also for the baselines. The 0.19% of v2 is over all pixels and the 0.21% of GFM only over the pixels it judged, so the two are not like for like. GFM is the Copernicus Global Flood Monitoring product; `change_rule` is a threshold on the drop in backscatter. The live map v2 replaces, `change_rule` after the rules, was not scored on `vn_dev`; only the raw 0.276 is known.
+False alarms are always counted after the slope and size rules, also for the baselines. The 0.19% of v2 is over all pixels and the 0.21% of GFM only over the pixels it judged, so the two are not like for like. GFM is the Copernicus Global Flood Monitoring product; `change_rule` is a threshold on the drop in backscatter. The live map v2 replaces, `change_rule` after the rules, was not scored on `vn_dev`; only the raw 0.276 is known. The v2 dry-season runs used autumn-2025 Hue imagery, possibly from days of the `vn_test` flood, as statistics background (see the model card).
 
 **Where v2 loses or is not proven better:**
 
