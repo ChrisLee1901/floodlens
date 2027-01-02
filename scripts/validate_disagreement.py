@@ -8,6 +8,7 @@ The limits are those of the ADR, fixed before any run.
 
 import argparse
 import json
+import pickle
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
@@ -68,7 +69,7 @@ def verdict_b(rows: list[dict]) -> dict:
 
 
 def relative_orbit(product: str) -> int:
-    offset = {"S1A": 73, "S1B": 27}[product[:3]]
+    offset = {"S1A": 73, "S1B": 27, "S1C": 172}[product[:3]]
     return (int(product.split("_")[6]) - offset) % 175 + 1
 
 
@@ -100,7 +101,15 @@ def part_a(infer: Path, data_dir: Path, out: Path) -> None:
         np.load(infer / "aux" / "val.npz") as aux,
         np.load(data_dir / "val.npz") as tiles,
     ):
-        for i, name in enumerate(sorted(probs.files), 1):
+        # a run cut off (low memory) goes on from the last 50 tiles
+        state = Path("runs/validate-a.part.pkl")
+        names = sorted(probs.files)
+        start = 0
+        if state.exists():
+            start, kept_sums, kept_pairs = pickle.loads(state.read_bytes())
+            sums.update(kept_sums)
+            pairs.update(kept_pairs)
+        for i, name in enumerate(names[start:], start + 1):
             label, valid, slope, permanent, cropland = aux[name]
             valid = valid == 1
             ctx = context.Context(
@@ -135,8 +144,9 @@ def part_a(infer: Path, data_dir: Path, out: Path) -> None:
                 (ours & truth & labelled).sum(),
                 ((ours | truth) & labelled).sum(),
             ]
-            if i % 100 == 0:
-                print(f"{i}/{len(probs.files)}", flush=True)
+            if i % 50 == 0:
+                state.write_bytes(pickle.dumps((i, dict(sums), pairs)))
+                print(f"{i}/{len(names)}", flush=True)
 
     units = []
     for key, (both, either, ours_px, truth_px, hit, union) in sorted(sums.items()):
