@@ -1,8 +1,8 @@
 # Model card: unet-r18-v1
 
-Water segmentation from a pair of Sentinel-1 images, before and after. It is a research model for a personal project, **not a warning system**. Replaced as the live model by [floodlens-v2](model-card.md).
+Water segmentation from a pair of Sentinel-1 images, before and after. It is a research model for a personal project, **not a warning system**. It was released but **never run live**: until [floodlens-v2](model-card.md), its successor, the live map was `change_rule` with the slope, size and seasonal rules.
 
-- **Release:** [`model-unet-r18-v1`](https://github.com/ChrisLee1901/floodlens/releases/tag/model-unet-r18-v1). Model that ran live: `model-int8.onnx` (14.5 MB, SHA-256 `4ccd00064f9fb20d0768dcf97580e5851fec4cd17d552bc3d1a19ec20361eb4a`). Also published: `model-fp32.onnx` (57 MB, SHA-256 `6466c0cd5e3c0a8f8842cb3a19a9057f42567773d27e7242cd29b941ce2752b6`).
+- **Release:** [`model-unet-r18-v1`](https://github.com/ChrisLee1901/floodlens/releases/tag/model-unet-r18-v1). Model meant for live runs: `model-int8.onnx` (14.5 MB, SHA-256 `4ccd00064f9fb20d0768dcf97580e5851fec4cd17d552bc3d1a19ec20361eb4a`). Also published: `model-fp32.onnx` (57 MB, SHA-256 `6466c0cd5e3c0a8f8842cb3a19a9057f42567773d27e7242cd29b941ce2752b6`).
 - **Architecture:** U-Net with a ResNet18 encoder, ONNX opset 17, INT8 static quantization (per channel).
 - **Input:** `[N, 4, 512, 512]` float32: `pre_vv, pre_vh, post_vv, post_vh`, linear backscatter turned into dB, clipped to -35..5 dB, then standardised by the per-band mean and standard deviation in `src/floodlens/preprocess.py` (not min-max scaled). **Output:** `[N, 3, 512, 512]` logits (land, permanent water, flood).
 - **Training record:** [public Kaggle notebook](https://www.kaggle.com/code/danhthin/floodlens-train-a) (log, curves, metrics), code at commit `b5b2003`, seed 0, 20 epochs, two T4.
@@ -32,7 +32,7 @@ Flood IoU is pooled over pixels. Intervals are 95% bootstrap intervals, from [`e
 
 On the pixels GFM judged, `vn_dev` flood IoU is: v1 FP32 0.392, v1 INT8 0.391, GFM 0.364, `change_rule` 0.321, Otsu 0.102. v1 INT8 minus GFM is +0.027, paired 95% interval -0.020 to +0.083: there is no evidence that the model beats GFM. The `val` tiles have no GFM layer. The `change_rule` thresholds were also tuned on `val`.
 
-**The map v1 served scores lower on `vn_dev`: 0.303 (0.192 to 0.392)**, against 0.359 for the raw decision (and 0.335 against GFM's 0.364 on the pixels GFM judged). The slope, size and permanent water rules cost 0.055 there, by cutting recall from 0.49 to 0.39. Measured on 2027-01-02 ([`experiments/evaluate_v2-i1_full.json`](../experiments/evaluate_v2-i1_full.json)).
+**With its release post-processing v1 scores lower on `vn_dev`: 0.303 (0.192 to 0.392)**, against 0.359 for the raw decision (and 0.335 against GFM's 0.364 on the pixels GFM judged). The slope, size and permanent water rules cost 0.055 there, by cutting recall from 0.49 to 0.39. Measured on 2027-01-02 ([`experiments/evaluate_v2-i1_full.json`](../experiments/evaluate_v2-i1_full.json)).
 
 Read `vn_dev` with care: the table scores the raw decision, not the post-processed map; all its tiles come from one event and many are neighbours, so the intervals are probably too narrow (ADR 0007); and it had already been scored three times on earlier models in Phase 0 (ADR 0011), so it is not a fresh test.
 

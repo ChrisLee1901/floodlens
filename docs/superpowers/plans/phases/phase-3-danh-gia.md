@@ -34,6 +34,7 @@ Xong phase thì cập nhật dòng Trạng thái trong CLAUDE.md và tự merge 
 
 - [ ] Đề cương ghi: SHA-256, ngưỡng, hậu xử lý của **cả v1 và v2**; v2 là model chính, v1 chỉ để đo Phase 2B có ích thật không (không có v2 thì v1 là chính); danh sách 25 ô `vn_test`; chỉ số chính là flood IoU gộp, kèm riêng AOI05 và AOI06 (các AOI khác gần như nằm trong hai vùng này); baseline Otsu VH, `change_rule`, GFM; bootstrap theo tile; điều sẽ kết luận nếu khoảng tin cậy của hiệu số chứa 0 ("chưa đủ bằng chứng model tốt hơn").
 - [ ] Ghi rõ điều đã biết trước: 23/25 ô nằm trong vùng AOI05/AOI06 đã được xem khi thử baseline ngày 28/12/2026; model chưa từng được train trên ô nào, kể cả ngày khác (`dry_train` không lấy vùng Huế). Vùng Huế có trong `dry_eval`, chỉ để đo báo nhầm mùa khô. Vùng được chọn theo loại nhãn, không theo điểm. README lặp lại câu này.
+- [ ] Ghi thêm vào đề cương và cạnh kết quả: các lượt `dry_fp` của v2 ở Phase 2B đã dùng lượt Sentinel-1 mùa mưa 2025 ở Huế làm nền thống kê (2025-10-23, 10-26, 12-10, 12-19), trong đó 2025-10-26 có thể là ảnh "trước" của `vn_test`; không dùng nhãn hay điểm của `vn_test` (`data/README.md`).
 - [ ] GFM lấy bằng `fetch_gfm.py` (Task 0.2). Điều khoản không cho dùng thì bỏ baseline này và nói rõ.
 - [ ] `evaluate.py` từ chối đọc `vn_test` nếu thiếu cờ `--unlock` và tag `protocol-v1` chưa có trên GitHub. Test cả hai trường hợp.
 - [ ] Gắn và push tag `protocol-v1`.

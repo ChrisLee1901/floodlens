@@ -63,12 +63,12 @@ Gọi U là số giờ phiên của một lượt v1, đọc từ `metrics.csv`.
 
 **Interfaces** (`macro_flood_iou` đã có từ Task 2.3): `macro_flood_iou(per_event: dict[str, ndarray (n_tiles, 4, 4)], min_flood_px=10_000, min_tiles=3) -> float`; `paired_event_ci(a, b, n=2000, seed=0, level=0.90) -> tuple[float, float]`; `verdict(diff, ci, dry_fp_new, dry_fp_old) -> Literal["keep", "drop"]`.
 
-- [ ] Test: activation thiếu điểm lũ bị bỏ khỏi trung bình, không tính là 0; hai model giống hệt cho hiệu 0; tăng 0,009 thì `drop`; cận dưới bằng 0 thì `drop`; `dry_fp_raw` 4,9% → 5,1% thì `drop`, 8% → 7% thì qua, 8% → 8,1% thì `drop`.
-- [ ] `sweep.py` nhận danh sách cấu hình, xếp hàng cho hai GPU, tiếp tục được sau khi hết phiên.
-- [ ] Lưu xác suất của v1 trên toàn bộ `val` để các phép đo sau không tốn GPU.
-- [ ] `diagnose.py` tính điểm tăng thêm nếu sửa hoàn hảo từng loại lỗi: ngưỡng tốt nhất cho từng activation; nước thường xuyên lấy từ nhãn; bỏ dải biên 2 điểm ảnh; bỏ hết báo nhầm trên đất trồng; bỏ cụm nhỏ. Kèm điểm theo lớp phủ đất (lấy WorldCover cho `val` ngay ở task này, kèm độ dốc từ lớp DEM của GEOID và JRC để 2B.6 dùng) và số ngày giữa ảnh trước và ảnh sau.
-- [ ] Vẽ đường học: `M0` với 750, 1.500, 3.000 tile. Từ 1.500 lên 3.000 còn tăng ≥ 0,010 thì bật thí nghiệm E1.
-- [ ] Ghi `docs/experiments.md`: ba loại lỗi tốn điểm nhất. Ý nào ở dưới không chạm tới ba loại này thì hạ xuống cuối vòng của nó.
+- [x] Test: activation thiếu điểm lũ bị bỏ khỏi trung bình, không tính là 0; hai model giống hệt cho hiệu 0; tăng 0,009 thì `drop`; cận dưới bằng 0 thì `drop`; `dry_fp_raw` 4,9% → 5,1% thì `drop`, 8% → 7% thì qua, 8% → 8,1% thì `drop`.
+- [x] `sweep.py` nhận danh sách cấu hình, xếp hàng cho hai GPU, tiếp tục được sau khi hết phiên.
+- [x] Lưu xác suất của v1 trên toàn bộ `val` để các phép đo sau không tốn GPU.
+- [x] `diagnose.py` tính điểm tăng thêm nếu sửa hoàn hảo từng loại lỗi: ngưỡng tốt nhất cho từng activation; nước thường xuyên lấy từ nhãn; bỏ dải biên 2 điểm ảnh; bỏ hết báo nhầm trên đất trồng; bỏ cụm nhỏ. Kèm điểm theo lớp phủ đất (lấy WorldCover cho `val` ngay ở task này, kèm độ dốc từ lớp DEM của GEOID và JRC để 2B.6 dùng) và số ngày giữa ảnh trước và ảnh sau. (Độ dốc đọc từ Planetary Computer, không từ lớp DEM của GEOID; `docs/experiments.md`, "Lệch so với plan".)
+- [x] Vẽ đường học: `M0` với 750, 1.500, 3.000 tile. Từ 1.500 lên 3.000 còn tăng ≥ 0,010 thì bật thí nghiệm E1.
+- [x] Ghi `docs/experiments.md`: ba loại lỗi tốn điểm nhất. Ý nào ở dưới không chạm tới ba loại này thì hạ xuống cuối vòng của nó.
 
 ### Task 2B.2: Đầu vào và tiền xử lý 🤖
 
@@ -85,17 +85,19 @@ Sửa khi làm (2026-12-31): thống kê cần quỹ đạo và ngày chụp nê
 | **I3** | Độ dốc và HAND | Trái chiều: +0,024 (preprint 2026) so với gần 0 ở ba nguồn khác |
 | **I4** | Ảnh quang học trước lũ (Sentinel-2: B3, B8, B11) | Cùng bộ GEOID (2026): 0,521 so với 0,494 khi chỉ có radar. Đắt nhất về dữ liệu |
 
-- [ ] Test: `reference_stats` không nhận lượt nào sau `before` hoặc cách dưới 12 ngày; dưới 4 lượt thì trả `None`; độ lệch chuẩn có sàn 0,5 dB để z-score không nổ; thứ tự kênh đọc từ `inputs.toml`.
-- [ ] Đo trước trên 50 tile: thời gian và dung lượng đọc 6-10 lượt mỗi tile từ Planetary Computer bằng notebook CPU. Dự kiến vượt 10 giờ cho 1.000 tile thì giảm còn 4 lượt trải đều; vẫn vượt thì chạy nhiều phiên và tối ưu cách đọc, không bỏ I1 chỉ vì chậm (ADR 0004).
-- [ ] Dựng dữ liệu phụ cho 1.000 tile sàng lọc, `val`, `dry_train`, `dry_eval`, `vn_dev`. Sau sàng lọc mới dựng phần `train` còn lại, chỉ cho ý đi tiếp. Tile `val` thiếu lớp phụ thì loại khỏi **cả hai** phía khi chấm (chấm lại từ xác suất đã lưu, không train lại). Tile `train` thiếu thì chỉ bỏ ở phía ý mới, vẫn dùng lại lượt train của `M0`. Ghi số lượng; thiếu quá 2% ở `train` hoặc 10% ở `val` thì bỏ ý đó. Output mỗi notebook dưới 20 GB, vượt thì tách.
-- [ ] Khi dựng I1, lưu thêm đúng 2 lượt lẻ mỗi tile (một lượt 12-60 ngày, một lượt 61-365 ngày) cho E3.
-- [ ] z-score cắt về [-5, 5]. Kênh không phải dB lưu uint8 theo khoảng `min`, `max` ghi riêng từng kênh trong `inputs.toml`; test đổi đi đổi lại sai không quá một bậc.
+- [x] Test: `reference_stats` không nhận lượt nào sau `before` hoặc cách dưới 12 ngày; dưới 4 lượt thì trả `None`; độ lệch chuẩn có sàn 0,5 dB để z-score không nổ; thứ tự kênh đọc từ `inputs.toml`.
+- [x] Đo trước trên 50 tile: thời gian và dung lượng đọc 6-10 lượt mỗi tile từ Planetary Computer bằng notebook CPU. Dự kiến vượt 10 giờ cho 1.000 tile thì giảm còn 4 lượt trải đều; vẫn vượt thì chạy nhiều phiên và tối ưu cách đọc, không bỏ I1 chỉ vì chậm (ADR 0004). (Làm: 48 tile, 2,5 giây mỗi tile với 16 luồng; không phải giảm số lượt.)
+- [x] Dựng dữ liệu phụ cho 1.000 tile sàng lọc, `val`, `dry_train`, `dry_eval`, `vn_dev`. Sau sàng lọc mới dựng phần `train` còn lại, chỉ cho ý đi tiếp. Tile `val` thiếu lớp phụ thì loại khỏi **cả hai** phía khi chấm (chấm lại từ xác suất đã lưu, không train lại). Tile `train` thiếu thì chỉ bỏ ở phía ý mới, vẫn dùng lại lượt train của `M0`. Ghi số lượng; thiếu quá 2% ở `train` hoặc 10% ở `val` thì bỏ ý đó. Output mỗi notebook dưới 20 GB, vượt thì tách. (Lớp phụ của `vn_dev` dựng sau, trong `evaluate_v2`. Mức 2% ở `train` nới thành 5% cho I1, ADR 0015.)
+- [x] Khi dựng I1, lưu thêm đúng 2 lượt lẻ mỗi tile (một lượt 12-60 ngày, một lượt 61-365 ngày) cho E3.
+- [x] z-score cắt về [-5, 5]. Kênh không phải dB lưu uint8 theo khoảng `min`, `max` ghi riêng từng kênh trong `inputs.toml`; test đổi đi đổi lại sai không quá một bậc.
 - [x] WorldCover là bản đồ 2020-2021 nên lũ trong hai năm đó có thể đã lẫn vào lớp này: báo mức tăng của I2 riêng cho sự kiện sau 2021.
-- [ ] I4 chỉ lấy ảnh ghép chụp **trước** sự kiện. Chạy thật có 4 vùng cố định nên ghép sẵn một lần mỗi mùa, có che mây; `vn_dev` cũng phải dùng đúng cách ghép này, không dùng ảnh S2 của GEOID.
-- [ ] Sàng lọc I1, I2, I3, I4 → tối đa 2 ý → xác nhận riêng từng ý, rồi thử gộp nếu cả hai được giữ. Gộp không hơn ý tốt nhất thì lấy ý đơn.
+- [ ] I4 chỉ lấy ảnh ghép chụp **trước** sự kiện. Chạy thật có 4 vùng cố định nên ghép sẵn một lần mỗi mùa, có che mây; `vn_dev` cũng phải dùng đúng cách ghép này, không dùng ảnh S2 của GEOID. (Làm một phần: cửa sổ thời gian có test và đã dựng cho tile sàng lọc; phần ghép cho 4 vùng chạy thật và cho `vn_dev` không làm vì I4 bị bỏ sau sàng lọc.)
+- [x] Sàng lọc I1, I2, I3, I4 → tối đa 2 ý → xác nhận riêng từng ý, rồi thử gộp nếu cả hai được giữ. Gộp không hơn ý tốt nhất thì lấy ý đơn. (Không chạy lượt gộp I1+I2: vòng chạm trần 5U. Lấy ý đơn tốt nhất, I1.)
 - [x] Chi phí chạy thật: thống kê nhiều ngày và lớp phụ lưu sẵn theo vùng, quỹ đạo, tháng trong Release `aux-<vùng>`, gồm cả tháng 10 và 11/2025 cho phần phát lại. Tổng thời gian 4 vùng trên runner có mục tiêu ≤ 20 phút; chậm hơn thì tối ưu hoặc chia job, không bỏ ý chỉ vì chậm (ADR 0004).
 - [x] Thiếu lớp phụ khi chạy thật: dùng `change_rule`, trạng thái `low_confidence`, lý do `aux_missing`. Không điền 0 rồi chạy tiếp. Test trường hợp này.
-- [ ] Mở `vn_dev` lần 1.
+- [ ] Mở `vn_dev` lần 1. (**Bỏ qua**, không mở. Xem "Sửa khi làm" ở dưới.)
+
+Sửa khi làm (ghi 2027-01-02): trong ba lần mở `vn_dev` theo luật 5, lần 1 (sau 2B.2) đã bị bỏ qua và lúc đó không ghi lại; lần 2 (sau 2B.5) bị hủy vì thầy không qua cổng; lượt duy nhất có điểm của phase là lần thứ ba, cho bản cuối.
 
 ### Task 2B.3: Kiến trúc 🤖
 
@@ -118,9 +120,9 @@ Sửa khi làm (2026-12-31): thống kê cần quỹ đạo và ngày chụp nê
 | CPUBone-B1 | 11,5 MB | 197 / 279 ms |
 | MobileNetV4-Conv-M | 11,8 MB | 184 / 146 ms |
 
-- [ ] Test mỗi model: nhận đúng số kênh, ra `[N,3,512,512]`; encoder 3 kênh đổi sang `4+K` kênh bằng cách lặp trọng số và chia theo số kênh.
-- [ ] **Trước khi train A1:** xuất ONNX opset 17 (`dynamo=False`), chạy bằng `onnxruntime` CPU và `onnxruntime-web` WASM, INT8 < 25 MB, ≤ 3 giây/tile. CPUBone có attention và InstanceNorm nên rủi ro lượng tử cao hơn mạng thuần tích chập: đo thêm chênh lệch FP32/INT8 sau lượt sàng lọc, mất quá 0,03 `val_macro` khi chưa sửa gì thì chuyển sang A1b.
-- [ ] Bản chạy thật: A1 luôn được chạy bước xác nhận, trừ khi hỏng bước xuất hoặc lượng tử (khi đó dùng A1b theo cùng luật). A1 thay A0 khi đạt luật 3, hoặc khi cận dưới khoảng tin cậy > -0,01 và bản INT8 nhanh hơn INT8 của A0 ≥ 20% trên runner GitHub, 4 luồng, trung vị 20 lần. Số đo trên máy cá nhân cho thấy điều kiện tốc độ có thể không đạt; khi đó A1 chỉ thắng bằng độ chính xác. Còn lại giữ A0. Task này không train A2.
+- [x] Test mỗi model: nhận đúng số kênh, ra `[N,3,512,512]`; encoder 3 kênh đổi sang `4+K` kênh bằng cách lặp trọng số và chia theo số kênh.
+- [x] **Trước khi train A1:** xuất ONNX opset 17 (`dynamo=False`), chạy bằng `onnxruntime` CPU và `onnxruntime-web` WASM, INT8 < 25 MB, ≤ 3 giây/tile. CPUBone có attention và InstanceNorm nên rủi ro lượng tử cao hơn mạng thuần tích chập: đo thêm chênh lệch FP32/INT8 sau lượt sàng lọc, mất quá 0,03 `val_macro` khi chưa sửa gì thì chuyển sang A1b. (`onnxruntime-web` WASM đo trên Node, chưa đo trong trình duyệt thật.)
+- [ ] Bản chạy thật: A1 luôn được chạy bước xác nhận, trừ khi hỏng bước xuất hoặc lượng tử (khi đó dùng A1b theo cùng luật). A1 thay A0 khi đạt luật 3, hoặc khi cận dưới khoảng tin cậy > -0,01 và bản INT8 nhanh hơn INT8 của A0 ≥ 20% trên runner GitHub, 4 luồng, trung vị 20 lần. Số đo trên máy cá nhân cho thấy điều kiện tốc độ có thể không đạt; khi đó A1 chỉ thắng bằng độ chính xác. Còn lại giữ A0. Task này không train A2. (Đã chạy xác nhận nhưng không ra kết quả: loss NaN từ epoch 8, vòng chạm trần nên không chạy lại. Giữ A0 vì A1 chưa xác nhận được. Chưa so tốc độ A1 với A0 trên runner GitHub.)
 
 ### Task 2B.4: Cách huấn luyện 🤖
 
@@ -144,11 +146,11 @@ Sửa khi làm (2026-12-31): thống kê cần quỹ đạo và ngày chụp nê
 - [x] Dựng A2 bằng `terratorch` (`terramind_v1_small`, modality `S1RTC`). (Thực tế: dùng ViT-S/16 của `timm` nạp trọng số TerraMind-1.0-small của IBM thay cho `terratorch`, vì nó cần numpy >= 2.2 mà Kaggle không có; nhánh tích chập nhận cả 8 kênh. `docs/experiments.md`, mục 2B.5.) Lớp nhúng là `nn.Linear` trên patch trải phẳng theo thứ tự (hàng, cột, kênh): đổi trọng số về (384,16,16,2), nối hai bản theo trục kênh thành (384,16,16,4), chia 2, rồi trải phẳng lại. Nối thẳng hai ma trận là **sai thứ tự** mà không báo lỗi. Test: đầu vào có cặp trước = cặp sau phải cho token bằng model gốc 2 kênh, sai số ≤ 1e-5. Chuẩn hóa theo S1RTC của TerraMind, đọc từ `terratorch`. Lấy 4 tầng token dựng tháp đặc trưng cho decoder U-Net; kênh phụ qua một nhánh tích chập nhỏ rồi nối vào decoder. Tốc độ học encoder thấp hơn decoder 10 lần.
 - [x] Train A2 bằng đúng dữ liệu, đầu vào và công thức cuối của 2B.4, 1 lượt. Thầy = lượt này, suy luận có lật/xoay 4 hướng.
 - [x] **Cổng, chỉ dùng `val`:** `val_macro` của thầy trừ `val_macro` của bản cuối 2B.4 (FP32, argmax thô, không lật/xoay) phải ≥ 0,015. Không đạt thì bỏ phần còn lại của task và ghi lại. Đây là điều kiện để đáng chưng cất, không phải bằng chứng A2 tốt hơn. (Kết quả 2027-01-01: không đạt, 0,4004 so với 0,4132; các step dưới bỏ.)
-- [ ] Qua cổng rồi mới dựng ô không nhãn và lưu xác suất của thầy (uint8) trên `train` và ô không nhãn; biến đổi hình học cùng lúc với ảnh.
-- [ ] Ảnh không nhãn: 500 ô 1024 x 1024 mùa mưa từ Planetary Computer ở Thái Lan, Campuchia, Lào, Myanmar, Philippines, Bangladesh. **Không lấy Việt Nam** và không lấy ô trong 200 km quanh Việt Nam (luật cứng 2). Danh sách ghi vào `data/unlabeled.csv` trước khi thầy chấm. Có đủ kênh như đầu vào đã chọn.
-- [ ] Học trò: 0,5 mất mát nhãn thật + 0,5 KL với xác suất của thầy trên tile có nhãn; chỉ KL trên ô không nhãn, bỏ điểm ảnh thầy tự tin dưới 0,8. Thầy nhìn ảnh gốc, học trò nhìn ảnh đã biến đổi mạnh.
-- [ ] Test: không ô không nhãn nào giao về không gian với tile `val`, `vn_dev`, `vn_test`, `dry_eval`, bất kể ngày chụp; tọa độ mọi ô không nhãn thỏa luật 200 km; thầy không nhận gradient.
-- [ ] Xác nhận theo luật 3: học trò chưng cất so với cùng kiến trúc không chưng cất. Mở `vn_dev` lần 2.
+- [ ] Qua cổng rồi mới dựng ô không nhãn và lưu xác suất của thầy (uint8) trên `train` và ô không nhãn; biến đổi hình học cùng lúc với ảnh. (Không làm: cổng không đạt.)
+- [ ] Ảnh không nhãn: 500 ô 1024 x 1024 mùa mưa từ Planetary Computer ở Thái Lan, Campuchia, Lào, Myanmar, Philippines, Bangladesh. **Không lấy Việt Nam** và không lấy ô trong 200 km quanh Việt Nam (luật cứng 2). Danh sách ghi vào `data/unlabeled.csv` trước khi thầy chấm. Có đủ kênh như đầu vào đã chọn. (Không làm: cổng không đạt.)
+- [ ] Học trò: 0,5 mất mát nhãn thật + 0,5 KL với xác suất của thầy trên tile có nhãn; chỉ KL trên ô không nhãn, bỏ điểm ảnh thầy tự tin dưới 0,8. Thầy nhìn ảnh gốc, học trò nhìn ảnh đã biến đổi mạnh. (Không làm: cổng không đạt.)
+- [ ] Test: không ô không nhãn nào giao về không gian với tile `val`, `vn_dev`, `vn_test`, `dry_eval`, bất kể ngày chụp; tọa độ mọi ô không nhãn thỏa luật 200 km; thầy không nhận gradient. (Không làm: cổng không đạt.)
+- [ ] Xác nhận theo luật 3: học trò chưng cất so với cùng kiến trúc không chưng cất. Mở `vn_dev` lần 2. (Không làm: cổng không đạt; không mở `vn_dev` lần 2.)
 
 ### Task 2B.6: Suy luận và hậu xử lý 🤖
 
@@ -173,4 +175,4 @@ Sửa khi làm (2027-01-01, ADR 0016): ngưỡng lũ chọn theo F-beta β² = 2
 - [x] Mở `vn_dev` lần 3 với bản INT8 cuối, cả v1 và v2. Áp luật 5.
 - [x] Bảng tổng trong `docs/experiments.md`: từng bước từ v1 tới v2, mỗi bước đóng góp bao nhiêu, khoảng tin cậy, giờ GPU; danh sách ý đã thử mà thua. Ghi rõ `val` đã dùng để chọn nên điểm `val` lạc quan.
 - [x] Subagent `opus` tính lại bảng từ `experiments/runs.csv` và ma trận nhầm lẫn thô.
-- [ ] Phát hành `model-floodlens-v2` (ONNX, SHA-256, model card, mục `production.json` gồm `inputs` và `postprocess` của v2). Không ý nào được giữ thì không phát hành v2: v1 đi tiếp sang Phase 3 và README nói thẳng.
+- [ ] Phát hành `model-floodlens-v2` (ONNX, SHA-256, model card, mục `production.json` gồm `inputs` và `postprocess` của v2). Không ý nào được giữ thì không phát hành v2: v1 đi tiếp sang Phase 3 và README nói thẳng. (Làm sau khi merge vào `main`.)

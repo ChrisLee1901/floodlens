@@ -66,3 +66,12 @@ Code và plan lệch nhau ở vài chỗ mà nếu để tới lúc có số m�
 
 - Chạy thật không tự tính thống kê nhiều ngày: chỉ đọc file dựng sẵn theo vùng, quỹ đạo, tháng. Tháng chưa dựng thì lùi về `change_rule`, `aux_missing`.
 - Đo thời gian và RAM của v2 trên bốn lượt tháng 12/2026 (`V2_PASSES` trong `scripts/probe_live.py`), không dùng lượt tháng 6/2026: 365 ngày nền của tháng 12/2026 bắt đầu từ 01/12/2025, nên không đọc ảnh mùa lũ 2025 của `vn_test`. Vì khác lượt ảnh nên số đo không so thẳng được với v1.
+
+## Bổ sung (2027-01-02, sau khi đã có kết quả `vn_dev` của v2)
+
+Tiền đề "bản đồ đang chạy thật" ở bổ sung trước là **sai** đối với v1. Trên `main`, `src/floodlens/pipeline.py` chỉ chạy `change_rule`; `models/production.json` trỏ tới v1 nhưng chưa code nào đọc để chạy. v1 chưa từng chạy thật. v2 là model đầu tiên chạy thật và thay `change_rule` kèm các luật, không thay v1.
+
+- **Phép so giữ nguyên, không đổi:** cả hai model qua cùng loại hậu xử lý lúc phát hành, chốt ở commit `9837367` trước khi mở `vn_dev`. Tên đúng của vế kia là "v1 với hậu xử lý lúc phát hành (chưa từng chạy thật)".
+- Nếu so với v1 quyết định thô (0,3587) thì v2 (0,3265) thấp hơn 0,0322, quá mức 0,02, và **đã bị chặn**.
+- Bản đồ chạy thật mà v2 thay (`change_rule` kèm các luật) chưa được chấm trên `vn_dev`; chỉ có `change_rule` thô, 0,2757. Không mở lại `vn_dev` để đo.
+- Không số nào và không quyết định nào đổi.

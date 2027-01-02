@@ -21,6 +21,8 @@ Luật giữ/bỏ: `docs/superpowers/plans/phases/phase-2b-toi-uu.md`, mục "Lu
 ## Lệch so với plan
 
 - Lớp phủ đất và độ dốc cho `val` đọc từ Planetary Computer, giống lúc chạy thật, không dùng DEM của GEOID. Trên 4 tile: hai nguồn DEM cho mặt nạ "dốc > 5°" trùng nhau 97,8-99,5% điểm ảnh.
+- **`vn_dev`:** plan định mở ba lần có điểm. Lần 1 (sau 2B.2) đã bỏ qua: không mở, và lúc đó không ghi lại. Lần 2 (sau 2B.5) bị hủy vì thầy không qua cổng. Lượt duy nhất có điểm của phase là lần thứ ba, cho bản cuối (2B.6). Vì bỏ lần 1, I1 không được chặn bằng `vn_dev` trước khi các vòng sau dựng lên nó.
+- **`dry_fp` của v2 dùng lượt ảnh mùa mưa 2025 ở Huế làm nền** (ghi ngày 2027-01-02, sau khi có kết quả). Thống kê nhiều ngày của `hue_20260115` dùng lượt 2025-10-23 và 2025-12-10; của `hue_20260617` dùng 2025-10-26 và 2025-12-19. Áp cho mọi lượt `dry_fp` của model đầu vào I1, gồm các cổng của v2: `dry_fp-i1_full.json`, `infer_v2-i1_full.json`, `tune-i1_full.json`. 15 trong 25 ô `vn_test` nằm trong vùng Huế. Lượt 2025-10-26 có thể là ảnh "trước" của `vn_test` (chưa kiểm); GEOID ghi trận lũ đó bắt đầu từ 2025-10-25 nên ảnh này có thể đã có nước lũ. Không dùng nhãn hay điểm nào của `vn_test`, và không train trên các lượt này.
 
 ## 2B.1: đường học
 
@@ -56,6 +58,10 @@ Số mô tả thêm, không dùng để quyết:
 - Cặp ảnh cách nhau > 200 ngày: flood IoU gộp 0,41; ≤ 60 ngày (giống lúc chạy thật): 0,55.
 - Đất trồng: 0,56; nước và đất ngập nước: 0,25; cây: 0,15; đô thị: 0,12. Dốc > 5°: 0,18.
 - E0: trọng số thường 0,3783, EMA 0,3776. Coi như bằng nhau, giữ EMA.
+
+## 2B.2: đo trước thời gian đọc thống kê nhiều ngày (2026-12-31)
+
+Notebook CPU của Kaggle, 48 tile (3 nhóm 16 tile, lấy rải đều trong tile sàng lọc), mỗi tile tối đa 8 lượt ảnh cộng 2 lượt lẻ: 4,3 / 3,0 / 2,5 giây mỗi tile với 4 / 8 / 16 luồng; với 16 luồng khoảng 124 MB tải về và 5,9 MB lưu mỗi tile. 851 tile sàng lọc ước tính 0,6 giờ, xa mức 10 giờ, nên giữ 8 lượt và 16 luồng.
 
 ## 2B.2: sàng lọc I1-I4 (2026-12-31)
 
@@ -232,7 +238,7 @@ Kaggle CPU (`experiments/evaluate_v2-i1_full.json`, số đếm từng tile ở 
 | Bản | Flood IoU gộp | Precision | Recall | IoU trên điểm GFM có chấm |
 |---|---|---|---|---|
 | v1 INT8, quyết định thô (đối chứng) | 0,3587 | 0,5706 | 0,4913 | 0,3910 |
-| **v1 INT8 đang chạy thật** | 0,3034 | 0,5708 | 0,3931 | 0,3353 |
+| **v1 INT8 với hậu xử lý lúc phát hành (chưa từng chạy thật)** | 0,3034 | 0,5708 | 0,3931 | 0,3353 |
 | v2 FP32 | 0,3244 | 0,5371 | 0,4502 | 0,3551 |
 | v2 INT8 argmax | 0,3238 | 0,5368 | 0,4493 | 0,3544 |
 | **v2 INT8 đã dò** | 0,3265 | 0,4899 | 0,4947 | 0,3540 |
@@ -240,11 +246,11 @@ Kaggle CPU (`experiments/evaluate_v2-i1_full.json`, số đếm từng tile ở 
 | Otsu (thô) | 0,0859 | 0,0882 | 0,7690 | 0,1016 |
 | GFM (thô) | — | — | — | 0,3637 |
 
-Luật chặn (ADR 0017, so hai bản đồ đang chạy thật):
+Luật chặn (ADR 0017, so hai model sau hậu xử lý lúc phát hành). Bản đồ đang chạy thật trước v2 là `change_rule` kèm các luật, **chưa được chấm** trên `vn_dev`; bảng trên chỉ có `change_rule` thô (0,2757).
 
-- v2 đã dò trừ v1 đang chạy: +0,0231, CI 95% [0,0006; 0,0486]. Không bị chặn, chọn v2 đã dò.
+- v2 đã dò trừ v1 với hậu xử lý lúc phát hành: +0,0231, CI 95% [0,0006; 0,0486]. Không bị chặn, chọn v2 đã dò.
 - INT8 mất 0,0006 so với FP32 (giới hạn 0,01).
-- **So với v1 quyết định thô thì v2 thấp hơn** (-0,0322, CI 95% [-0,1200; 0,0289], không quyết định). Nếu luật so với con số 0,3587 đã công bố thì v2 đã bị chặn. Cách so đã đổi sang bản đồ đang chạy trước khi có số nào của v2 trên `vn_dev`, nhưng sau khi đã biết 0,3587.
+- **So với v1 quyết định thô thì v2 thấp hơn** (-0,0322, CI 95% [-0,1200; 0,0289], không quyết định). Nếu luật so với con số 0,3587 đã công bố thì v2 đã bị chặn. Cách so đã đổi sang bản đồ sau hậu xử lý trước khi có số nào của v2 trên `vn_dev`, nhưng sau khi đã biết 0,3587. Lý do nêu lúc đó, "bản đồ đang chạy thật" của v1, là sai (bổ sung cuối ADR 0017).
 - Riêng hậu xử lý lấy của v1 0,0553 IoU trên `vn_dev` (recall 0,491 → 0,393). Trên `val` các luật này gần như không đổi điểm. `vn_dev` chỉ để chặn nên không dùng số này để đổi luật (luật cứng 3).
 - Trên điểm GFM có chấm: v2 đã dò 0,3540 thấp hơn GFM 0,3637; v1 quyết định thô 0,3910 cao hơn GFM.
 
@@ -270,7 +276,7 @@ Mọi số tính lại từ `experiments/val/*.json`, `infer_v2-i1_full.json`, `
 | **Tổng** | bản đồ v2 trừ v1 FP32 thô | | **+0,0373** | +0,0181..+0,0593 | **14,7** (trần 40) |
 
 - Gần như toàn bộ mức tăng đến từ I1. Mức tăng của ngưỡng nằm ở F-beta (+0,0184 trên phần để riêng, CI 90% +0,0096..+0,0279), không ở `val_macro`.
-- Dòng tổng so bản đồ v2 **sau** hậu xử lý với v1 **thô**: bản đồ đang chạy của v1 chưa từng được chấm trên `val`. So cùng kiểu (thô, INT8, cửa sổ chồng 64): v2 0,4140, v1 0,3779, chênh +0,0361 (+0,0197..+0,0538).
+- Dòng tổng so bản đồ v2 **sau** hậu xử lý với v1 **thô**: bản đồ sau hậu xử lý của v1 chưa từng được chấm trên `val`. So cùng kiểu (thô, INT8, cửa sổ chồng 64): v2 0,4140, v1 0,3779, chênh +0,0361 (+0,0197..+0,0538).
 - Giờ là giờ phiên (hai GPU); I1 và I2 sàng lọc chung một phiên 1,11 giờ, E2 và E3 chung 1,20 giờ, nên ở hai vòng đó tổng nhỏ hơn cộng cột trong `runs.csv`. Riêng 1,33 giờ của 2B.1 là giờ của cả phiên `sweep` (mục "2B.1: đường học"), không phải từ `runs.csv`: ba dòng ở đó cộng lại là 1,11. Việc ở 2B.6 chạy trên CPU.
 - Baseline trên cùng tile `val`, quyết định thô: `change_rule` 0,2147, Otsu 0,0720; bản đồ v2 hơn `change_rule` +0,2001 (+0,1589..+0,2404), ở cả 21 activation. Otsu hơn bản đồ v2 ở một activation, EMSR639 (0,134 so với 0,120); đó là trận `val` mà một baseline thắng. Ngưỡng của `change_rule` cũng dò trên `val`. `val` không có lớp GFM.
 - Bản đồ v2 thấp hơn v1 (thô, INT8) ở 5 trong 21 activation, nhiều nhất là EMSR771 (-0,021).
@@ -279,14 +285,14 @@ Trên `vn_dev` (một trận lũ, chỉ để chặn, khoảng 95% theo tile, fl
 
 | Bản | Mọi điểm | Điểm GFM có chấm |
 |---|---|---|
-| v2 đang chạy (sau hậu xử lý) | 0,3265 (0,2257..0,4090) | 0,3540 (0,2425..0,4409) |
-| v1 đang chạy (sau hậu xử lý) | 0,3034 (0,1918..0,3917) | 0,3353 (0,2136..0,4299) |
+| v2 sau hậu xử lý (bản chạy thật) | 0,3265 (0,2257..0,4090) | 0,3540 (0,2425..0,4409) |
+| v1 với hậu xử lý lúc phát hành (chưa từng chạy thật) | 0,3034 (0,1918..0,3917) | 0,3353 (0,2136..0,4299) |
 | v1 quyết định thô | 0,3587 (0,2319..0,4426) | 0,3910 (0,2536..0,4773) |
 | GFM (thô) | — | 0,3637 (0,2353..0,4420) |
 | `change_rule` (thô) | 0,2757 (0,1765..0,3528) | 0,3214 (0,2095..0,3990) |
 | Otsu (thô) | 0,0859 (0,0496..0,1311) | 0,1016 (0,0562..0,1549) |
 
-v2 đang chạy trừ: v1 đang chạy +0,0231 (+0,0006..+0,0486); v1 thô -0,0322 (-0,1200..+0,0289); `change_rule` +0,0508 (-0,0386..+0,1168); GFM, trên điểm GFM có chấm, -0,0097 (-0,0613..+0,0478). Vậy ở đây chưa có bằng chứng v2 hơn `change_rule` hay GFM.
+v2 sau hậu xử lý trừ: v1 với hậu xử lý lúc phát hành +0,0231 (+0,0006..+0,0486); v1 thô -0,0322 (-0,1200..+0,0289); `change_rule` +0,0508 (-0,0386..+0,1168); GFM, trên điểm GFM có chấm, -0,0097 (-0,0613..+0,0478). Vậy ở đây chưa có bằng chứng v2 hơn `change_rule` hay GFM.
 
 ### Ý đã thử mà không giữ
 
@@ -323,4 +329,4 @@ Mức tăng của I2 sau 2021 nhỏ hơn, nhưng I1 không dùng WorldCover cũn
 
 **`dry_fp` của các lượt sàng lọc I2, I3, I4:** không có. Kết quả đã lưu (`experiments/dry_fp-*.json`) chỉ có các lượt đủ dữ liệu, và muốn có thì phải chạy model lại.
 
-**`dry_fp` của bản đồ v2 đang chạy** (0,194% / 0,036%): `tune-i1_full.json` chỉ lưu tỉ lệ gộp, không lưu số đếm từng lượt ảnh, nên không tính lại được từ số đếm, không tách được theo vùng và không có số trên điểm GFM có chấm. Số đếm từng lượt chỉ có cho INT8 argmax (`infer_v2-i1_full.json`).
+**`dry_fp` của bản đồ v2 sau hậu xử lý** (0,194% / 0,036%): `tune-i1_full.json` chỉ lưu tỉ lệ gộp, không lưu số đếm từng lượt ảnh, nên không tính lại được từ số đếm, không tách được theo vùng và không có số trên điểm GFM có chấm. Số đếm từng lượt chỉ có cho INT8 argmax (`infer_v2-i1_full.json`).

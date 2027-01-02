@@ -76,6 +76,8 @@ A pass without a GFM item is not used; any other GFM read error stops the script
 
 **`dry_fp` is likely optimistic, above all for GFM.** GFM both filtered these dates and is one of the baselines: dates on which it raises many alarms were removed, so its false-alarm rate on the remaining dates is capped by construction. State this next to the numbers.
 
+**Statistics background of the v2 runs.** Models with the multi-date statistics (v2) also read up to 8 earlier passes of the same orbit for each `dry_eval` pass. Over Hue these include autumn 2025: 2025-10-23 and 2025-12-10 for `hue_20260115`, 2025-10-26 and 2025-12-19 for `hue_20260617`. 15 of the 25 `vn_test` cells are in Hue, and 2025-10-26 may be a "before" image of `vn_test` (not checked; GEOID-Flood dates that event from 2025-10-25, so the pass may already show some flooding). No `vn_test` label or score was used. Any `dry_fp` of v2 must carry this note.
+
 What "dry" means here:
 
 - GFM judged 86-90% of the cropland but only 30-41% of its footprint.

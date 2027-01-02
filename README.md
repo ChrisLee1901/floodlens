@@ -5,24 +5,24 @@ The maps show newly appeared water, not verified. No person checks them by hand.
 
 ## Model
 
-The live model is `floodlens-v2`: a small U-Net (INT8, 14.5 MB) that compares a radar image with one from before and with the statistics of the year before. It replaces `unet-r18-v1`. Model cards: [v2](docs/model-card.md), [v1](docs/model-card-v1.md).
+The live model is `floodlens-v2`: a small U-Net (INT8, 14.5 MB) that compares a radar image with one from before and with the statistics of the year before. It is the first trained model to run live: until now the live map was `change_rule` with the slope, size and seasonal rules. The model before it, `unet-r18-v1`, was released but never run live. Model cards: [v2](docs/model-card.md), [v1](docs/model-card-v1.md).
 
 All scores are flood IoU. Many labels were drawn by analysts from the same Sentinel-1 image, so a score means agreement with analysts, not accuracy.
 
 | | Events outside Vietnam (`val`, mean of 21 events) | One Vietnamese flood event (`vn_dev`) | Same event, pixels GFM judged | False alarms, dry-season cropland (before / after the seasonal rule) |
 |---|---|---|---|---|
-| **v2, map as served** | 0.415 | 0.327 | 0.354 | 0.19% / 0.036% |
-| v1, map as served | not measured | 0.303 | 0.335 | 0.42% / 0.044% |
+| **v2, live map** | 0.415 | 0.327 | 0.354 | 0.19% / 0.036% |
+| v1 with its release post-processing (never run live) | not measured | 0.303 | 0.335 | 0.42% / 0.044% |
 | v1, raw decision | 0.378 | 0.359 | 0.391 | |
 | GFM, raw | no layer | | 0.364 | 0.21% / 0.046% (its judged pixels only) |
 | `change_rule`, raw | 0.215 | 0.276 | 0.321 | 19.34% / 2.80% |
 | Otsu, raw | 0.072 | 0.086 | 0.102 | 29.56% / 5.16% |
 
-False alarms are always counted after the slope and size rules, also for the baselines. The 0.19% of v2 is over all pixels and the 0.21% of GFM only over the pixels it judged, so the two are not like for like. GFM is the Copernicus Global Flood Monitoring product; `change_rule` is a threshold on the drop in backscatter.
+False alarms are always counted after the slope and size rules, also for the baselines. The 0.19% of v2 is over all pixels and the 0.21% of GFM only over the pixels it judged, so the two are not like for like. GFM is the Copernicus Global Flood Monitoring product; `change_rule` is a threshold on the drop in backscatter. The live map v2 replaces, `change_rule` after the rules, was not scored on `vn_dev`; only the raw 0.276 is known.
 
 **Where v2 loses or is not proven better:**
 
-- On the Vietnamese event v2 is below GFM on the pixels GFM judged (-0.010, 95% interval -0.061 to +0.048) and below v1's raw decision (-0.032, -0.120 to +0.029). It beats the map v1 served (+0.023, +0.001 to +0.049). Over `change_rule` the gain is +0.051, but the interval (-0.039 to +0.117) includes zero.
+- On the Vietnamese event v2 is below GFM on the pixels GFM judged (-0.010, 95% interval -0.061 to +0.048) and below v1's raw decision (-0.032, -0.120 to +0.029). It beats v1 with its release post-processing (+0.023, +0.001 to +0.049). Over `change_rule` the gain is +0.051, but the interval (-0.039 to +0.117) includes zero.
 - On `val`, v2 is below v1's raw decision on 5 of the 21 events, and below Otsu on one (EMSR639, 0.120 against 0.134).
 - The Vietnamese set is one flood event, already used to check earlier models. The post-processing rules took 0.055 from v1 on it.
 - `val` was used to choose the model and its thresholds, so its numbers are optimistic. Each model was trained with one seed; the intervals do not cover the spread between seeds.
@@ -40,7 +40,7 @@ On 2026-12-31 one experiment rule was relaxed after the data coverage had been c
 
 On 2027-01-01, after seeing precision and recall on `val` at the default decision and the per-event best thresholds of v1, the rule for choosing the flood threshold was changed to favour recall (F-beta with β² = 2, leave one event out). It was fixed before any threshold curve of the newer models was seen. See `docs/adr/0016-nguong-uu-tien-bat-lu.md`.
 
-On 2027-01-02 the check that can block v2 on `vn_dev` (no more than 0.02 below v1) was changed to compare the maps both models serve, instead of v1's raw decision. No v2 number on `vn_dev` existed yet, but v1's raw 0.359 was known. Against that number v2 (0.327) would have been blocked; against v1's served map (0.303) it passes. See `docs/adr/0017-suy-luan-va-phat-hanh-v2.md`.
+On 2027-01-02 the check that can block v2 on `vn_dev` (no more than 0.02 below v1) was changed to compare both models after their release post-processing, instead of v1's raw decision. The reason given then, that this was v1's live map, was wrong: v1 was never run live. The comparison is kept as it was fixed. No v2 number on `vn_dev` existed yet, but v1's raw 0.359 was known. Against that number v2 (0.327) would have been blocked; against v1 with its release post-processing (0.303) it passes. See `docs/adr/0017-suy-luan-va-phat-hanh-v2.md`.
 
 ## Licences and data
 
