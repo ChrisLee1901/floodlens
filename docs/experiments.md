@@ -183,3 +183,16 @@ Một lượt, 20 epoch, T4 x2, 1,95 giờ phiên, so với `i1_full` trên 620 
 | thầy, lật/xoay 4 hướng (số xét cổng) | 0,4004 | -0,013 | -0,022..-0,004 |
 
 **Không qua cổng** (cần +0,015). Theo luật 3: bỏ bước chưng cất, không mở `vn_dev`, giữ `i1_full`. Đây là một lượt, một seed, một cách dựng decoder trên TerraMind-S; không kết luận TerraMind kém hơn ResNet18 nói chung.
+
+## 2B.6: INT8 và suy luận của `i1_full` (2027-01-02)
+
+Kaggle CPU, 5,36 giờ, không tốn quota GPU (`experiments/infer_v2-i1_full.json`). Đo trên 620 tile `val`, argmax thô.
+
+| Bước | `val_macro` | Quyết định |
+|---|---|---|
+| FP32 đối chứng (4 phần tư) | 0,41316 | khớp 0,4132 |
+| INT8 theo kênh (4 phần tư) | 0,41292 | mất 0,0002, giữ (giới hạn 0,01) |
+| INT8, chồng cửa sổ 64 / 128 / 256 | 0,41404 / 0,41436 / 0,41439 | giữ 64 (cần +0,005) |
+| INT8, lật/xoay 4 hướng | 0,41507 (+0,0010) | tắt (cần +0,005) |
+
+`dry_fp_raw` của INT8 ở argmax: 0,089% (mốc của cổng ngưỡng); `change_rule` 19,3%, Otsu 29,6%, GFM 0,21% (trên điểm ảnh GFM có chấm, INT8 0,096%). Dịch lưới cửa sổ đổi 0,17% điểm ảnh (giới hạn 0,5%). Model: 14,5 MB.
