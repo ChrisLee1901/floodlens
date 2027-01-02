@@ -45,3 +45,11 @@ Code và plan lệch nhau ở vài chỗ mà nếu để tới lúc có số m�
 - Khi model lùi về `change_rule`, dùng luật của baseline (`configs/postprocess.toml`), không dùng luật riêng của model hỏng.
 - Lượt ảnh lùi vì `model_missing` hoặc `aux_missing` được Phase 6 chạy lại như `read_failed`.
 - Trên `val`, "bản đồ cuối" là `seasonal_rule=False`: `val` không có sự kiện Việt Nam và không có lớp "nước theo mùa". Luật mùa giữ như luật an toàn, chưa được kiểm trên `val`.
+
+## Bổ sung (2027-01-02, trước khi chạy `tune`)
+
+- Sàn NLL 1e-7 áp sau khi hiệu chỉnh nhiệt độ. Hai ngưỡng bằng điểm và cách đều 0,5 thì lấy ngưỡng thấp.
+- Hậu xử lý xét lần lượt: ngưỡng kép, cụm nhỏ nhất, rồi lọc dốc; mỗi luật xét trên những gì đã nhận. Trong 5 nhóm chỉ chọn giữa các phương án thay thế, và mức +0,005 đo so với giá trị đang dùng.
+- Cổng `dry_fp` luôn so với INT8 argmax, để mức tăng không cộng dồn; phương án trượt cổng thì bỏ, không thử phương án kia.
+- `dry_fp` chỉ đếm đất trồng, nên không thấy được báo nhầm ở sườn đồi khi tắt lọc dốc hoặc hạ cụm nhỏ nhất. Giữ luật như đã chốt; nếu luật nào trong hai luật đó đổi thì model card ghi giới hạn này.
+- Bậc "INT8 argmax" của thang `vn_dev` là đúng cấu hình `dry_fp.postprocess` trong `experiments/infer_v2-i1_full.json` (dốc 5°, cụm 0,5 ha, chồng 64, không lật/xoay, không ngưỡng, không ngưỡng kép).
