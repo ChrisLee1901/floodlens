@@ -22,7 +22,7 @@ Báo nhầm luôn đếm sau luật độ dốc và diện tích, kể cả vớ
 
 **Chỗ v2 thua hoặc chưa chứng minh được là hơn:**
 
-- **v2 có thể báo nước đọng trên ruộng là nước mới.** Lượt chạy thật đầu tiên, Lệ Thủy, 15/12/2026: v2 98 km², `change_rule` 12 km², GFM 10 km², trạng thái `ok`; phần lớn nước đã có trên ảnh tham chiếu. Số báo nhầm ở trên chỉ đo trên tháng 1 và tháng 6 ([model card](docs/model-card.md#known-failure-standing-field-water-reported-as-new-water)).
+- **v2 có thể báo nước đọng trên ruộng là nước mới.** Lượt chạy thật đầu tiên, Lệ Thủy, 15/12/2026: v2 98 km², `change_rule` 12 km², GFM 10 km², Otsu 96 km², trạng thái `ok`; phần lớn nước đã có trên ảnh tham chiếu. Số báo nhầm ở trên chỉ đo trên tháng 1 và tháng 6 ([model card](docs/model-card.md#known-failure-standing-field-water-reported-as-new-water)).
 - Ở trận lũ Việt Nam, v2 thấp hơn GFM trên điểm ảnh GFM có chấm (-0,010, khoảng 95% từ -0,061 đến +0,048) và thấp hơn quyết định thô của v1 (-0,032, từ -0,120 đến +0,029). Nó hơn v1 với hậu xử lý lúc phát hành (+0,023, từ +0,001 đến +0,049). So với `change_rule` thì tăng +0,051, nhưng khoảng tin cậy (-0,039 đến +0,117) chứa số 0.
 - Trên `val`, v2 thấp hơn quyết định thô của v1 ở 5 trong 21 trận, và thấp hơn Otsu ở một trận (EMSR639, 0,120 so với 0,134).
 - Tập Việt Nam này là một trận lũ, đã dùng để kiểm các model trước. Các luật hậu xử lý lấy của v1 0,055 điểm ở trận này.
