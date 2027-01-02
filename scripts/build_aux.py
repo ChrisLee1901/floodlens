@@ -13,7 +13,7 @@ import argparse
 import hashlib
 import time
 import tomllib
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from floodlens import aux_layers, context, sentinel
@@ -50,6 +50,9 @@ def month(text: str) -> date:
 
 def build_stats(area: Area, before: date) -> None:
     """The statistics for the passes of the month `before`, for every orbit that has them."""
+    if before - timedelta(days=aux_layers.MIN_GAP) >= datetime.now(UTC).date():
+        # published assets are never replaced: one built early would lack its last passes for good
+        raise SystemExit(f"the window of {before:%Y-%m} is not over")
     past = sentinel.find_scenes(area, before - timedelta(days=aux_layers.DAYS), before)
     for orbit in sorted({s.relative_orbit for s in past}):
         start = time.time()

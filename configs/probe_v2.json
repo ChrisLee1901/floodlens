@@ -1,7 +1,7 @@
 {
- "name": "unet-r18-v2",
+ "name": "probe-v3",
  "kind": "onnx",
- "url": "https://github.com/ChrisLee1901/floodlens/releases/download/model-unet-r18-v2/model-int8.onnx",
+ "url": "https://github.com/ChrisLee1901/floodlens/releases/download/model-probe-v3/model-int8.onnx",
  "sha256": "77bb03957a72a12eb89fa2fd6353e1e02a55f152d89ac4a78409393d9cb6b63a",
  "precision": "int8",
  "inputs": [

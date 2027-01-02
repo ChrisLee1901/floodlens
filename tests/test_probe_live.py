@@ -1,13 +1,13 @@
 import hashlib
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import numpy as np
 import probe_live
 import pytest
 
-from floodlens import context, pipeline, production, sentinel
+from floodlens import aux_layers, context, pipeline, production, sentinel
 from floodlens.types import Scene
 
 
@@ -74,9 +74,23 @@ def test_the_probe_model_ignores_the_inference_options_of_a_newer_model(monkeypa
 
 
 def test_v2_is_timed_on_2026_passes_whose_statistics_hold_no_autumn_2025():
-    days = [i.split("_")[1] for i in probe_live.V2_PASSES]
     assert sorted(i.split("_")[0] for i in probe_live.V2_PASSES) == sorted(sentinel.load_areas())
-    assert all(d.startswith("202612") for d in days)
+    for scene_id in probe_live.V2_PASSES:
+        day = date.fromisoformat(scene_id.split("_")[1][:8])
+        before = aux_layers.month_start(replace(probe_live.latest_passes()[0], acquired=noon(day)))
+        assert day.year == 2026
+        assert before - timedelta(days=aux_layers.DAYS) >= date(2025, 12, 1)
+
+
+def noon(day):
+    return datetime(day.year, day.month, day.day, 12, tzinfo=UTC)
+
+
+def test_peak_ram_turns_the_kib_of_linux_into_gb(tmp_path):
+    status = tmp_path / "status"
+    assert probe_live.peak_ram_gb(status) is None
+    status.write_text("VmPeak:\t 9999999 kB\nVmHWM:\t 7812500 kB\n")
+    assert probe_live.peak_ram_gb(status) == 8.0
 
 
 def test_v2_passes_come_from_the_catalogue(monkeypatch):

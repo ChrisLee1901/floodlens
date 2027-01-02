@@ -100,6 +100,9 @@ def mounted(tmp_path, monkeypatch):
         "PUBLISHED": {"vn_dev": {"scores": {"all": {"int8_per_channel": published}}}},
     }
     monkeypatch.setattr(evaluate_v2, "RESULT", tmp_path / "RESULT.json")
+    # neither this machine's runs/ nor the real openings in experiments/dev_uses.csv may count
+    monkeypatch.setattr(evaluate_v2, "find", lambda job: None)
+    monkeypatch.setattr(evaluate_v2, "PURPOSE", "opening of a test")
     for name, body in bodies.items():
         (tmp_path / f"{name}.json").write_text(json.dumps(body), "utf-8")
         monkeypatch.setattr(evaluate_v2, name, tmp_path / f"{name}.json")

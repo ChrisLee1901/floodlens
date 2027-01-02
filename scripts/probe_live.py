@@ -61,11 +61,10 @@ def v2_passes() -> list[Scene]:
     return out
 
 
-def peak_ram_gb() -> float | None:
+def peak_ram_gb(status: Path = Path("/proc/self/status")) -> float | None:
     """The most memory this process has held so far; None outside Linux."""
-    status = Path("/proc/self/status")
     found = re.search(r"VmHWM:\s+(\d+) kB", status.read_text()) if status.exists() else None
-    return round(int(found[1]) / 1e6, 2) if found else None
+    return round(int(found[1]) * 1024 / 1e9, 2) if found else None  # its "kB" is KiB
 
 
 def fetch_model(name: str, config: Path = CONFIG) -> Path:

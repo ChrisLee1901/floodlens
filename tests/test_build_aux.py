@@ -4,6 +4,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import build_aux
 import numpy as np
+import pytest
 
 from floodlens import aux_layers, context, sentinel
 from floodlens.types import Scene
@@ -48,6 +49,19 @@ def test_statistics_are_built_for_every_orbit_with_enough_passes(monkeypatch, tm
     assert tomllib.loads(context.CONFIG.read_text("utf-8")) == {
         "hue": {"stats-18-2026-12": {"url": url, "sha256": sha}}
     }
+
+
+def test_a_month_whose_window_is_still_open_is_refused(monkeypatch):
+    def search(*a):
+        raise LookupError("searched")
+
+    monkeypatch.setattr(sentinel, "find_scenes", search)
+    area, today = sentinel.load_areas()["hue"], datetime.now(UTC).date()
+    for days in (12, 40):  # the last day of the window is today, or to come
+        with pytest.raises(SystemExit, match="not over"):
+            build_aux.build_stats(area, today + timedelta(days=days))
+    with pytest.raises(LookupError):
+        build_aux.build_stats(area, today + timedelta(days=11))
 
 
 def test_merge_takes_the_entries_of_the_build_jobs_and_keeps_the_known_ones(monkeypatch, tmp_path):
