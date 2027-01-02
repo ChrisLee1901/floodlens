@@ -370,7 +370,7 @@ def test_a_large_flood_the_rule_does_not_see_is_low_confidence(
     assert r.rule_iou == pytest.approx(bright, abs=0.1)
     expected = ("low_confidence", ("rule_disagreement",)) if flagged else ("ok", ())
     assert (r.status, r.reasons) == expected
-    assert r.flood_km2 > 5 and (read_mask(tmp_path) == 2).all()  # the map itself is unchanged
+    assert (r.flood_km2 or 0) > 5 and (read_mask(tmp_path) == 2).all()  # same map
 
 
 def test_a_small_flood_is_not_flagged_for_disagreeing(monkeypatch, tmp_path):
