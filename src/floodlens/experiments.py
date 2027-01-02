@@ -8,12 +8,22 @@ import numpy as np
 
 from floodlens.metrics import counted_events, flood_iou, macro_flood_iou
 
-__all__ = ["compare", "counted_events", "paired_event_ci", "verdict"]
+__all__ = ["compare", "counted_events", "mean_ci", "paired_event_ci", "verdict"]
 
 MIN_GAIN = 0.01  # val_macro
 DRY_LIMIT = 0.05  # dry_fp as a fraction
 DRY_MAX_RISE = 0.01
 EPS = 1e-9  # float noise must not decide a value sitting on a threshold
+
+
+def mean_ci(
+    diff: np.ndarray, n: int = 2000, seed: int = 0, level: float = 0.90
+) -> tuple[float, float]:
+    """Interval of the mean of `diff`, one value per activation, resampling the activations."""
+    picks = np.random.default_rng(seed).integers(0, len(diff), (n, len(diff)))
+    tail = 100 * (1 - level) / 2
+    lo, hi = np.percentile(diff[picks].mean(axis=1), [tail, 100 - tail])
+    return float(lo), float(hi)
 
 
 def paired_event_ci(
@@ -38,11 +48,7 @@ def paired_event_ci(
     iou_a, iou_b = (
         np.array([flood_iou(m[e].sum(axis=0)) for e in events], dtype=float) for m in (a, b)
     )
-    diff = iou_a - iou_b
-    picks = np.random.default_rng(seed).integers(0, len(diff), (n, len(diff)))
-    tail = 100 * (1 - level) / 2
-    lo, hi = np.percentile(diff[picks].mean(axis=1), [tail, 100 - tail])
-    return float(lo), float(hi)
+    return mean_ci(iou_a - iou_b, n, seed, level)
 
 
 def compare(new: Path, old: Path) -> dict:

@@ -511,3 +511,21 @@ def test_infer_v2_mounts_the_pinned_runs_and_goes_on_in_its_second_notebook(fake
     assert two["kernel_sources"] == [*one["kernel_sources"], one["id"]]
     files = [p.name for p in (tmp_path / "experiments").iterdir()]
     assert files == ["infer_v2-i1_full.json"]  # no earlier result is touched
+
+
+def test_tune_is_a_private_cpu_notebook_on_the_pinned_probabilities(fake, tmp_path):
+    pin = kaggle_run.PINNED_FOR["tune"]["infer_v2"]
+    assert pin == "4d410b4"
+    p = progress("infer_v2", True, commit=pin + "0" * 33)
+    done("floodlens-infer-v2", fake, p)
+    (tmp_path / "experiments").mkdir()
+    fake.quota = 0.0  # CPU
+    end = progress("tune", True, session=2, at=LATER) | {"tune.json": "{}"}
+    fake.plan = [(["COMPLETE"], progress("tune", False)), (["COMPLETE"], end)]
+    kaggle_run.main(["tune"])
+    (one, _, args), (two, _, _) = fake.pushed
+    assert [m["id"] for m in (one, two)] == ["someone/floodlens-tune", "someone/floodlens-tune-b"]
+    assert one["is_private"] and not one["enable_gpu"] and "--accelerator" not in args
+    assert one["kernel_sources"] == ["someone/floodlens-infer-v2"]
+    assert two["kernel_sources"] == ["someone/floodlens-infer-v2", "someone/floodlens-tune"]
+    assert (tmp_path / "experiments/tune-i1_full.json").read_text() == "{}"
