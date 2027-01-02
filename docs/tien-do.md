@@ -8,7 +8,7 @@ Repo: https://github.com/ChrisLee1901/floodlens
 
 ## Phase 2 xong (2026-12-31)
 
-v1 = `unet-r18-v1` (INT8), release `model-unet-r18-v1`, `models/production.json`. Số và giới hạn: `docs/model-card.md`, `docs/ablation.md`.
+v1 = `unet-r18-v1` (INT8), release `model-unet-r18-v1`. Số và giới hạn: `docs/model-card-v1.md`, `docs/ablation.md`.
 
 ## Phase 2B (nhánh `phase-2b`, PR #7 nháp)
 

@@ -251,3 +251,74 @@ Luật chặn (ADR 0017, so hai bản đồ đang chạy thật):
 ## 2B.6: v2 trên runner GitHub (2027-01-02)
 
 5 lượt, 4 CPU (`experiments/runner-timing-v2.json`): 4 vùng mất 3,2-4,9 phút (trung vị 3,5; mục tiêu ≤ 20), RAM đỉnh 3,5-3,9 GB (giới hạn 8). Đo trên lượt ảnh tháng 12/2026 với thống kê nhiều ngày dựng sẵn trong Release `aux-<vùng>`, khác lượt ảnh của bản đo v1 (tháng 6/2026) nên không so trực tiếp hai bản.
+
+## 2B.7: bảng tổng, từ v1 tới v2
+
+Mọi số tính lại từ `experiments/val/*.json`, `infer_v2-i1_full.json`, `tune-i1_full.json` và `evaluate_v2-i1_full-per_tile.json`; giờ GPU từ `experiments/runs.csv`. **`val` đã dùng để chọn ý, chọn ngưỡng và xét hậu xử lý, nên mọi điểm `val` dưới đây lạc quan.** Khoảng tin cậy 90% là bootstrap theo cặp trên 21 activation: chỉ đo dao động giữa các trận lũ, không đo dao động do seed (mỗi model một seed).
+
+| Bước | Đổi gì | `val_macro` sau bước | Đóng góp | CI 90% | Giờ phiên GPU |
+|---|---|---|---|---|---|
+| Mốc | v1 FP32, argmax thô | 0,3776 | | | 1,29 (Phase 2) |
+| 2B.1 | đường học, tìm chỗ mất điểm | 0,3776 | 0 | | 1,33 |
+| 2B.2 | **I1: thống kê nhiều ngày** (4 → 8 kênh) | 0,4132 | **+0,0356** | +0,0196..+0,0537 | 5,55 |
+| 2B.3 | không đổi (A1 bỏ) | 0,4132 | 0 | | 2,46 |
+| 2B.4 | không đổi (E1-E4 bỏ) | 0,4132 | 0 | | 3,43 |
+| 2B.5 | không đổi (thầy không qua cổng) | 0,4132 | 0 | | 1,95 |
+| 2B.6 | INT8 theo kênh | 0,4129 | -0,0002 | -0,0008..+0,0003 | 0 |
+| 2B.6 | cửa sổ chồng 64 thay cho 4 phần tư | 0,4140 | +0,0011 | +0,0002..+0,0022 | 0 |
+| 2B.6 | nhiệt độ 1,5, ngưỡng 0,30, dốc, cụm nhỏ, nước thường xuyên | 0,4148 | +0,0008 | -0,0079..+0,0093 | 0 |
+| **Tổng** | bản đồ v2 trừ v1 FP32 thô | | **+0,0373** | +0,0181..+0,0593 | **14,7** (trần 40) |
+
+- Gần như toàn bộ mức tăng đến từ I1. Mức tăng của ngưỡng nằm ở F-beta (+0,0184 trên phần để riêng, CI 90% +0,0096..+0,0279), không ở `val_macro`.
+- Dòng tổng so bản đồ v2 **sau** hậu xử lý với v1 **thô**: bản đồ đang chạy của v1 chưa từng được chấm trên `val`. So cùng kiểu (thô, INT8, cửa sổ chồng 64): v2 0,4140, v1 0,3779, chênh +0,0361 (+0,0197..+0,0538).
+- Giờ là giờ phiên (hai GPU); I1 và I2 sàng lọc chung một phiên 1,11 giờ, E2 và E3 chung 1,20 giờ, nên tổng nhỏ hơn cộng cột trong `runs.csv`. Việc ở 2B.6 chạy trên CPU.
+- Baseline trên cùng tile `val`, quyết định thô: `change_rule` 0,2147, Otsu 0,0720; bản đồ v2 hơn `change_rule` +0,2001 (+0,1589..+0,2404), ở cả 21 activation. Ngưỡng của `change_rule` cũng dò trên `val`. `val` không có lớp GFM.
+- Bản đồ v2 thấp hơn v1 (thô, INT8) ở 5 trong 21 activation, nhiều nhất là EMSR771 (-0,021).
+
+Trên `vn_dev` (một trận lũ, chỉ để chặn, khoảng 95% theo tile, flood IoU gộp):
+
+| Bản | Mọi điểm | Điểm GFM có chấm |
+|---|---|---|
+| v2 đang chạy (sau hậu xử lý) | 0,3265 (0,2257..0,4090) | 0,3540 (0,2425..0,4409) |
+| v1 đang chạy (sau hậu xử lý) | 0,3034 (0,1918..0,3917) | 0,3353 (0,2136..0,4299) |
+| v1 quyết định thô | 0,3587 (0,2319..0,4426) | 0,3910 (0,2536..0,4773) |
+| GFM (thô) | — | 0,3637 (0,2353..0,4420) |
+| `change_rule` (thô) | 0,2757 (0,1765..0,3528) | 0,3214 (0,2095..0,3990) |
+| Otsu (thô) | 0,0859 (0,0496..0,1311) | 0,1016 (0,0562..0,1549) |
+
+v2 đang chạy trừ: v1 đang chạy +0,0231 (+0,0006..+0,0486); v1 thô -0,0322 (-0,1200..+0,0289); `change_rule` +0,0508 (-0,0386..+0,1168); GFM, trên điểm GFM có chấm, -0,0097 (-0,0613..+0,0478). Vậy ở đây chưa có bằng chứng v2 hơn `change_rule` hay GFM.
+
+### Ý đã thử mà không giữ
+
+| Ý | So với | `val_macro` | Chênh | CI 90% | Giờ phiên | Lý do |
+|---|---|---|---|---|---|---|
+| I2 lớp phủ WorldCover (đủ dữ liệu) | v1 | 0,4031 | +0,0255 | +0,0135..+0,0403 | 1,46 | đạt luật riêng lẻ, kém I1 0,0101; bước gộp không chạy vì hết trần |
+| I3 độ dốc, HAND (sàng lọc) | `m0_screen` | 0,3595 | -0,0032 | -0,0092..+0,0022 | 0,68 | không tăng |
+| I4 ảnh quang học (sàng lọc) | `m0_screen` | 0,3682 | +0,0055 | -0,0052..+0,0167 | 0,75 | đứng thứ ba, chỉ lấy hai ý |
+| A1 CPUBone-B1 (sàng lọc) | `i1_screen` | 0,3684 | -0,0284 | -0,0524..-0,0069 | 0,81 | thấp hơn |
+| A1 (đủ dữ liệu) | `i1_full` | không có | | | 1,65 | loss NaN, hết trần |
+| E1 6.000 tile | `i1_full` | 0,4038 | -0,0094 | -0,0155..-0,0032 | 2,23 | thấp hơn |
+| E2 lấy thêm tile báo nhầm (sàng lọc) | `i1_screen` | 0,3841 | -0,0127 | -0,0202..-0,0060 | 1,20, chung E3 | thấp hơn |
+| E3 ảnh trước ngẫu nhiên (sàng lọc) | `i1_screen` | 0,3950 | -0,0018 | -0,0054..+0,0020 | chung E2 | không tăng |
+| E4 chỉ CE | | không chạy | | | 0 | hết trần |
+| Thầy TerraMind-S, xoay 4 hướng | `i1_full` | 0,4004 | -0,0128 | -0,0219..-0,0040 | 1,95 | cần +0,015 mới chưng cất |
+| Cửa sổ chồng 128 / 256 | chồng 64 | 0,4144 / 0,4144 | +0,0003 / +0,0003 | -0,0001..+0,0008 / -0,0002..+0,0009 | 0 | cần +0,005 |
+| Lật/xoay 4 hướng | chồng 64 | 0,4151 | +0,0010 | -0,0004..+0,0024 | 0 | cần +0,005 |
+| Ngưỡng kép | bản đồ v2 | 0,4062 | -0,0086 | -0,0163..-0,0007 | 0 | giảm |
+| Cụm nhỏ nhất 0,2 ha | bản đồ v2 | 0,4139 | -0,0009 | -0,0019..-0,0003 | 0 | giảm |
+| Tắt lọc dốc | bản đồ v2 | 0,4156 | +0,0008 | -0,0025..+0,0042 | 0 | cần +0,005 |
+
+"Không giữ" nghĩa là chưa đủ bằng chứng, không phải chắc chắn vô ích: với 21 trận lũ và 1 seed, một mức tăng thật +0,02 vẫn có thể bị bỏ.
+
+### Số ghi thêm, không dùng để quyết
+
+**I2 với sự kiện sau 2021** (WorldCover là bản đồ 2020-2021, nên lũ trong hai năm đó có thể đã lẫn vào lớp này). Tính từ ma trận đã lưu; ảnh sau của 13 activation từ EMSR639 chụp 11/2022 trở đi, của 8 activation trước đó từ 12/2017 tới 02/2021.
+
+| Nhóm | I2 trừ v1 (đủ dữ liệu) | I2 trừ `m0_screen` (sàng lọc) | I1 trừ v1, để so |
+|---|---|---|---|
+| Sau 2021 (13) | +0,0149 (+0,0072..+0,0230) | -0,0014 (-0,0189..+0,0169) | +0,0276 (+0,0089..+0,0486) |
+| Tới 2021 (8) | +0,0428 (+0,0147..+0,0748) | +0,0286 (+0,0082..+0,0512) | +0,0486 (+0,0225..+0,0788) |
+
+Mức tăng của I2 sau 2021 nhỏ hơn, nhưng I1 không dùng WorldCover cũng vậy, nên chênh lệch này không chứng minh WorldCover bị lẫn lũ. I2 đã bỏ nên không đổi quyết định.
+
+**`dry_fp` của các lượt sàng lọc I2, I3, I4:** không có. Kết quả đã lưu (`experiments/dry_fp-*.json`) chỉ có các lượt đủ dữ liệu, và muốn có thì phải chạy model lại.

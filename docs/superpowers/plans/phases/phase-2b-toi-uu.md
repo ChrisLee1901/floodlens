@@ -90,7 +90,7 @@ Sửa khi làm (2026-12-31): thống kê cần quỹ đạo và ngày chụp nê
 - [ ] Dựng dữ liệu phụ cho 1.000 tile sàng lọc, `val`, `dry_train`, `dry_eval`, `vn_dev`. Sau sàng lọc mới dựng phần `train` còn lại, chỉ cho ý đi tiếp. Tile `val` thiếu lớp phụ thì loại khỏi **cả hai** phía khi chấm (chấm lại từ xác suất đã lưu, không train lại). Tile `train` thiếu thì chỉ bỏ ở phía ý mới, vẫn dùng lại lượt train của `M0`. Ghi số lượng; thiếu quá 2% ở `train` hoặc 10% ở `val` thì bỏ ý đó. Output mỗi notebook dưới 20 GB, vượt thì tách.
 - [ ] Khi dựng I1, lưu thêm đúng 2 lượt lẻ mỗi tile (một lượt 12-60 ngày, một lượt 61-365 ngày) cho E3.
 - [ ] z-score cắt về [-5, 5]. Kênh không phải dB lưu uint8 theo khoảng `min`, `max` ghi riêng từng kênh trong `inputs.toml`; test đổi đi đổi lại sai không quá một bậc.
-- [ ] WorldCover là bản đồ 2020-2021 nên lũ trong hai năm đó có thể đã lẫn vào lớp này: báo mức tăng của I2 riêng cho sự kiện sau 2021.
+- [x] WorldCover là bản đồ 2020-2021 nên lũ trong hai năm đó có thể đã lẫn vào lớp này: báo mức tăng của I2 riêng cho sự kiện sau 2021.
 - [ ] I4 chỉ lấy ảnh ghép chụp **trước** sự kiện. Chạy thật có 4 vùng cố định nên ghép sẵn một lần mỗi mùa, có che mây; `vn_dev` cũng phải dùng đúng cách ghép này, không dùng ảnh S2 của GEOID.
 - [ ] Sàng lọc I1, I2, I3, I4 → tối đa 2 ý → xác nhận riêng từng ý, rồi thử gộp nếu cả hai được giữ. Gộp không hơn ý tốt nhất thì lấy ý đơn.
 - [x] Chi phí chạy thật: thống kê nhiều ngày và lớp phụ lưu sẵn theo vùng, quỹ đạo, tháng trong Release `aux-<vùng>`, gồm cả tháng 10 và 11/2025 cho phần phát lại. Tổng thời gian 4 vùng trên runner có mục tiêu ≤ 20 phút; chậm hơn thì tối ưu hoặc chia job, không bỏ ý chỉ vì chậm (ADR 0004).
@@ -171,6 +171,6 @@ Sửa khi làm (2027-01-01, ADR 0016): ngưỡng lũ chọn theo F-beta β² = 2
 - [x] INT8 tĩnh theo kênh trước, hiệu chỉnh bằng 200 tile `train`. Mất quá 0,01 `val_macro` thì lần lượt: để lớp cuối của decoder ở FP32 → để khối attention ở FP32 → huấn luyện có mô phỏng lượng tử (QAT) 5 epoch, tốc độ học bằng 1/10 → encoder nhỏ hơn. Không dùng FP16.
 - [x] Chạy thử trọn đường suy luận của v2 (dựng kênh phụ, tile thiếu lớp phụ) trên `vn_dev` để Phase 3 không vỡ ở lần mở `vn_test` duy nhất. Lượt này chung với lần mở thứ 3. (Chạy trong `evaluate_v2` 2027-01-02: dựng kênh phụ đủ 47 tile, không tile nào thiếu lớp; nhánh thiếu lớp chỉ được kiểm bằng unit test.)
 - [x] Mở `vn_dev` lần 3 với bản INT8 cuối, cả v1 và v2. Áp luật 5.
-- [ ] Bảng tổng trong `docs/experiments.md`: từng bước từ v1 tới v2, mỗi bước đóng góp bao nhiêu, khoảng tin cậy, giờ GPU; danh sách ý đã thử mà thua. Ghi rõ `val` đã dùng để chọn nên điểm `val` lạc quan.
+- [x] Bảng tổng trong `docs/experiments.md`: từng bước từ v1 tới v2, mỗi bước đóng góp bao nhiêu, khoảng tin cậy, giờ GPU; danh sách ý đã thử mà thua. Ghi rõ `val` đã dùng để chọn nên điểm `val` lạc quan.
 - [ ] Subagent `opus` tính lại bảng từ `experiments/runs.csv` và ma trận nhầm lẫn thô.
 - [ ] Phát hành `model-floodlens-v2` (ONNX, SHA-256, model card, mục `production.json` gồm `inputs` và `postprocess` của v2). Không ý nào được giữ thì không phát hành v2: v1 đi tiếp sang Phase 3 và README nói thẳng.
