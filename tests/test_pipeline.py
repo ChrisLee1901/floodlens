@@ -350,3 +350,30 @@ def test_the_fallback_uses_the_rules_of_the_baseline(monkeypatch, tmp_path, reas
     if reason == "model_missing":
         model["url"] = None
     falls_back(pipeline.run_pass(AREA, SCENE, tmp_path, model), tmp_path, reason)
+
+
+def half_bright(bright):
+    """The "before" image: dry on the top `bright` share of the rows, water-dark below."""
+    pre = image(-25)
+    pre[:, : round(SHAPE[0] * bright)] = 10 ** (-12 / 10)
+    return pre
+
+
+@pytest.mark.parametrize("bright, flagged", [(0.0, True), (0.1, True), (0.6, False), (1.0, False)])
+def test_a_large_flood_the_rule_does_not_see_is_low_confidence(
+    monkeypatch, tmp_path, bright, flagged
+):
+    # the model calls every dark pixel flood; change_rule only those that were dry before
+    fake(monkeypatch, pre=half_bright(bright))
+    monkeypatch.setattr(pipeline, "KM2_PER_PIXEL", 0.1)  # the tiny area counts as ~100 km2
+    r = pipeline.run_pass(AREA, SCENE, tmp_path, onnx_model(tmp_path, [0, 0, 0, -1]))
+    assert r.rule_iou == pytest.approx(bright, abs=0.1)
+    expected = ("low_confidence", ("rule_disagreement",)) if flagged else ("ok", ())
+    assert (r.status, r.reasons) == expected
+    assert r.flood_km2 > 5 and (read_mask(tmp_path) == 2).all()  # the map itself is unchanged
+
+
+def test_a_small_flood_is_not_flagged_for_disagreeing(monkeypatch, tmp_path):
+    fake(monkeypatch, pre=image(-25))
+    r = pipeline.run_pass(AREA, SCENE, tmp_path, onnx_model(tmp_path, [0, 0, 0, -1]))
+    assert (r.status, r.reasons, r.rule_iou) == ("ok", (), 0.0)

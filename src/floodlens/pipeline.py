@@ -25,6 +25,8 @@ MODEL = "change-rule-v1"
 MIN_COVERAGE = 0.6
 MIN_STATS = 0.9  # share of the valid pixels with multi-date statistics (ADR 0017)
 KM2_PER_PIXEL = 1e-4  # 10 m grid
+MIN_RULE_IOU = 0.3  # a model this far from change_rule ... (phase 7 plan, ADR 0018)
+MIN_DISAGREE_KM2 = 5.0  # ... over more than this much flood is `low_confidence`
 
 
 def one_hot(flood: np.ndarray) -> np.ndarray:
@@ -129,8 +131,22 @@ def _map(area: Area, scene: Scene, mask_path: Path, model: dict) -> PassResult:
     if not fraction:
         return _no_data(scene, "low_coverage", reference)
     km2 = {name: float((mask == code).sum()) * KM2_PER_PIXEL for name, code in CLASSES.items()}
+    rule_iou = None
+    if cfg is not None:  # a model made the map: how far is it from the rule?
+        # the rule's mask as the rule would publish it, with its own post-processing
+        rule = one_hot(change_rule(pre, post, *load_thresholds()))
+        theirs = postprocess(rule, ctx, day, valid) == CLASSES["flood"]
+        ours = mask == CLASSES["flood"]
+        union = (ours | (theirs & (mask != CLASSES["nodata"]))).sum()
+        if union:
+            rule_iou = float((ours & theirs).sum() / union)
     low = "low_coverage" if fraction < MIN_COVERAGE else None
-    reasons = tuple(r for r in (low, failed) if r)
+    disagrees = (
+        "rule_disagreement"
+        if rule_iou is not None and rule_iou < MIN_RULE_IOU and km2["flood"] > MIN_DISAGREE_KM2
+        else None
+    )
+    reasons = tuple(r for r in (low, failed, disagrees) if r)
     return PassResult(
         scene_id=scene.id,
         reference_id=reference.id,
@@ -141,7 +157,7 @@ def _map(area: Area, scene: Scene, mask_path: Path, model: dict) -> PassResult:
         seasonal_km2=km2["seasonal"],
         permanent_km2=km2["permanent"],
         valid_fraction=fraction,
-        rule_iou=None,
+        rule_iou=rule_iou,
         files={mask_path.name: _write_mask(mask_path, mask, area)},
     )
 
