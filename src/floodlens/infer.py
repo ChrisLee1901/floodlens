@@ -68,6 +68,6 @@ def is_flood(prob: Any, flood_threshold: float | None) -> Any:
 
 def classify(prob: Any, flood_threshold: float | None = None) -> Any:
     """(3, H, W) probabilities -> class map with the decision rule of `postprocess`, before its
-    hysteresis, slope, size and season rules. Works on numpy arrays and torch tensors."""
+    slope, size and season rules. Works on numpy arrays and torch tensors."""
     flood = is_flood(prob, flood_threshold)
     return flood * 2 + ~flood * (prob[1] > prob[0])

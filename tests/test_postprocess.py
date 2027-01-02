@@ -1,8 +1,8 @@
+import hashlib
 from datetime import date
 
 import numpy as np
 import pytest
-from numpy.lib.stride_tricks import sliding_window_view
 
 from floodlens.context import Context
 from floodlens.postprocess import load_config, postprocess
@@ -129,48 +129,24 @@ def test_no_threshold_is_argmax():
     cfg = load_config()
     del cfg["flood_threshold"]
     assert (run(p, cfg=cfg)[BIG] == 2).all()
-    # hysteresis needs a threshold
-    p[:, :10, 10:20] = np.array([0.6, 0.0, 0.4]).reshape(3, 1, 1)
-    out = run(p, cfg=cfg | {"hysteresis": 0.2})
-    assert np.array_equal(out, np.where(BIG, 2, 0))
 
 
-def test_hysteresis_spreads_from_every_seed_and_only_from_seeds():
-    p = np.zeros((3, *SHAPE), "float32")
-    p[2] = np.random.default_rng(0).choice([0.1, 0.35, 0.45, 0.6], size=SHAPE)
-    p[0] = 1 - p[2]
-    seeds = p[2] >= 0.5
-    cfg = load_config() | {"min_area_ha": 0.01}
-    assert np.array_equal(run(p, cfg=cfg) == 2, seeds)
-    for d in (0.1, 0.2):
-        low = p[2] >= 0.5 - d
-        want = seeds
-        while True:  # one pixel further in all 8 directions, until nothing changes
-            near = sliding_window_view(np.pad(want, 1), (3, 3)).any(axis=(-1, -2))
-            wider = near & low
-            if np.array_equal(wider, want):
-                break
-            want = wider
-        got = run(p, cfg=cfg | {"hysteresis": d}) == 2
-        assert np.array_equal(got, want) and got[seeds].all()
-
-
-def test_hysteresis_follows_a_winding_river_but_not_a_patch_of_its_own():
-    weak = block(slice(None), slice(0, 30))
-    for i, row in enumerate(range(3, 39, 4)):  # walls with a gap at alternating ends
-        weak[row, slice(0, 29) if i % 2 else slice(1, 30)] = False
-    weak[:, 35:] = True
-    p = prob()
-    p[2][weak] = 0.4
-    p[2, 0, 0] = 0.9
-    p[0] = 1 - p[2]
-    out = run(p, cfg=load_config() | {"hysteresis": 0.1})
-    assert np.array_equal(out == 2, weak & block(slice(None), slice(0, 30)))
-
-
-def test_hysteresis_does_not_cross_a_steep_strip():
-    p = prob(flood=BIG)
-    p[2, :10, 10:30] = 0.4
-    slope = np.where(block(slice(None), slice(15, 16)), 9, 0).astype("uint8")
-    out = run(p, ctx(slope=slope), cfg=load_config() | {"hysteresis": 0.2})
-    assert (out[:10, :15] == 2).all() and (out[:10, 15:] == 0).all()
+def test_maps_are_those_of_the_code_that_still_had_hysteresis():
+    """SHA-256 of what postprocess gave with hysteresis off at commit a9ec9dc."""
+    rng = np.random.default_rng(0)
+    coarse = rng.integers(0, 100, (17, 10, 10)).repeat(4, 1).repeat(4, 2)
+    p = (coarse[:3] + rng.integers(1, 40, (3, *SHAPE))).astype("float32")
+    p /= p.sum(axis=0)
+    c = Context(
+        coarse[3] > 90, coarse[4] > 50, (coarse[5] // 14).astype("uint8"), coarse[6:15] > 70
+    )
+    cfg = load_config() | {"flood_threshold": 0.3}
+    argmax = {k: v for k, v in cfg.items() if k != "flood_threshold"}
+    maps = [
+        run(p, c, day, coarse[15] > 10, cfg=x) for x in (cfg, argmax) for day in (JULY, NOVEMBER)
+    ]
+    assert set(np.unique(maps)) == {0, 1, 2, 3, 255}
+    assert (
+        hashlib.sha256(np.stack(maps).tobytes()).hexdigest()
+        == "2757be85c743d99df8208a60a32a98e3818afb6861ceea82231fcc3900f04505"
+    )

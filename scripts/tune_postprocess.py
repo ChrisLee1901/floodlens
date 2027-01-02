@@ -154,6 +154,36 @@ def option_rule(old: Table, options: dict[float, Table]) -> dict:
     return {"held_out": gains, "passed": passed, "option": best(events), "per_fold": rows}
 
 
+# --- hysteresis: tried, dropped (docs/experiments.md) and so not in floodlens.postprocess
+
+
+def _spread(seed: np.ndarray, low: np.ndarray) -> np.ndarray:
+    """The pixels of `low` joined to a seed through `low`, diagonals included."""
+    out, found = seed & low, -1
+    # row by row in the four directions, until a round finds nothing new
+    while found != (found := int(out.sum())):
+        for reached, allowed in ((out, low), (out.T, low.T)):
+            for step in (1, -1):
+                a, b = reached[::step], allowed[::step]
+                for i in range(1, len(a)):
+                    near = a[i - 1].copy()
+                    near[1:] |= a[i - 1, :-1]
+                    near[:-1] |= a[i - 1, 1:]
+                    a[i] |= near & b[i]
+    return out
+
+
+def hysteresis(prob: np.ndarray, ctx: Context, valid: np.ndarray, cfg: dict) -> np.ndarray:
+    """`prob` with flood spread from the pixels over the threshold to joined ones over
+    threshold - cfg["hysteresis"], by lifting these to the threshold for `postprocess`."""
+    d, threshold = cfg.get("hysteresis"), cfg.get("flood_threshold")
+    if not d or threshold is None:
+        return prob
+    able = valid & np.isfinite(prob).all(axis=0) & (ctx.slope <= cfg["max_slope_deg"])
+    flood = _spread(able & (prob[2] >= threshold), able & (prob[2] >= threshold - d))
+    return np.stack([*prob[:2], np.where(flood, np.maximum(prob[2], threshold), prob[2])])
+
+
 # --- the run
 
 
@@ -234,6 +264,7 @@ def run(source: Path, work: Path, in_time: Callable[[], None] = lambda: None) ->
                 layers = ("permanent", "cropland", "slope", "seasonal")
                 ctx, valid = Context(**{k: f[k] for k in layers}), f["valid"]
                 prob = calibrate(_whole(f["prob"]), cfg.get("temperature", 1))
+            prob = hysteresis(prob, ctx, valid, cfg)
             return probe_rice.count(prob, ctx, scenes[scene].acquired.date(), valid, cfg)
 
         return probe_rice.pooled(list(over(f"dry {json.dumps(cfg)}", list(scenes), one).values()))
@@ -274,7 +305,7 @@ def run(source: Path, work: Path, in_time: Callable[[], None] = lambda: None) ->
 
             def one(name: str) -> list:
                 prob, label, valid, context = read(name)
-                prob = calibrate(prob, cfg["temperature"])
+                prob = hysteresis(calibrate(prob, cfg["temperature"]), context, valid, cfg)
                 day = date(2000, 1, 1)
                 out = postprocess(prob, context, day, valid, cfg, seasonal_rule=False)
                 return confusion(out, label).tolist()

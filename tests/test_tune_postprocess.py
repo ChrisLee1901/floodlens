@@ -7,6 +7,7 @@ import numpy as np
 import probe_rice
 import pytest
 import tune_postprocess as tp
+from numpy.lib.stride_tricks import sliding_window_view
 
 from floodlens.context import Context
 from floodlens.experiments import mean_ci
@@ -235,6 +236,55 @@ def test_false_alarms_in_the_dry_season_bring_back_the_argmax(stored, tmp_path):
     assert got["hysteresis"] == {"on": False, "skipped": "argmax"}
     assert got["final"]["val_macro"] == pytest.approx(0.75)  # 60 of 80 columns
     assert got["final"]["dry_fp_raw"] == 0
+
+
+def flood_map(flood, slope=None, **rules):
+    """Where postprocess says flood, after `hysteresis`, for the probabilities `flood`."""
+    none = np.zeros(flood.shape, bool)
+    slope = none.astype("uint8") if slope is None else slope
+    ctx = Context(none, none, slope, np.zeros((9, *flood.shape), bool))
+    prob = np.stack([1 - flood, 0 * flood, flood]).astype("float32")
+    cfg = load_config() | {"min_area_ha": 0.01} | rules
+    prob = tp.hysteresis(prob, ctx, ~none, cfg)
+    return postprocess(prob, ctx, date(2026, 11, 1), ~none, cfg) == 2
+
+
+def test_hysteresis_spreads_from_every_seed_and_only_from_seeds():
+    p = np.random.default_rng(0).choice([0.1, 0.35, 0.45, 0.6], size=(40, 40))
+    seeds = p >= 0.5
+    assert np.array_equal(flood_map(p), seeds)
+    assert np.array_equal(flood_map(p, flood_threshold=None, hysteresis=0.2), seeds)  # argmax
+    for d in (0.1, 0.2):
+        want = seeds
+        while True:  # one pixel further in all 8 directions, until nothing changes
+            near = sliding_window_view(np.pad(want, 1), (3, 3)).any(axis=(-1, -2))
+            if np.array_equal(wider := near & (p >= 0.5 - d), want):
+                break
+            want = wider
+        got = flood_map(p, hysteresis=d)
+        assert np.array_equal(got, want) and got[seeds].all()
+
+
+def test_hysteresis_follows_a_winding_river_but_not_a_patch_of_its_own():
+    weak = np.zeros((40, 40), bool)
+    weak[:, :30] = True
+    for i, row in enumerate(range(3, 39, 4)):  # walls with a gap at alternating ends
+        weak[row, slice(0, 29) if i % 2 else slice(1, 30)] = False
+    river = weak.copy()
+    weak[:, 35:] = True
+    p = np.where(weak, 0.45, 0)
+    p[0, 0] = 0.9
+    assert np.array_equal(flood_map(p, hysteresis=0.1), river)
+
+
+def test_hysteresis_does_not_cross_a_steep_strip():
+    p = np.zeros((40, 40))
+    p[:10, :30] = 0.4
+    p[:10, :10] = 0.9
+    slope = np.zeros(p.shape, "uint8")
+    slope[:, 15] = 9
+    got = flood_map(p, slope, hysteresis=0.2)
+    assert got[:10, :15].all() and not got[:, 15:].any()
 
 
 def test_a_perfect_argmax_is_kept(stored, tmp_path):

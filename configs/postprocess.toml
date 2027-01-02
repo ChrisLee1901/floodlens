@@ -1,6 +1,6 @@
 # For the next tuning run; a released model carries its own copy in models/production.json.
-# Optional keys: no flood_threshold = argmax of the three classes; temperature (1), hysteresis (none;
-# flood spreads to joined pixels over flood_threshold - hysteresis), overlap (64), tta (false).
+# Optional keys: no flood_threshold = argmax of the three classes; temperature (1), overlap (64),
+# tta (false).
 flood_threshold = 0.5
 max_slope_deg = 5
 min_area_ha = 0.5
