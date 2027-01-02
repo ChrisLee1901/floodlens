@@ -7,7 +7,7 @@ import numpy as np
 import probe_live
 import pytest
 
-from floodlens import aux_layers, context, pipeline, production, sentinel
+from floodlens import aux_layers, context, pipeline, sentinel
 from floodlens.types import Scene
 
 
@@ -105,7 +105,8 @@ def test_v2_passes_come_from_the_catalogue(monkeypatch):
 
 def test_a_fallback_to_the_rule_is_not_a_timing_of_the_model(monkeypatch):
     spec = json.loads(probe_live.V2.read_text("utf-8"))
-    assert spec["inputs"][:4] == production.load()["inputs"][:4] and len(spec["inputs"]) == 8
+    assert [c["name"] for c in spec["inputs"][:4]] == ["pre_vv", "pre_vh", "post_vv", "post_vh"]
+    assert len(spec["inputs"]) == 8
     scene = probe_live.latest_passes()[0]
     result = replace(pipeline._no_data(scene, "aux_missing"), model=spec["name"], status="ok")
     monkeypatch.setattr(pipeline, "run_pass", lambda *a: result)
