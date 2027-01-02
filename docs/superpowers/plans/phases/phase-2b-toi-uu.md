@@ -169,7 +169,7 @@ Sửa khi làm (2027-01-01, ADR 0016): ngưỡng lũ chọn theo F-beta β² = 2
 **Files:** Modify `kaggle/src/export.py`, `models/production.json`, `docs/{model-card,experiments}.md`
 
 - [ ] INT8 tĩnh theo kênh trước, hiệu chỉnh bằng 200 tile `train`. Mất quá 0,01 `val_macro` thì lần lượt: để lớp cuối của decoder ở FP32 → để khối attention ở FP32 → huấn luyện có mô phỏng lượng tử (QAT) 5 epoch, tốc độ học bằng 1/10 → encoder nhỏ hơn. Không dùng FP16.
-- [ ] Chạy thử trọn đường suy luận của v2 (dựng kênh phụ, tile thiếu lớp phụ) trên `vn_dev` để Phase 3 không vỡ ở lần mở `vn_test` duy nhất. Lượt này chung với lần mở thứ 3.
+- [x] Chạy thử trọn đường suy luận của v2 (dựng kênh phụ, tile thiếu lớp phụ) trên `vn_dev` để Phase 3 không vỡ ở lần mở `vn_test` duy nhất. Lượt này chung với lần mở thứ 3. (Chạy trong `evaluate_v2` 2027-01-02: dựng kênh phụ đủ 47 tile, không tile nào thiếu lớp; nhánh thiếu lớp chỉ được kiểm bằng unit test.)
 - [x] Mở `vn_dev` lần 3 với bản INT8 cuối, cả v1 và v2. Áp luật 5.
 - [ ] Bảng tổng trong `docs/experiments.md`: từng bước từ v1 tới v2, mỗi bước đóng góp bao nhiêu, khoảng tin cậy, giờ GPU; danh sách ý đã thử mà thua. Ghi rõ `val` đã dùng để chọn nên điểm `val` lạc quan.
 - [ ] Subagent `opus` tính lại bảng từ `experiments/runs.csv` và ma trận nhầm lẫn thô.
