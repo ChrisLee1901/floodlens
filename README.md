@@ -22,6 +22,7 @@ False alarms are always counted after the slope and size rules, also for the bas
 
 **Where v2 loses or is not proven better:**
 
+- **It can report standing rice-field water as new water.** First live run, Le Thuy, 15 December 2026: v2 98 km², `change_rule` 12 km², GFM 10 km², Otsu 96 km², status `ok`; much of it was already there on the reference image. The false-alarm rates above come from January and June only ([model card](docs/model-card.md#known-failure-standing-field-water-reported-as-new-water)).
 - On the Vietnamese event v2 is below GFM on the pixels GFM judged (-0.010, 95% interval -0.061 to +0.048) and below v1's raw decision (-0.032, -0.120 to +0.029). It beats v1 with its release post-processing (+0.023, +0.001 to +0.049). Over `change_rule` the gain is +0.051, but the interval (-0.039 to +0.117) includes zero.
 - On `val`, v2 is below v1's raw decision on 5 of the 21 events, and below Otsu on one (EMSR639, 0.120 against 0.134).
 - The Vietnamese set is one flood event, already used to check earlier models. The post-processing rules took 0.055 from v1 on it.
