@@ -24,7 +24,11 @@ from floodlens.infer import WINDOW
 from floodlens.preprocess import MEAN, STD
 
 TEACHER = "terramind_s"  # Task 2B.5: never exported, it only teaches
-ENCODERS = {  # weights: all Apache 2.0, checked 2027-01-01
+# Weights: Apache 2.0 by their model cards (checked 2027-01-01), except ResNet18, whose licence is
+# stated differently by source (ADR 0017): `other` on smp-hub (the file is torchvision's),
+# BSD-3-Clause for timm's copy, and torchvision says weights may carry conditions of the dataset
+# they were trained on (ImageNet: non-commercial use).
+ENCODERS = {
     "resnet18": "resnet18",  # A0, the mark to beat
     "cpubone_b1": "tu-cpubone_b1_bfrobust",  # A1
     "mobilenetv4_m": "tu-mobilenetv4_conv_medium",  # A1b, only if A1 fails export or INT8
