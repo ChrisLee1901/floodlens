@@ -558,3 +558,15 @@ def test_evaluate_v2_mounts_the_pinned_models_and_keeps_every_dev_opening(fake, 
     assert (experiments / "evaluate_v2-i1_full.json").read_text() == "{}"
     assert (experiments / "evaluate_v2-i1_full-per_tile.json").read_text() == "[]"
     assert (experiments / "dev_uses.csv").read_text() == log + "T2,c,look\n"
+
+
+def test_evaluate_v2_with_a_result_is_never_pushed_again(fake, tmp_path):
+    (tmp_path / "experiments").mkdir()
+    files = progress("evaluate_v2", True, commit="b" * 40)  # other code, never brought home
+    done("floodlens-evaluate-v2", fake, files | {"evaluate_v2.json": "{}", "per_tile.json": "[]"})
+    kaggle_run.main(["evaluate_v2"])
+    assert (tmp_path / "experiments/evaluate_v2-i1_full.json").read_text() == "{}"
+    fake.kernels.clear()
+    with pytest.raises(SystemExit, match="not opened again"):
+        kaggle_run.main(["evaluate_v2"])
+    assert fake.pushed == []

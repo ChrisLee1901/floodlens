@@ -256,6 +256,8 @@ def push(name: str, slot: str, owner: str, sources: list[str], commit: str) -> N
 
 
 def run(name: str, input_commit: str | None = None, gpu_hours: float = MIN_QUOTA) -> None:
+    if name == "evaluate_v2" and (ROOT / "experiments" / "evaluate_v2-i1_full.json").exists():
+        raise SystemExit("v2 has its score on vn_dev (ADR 0017): it is not opened again")
     owner = must("config", "view")
     owner = re.search(r"username: (\S+)", owner)[1]  # pyright: ignore[reportOptionalSubscript]
     kernels = {slot: f"{owner}/floodlens-{slot}" for slot in SLOTS[name]}
@@ -269,6 +271,8 @@ def run(name: str, input_commit: str | None = None, gpu_hours: float = MIN_QUOTA
             here = commit or pushed_commit()
             latest = newest({s: p for s, p in ends.items() if same_code(name, p["commit"], here)})
             last = newest(ends)
+            if name == "evaluate_v2" and last and ends[last]["finished"]:
+                latest = last  # of whatever code: vn_dev is not opened again for a result
             if latest and ends[latest]["finished"]:
                 folder = ROOT / "runs" / "kaggle" / latest
                 if name == "data":

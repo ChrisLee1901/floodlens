@@ -7,11 +7,11 @@ import numpy as np
 import pytest
 import torch
 import train
-from evaluate_v2 import ARGMAX, TUNED, V1, V2_FP32
+from evaluate_v2 import ARGMAX, TUNED, V1, V1_LIVE, V2_FP32
 from export import export
 
 import data
-from floodlens import sentinel
+from floodlens import production, sentinel
 from floodlens.baselines import load_thresholds
 from floodlens.metrics import confusion
 from floodlens.preprocess import make_input
@@ -35,6 +35,7 @@ def tile(bands=10):
     """DEV_BANDS: flood falls by 12 dB, `WEAK` by less; GFM sees half of it."""
     post = np.where(LABEL == 2, 70, np.where(WEAK, 127, 150))
     same = np.full((S, S), 150)
+    post[450:455, 450:455] = 70  # 0.25 ha: the live rules drop it
     gfm = np.where(LABEL == 2, 1, 0)
     gfm[:, 200:] = 255
     return np.stack([same, same, same, post, LABEL, same, same, same, post, gfm])[:bands].astype(
@@ -98,6 +99,7 @@ def mounted(tmp_path, monkeypatch):
         "VAL_V1": {"int8_per_channel": counts},
         "PUBLISHED": {"vn_dev": {"scores": {"all": {"int8_per_channel": published}}}},
     }
+    monkeypatch.setattr(evaluate_v2, "RESULT", tmp_path / "RESULT.json")
     for name, body in bodies.items():
         (tmp_path / f"{name}.json").write_text(json.dumps(body), "utf-8")
         monkeypatch.setattr(evaluate_v2, name, tmp_path / f"{name}.json")
@@ -143,7 +145,7 @@ def openings(out):
     return path.read_text("utf-8").count(evaluate_v2.PURPOSE) if path.exists() else 0
 
 
-def test_the_whole_run(mounted, tmp_path):
+def test_the_whole_run(mounted, tmp_path, capsys):
     end = mounted.run("out")
     assert end["finished"], end
     got, (good, bare) = result(tmp_path / "out"), mounted.dev
@@ -162,19 +164,25 @@ def test_the_whole_run(mounted, tmp_path):
         "fell_back_to_change_rule": [bare],
     }
     assert got["per_tile"][bare]["from"]["missing"].startswith("aux_missing")
-    everything = {V1, V2_FP32, ARGMAX, TUNED, "change_rule", "otsu"}
+    row = (tmp_path / "out/dev_uses.csv").read_text("utf-8").splitlines()[-1]
+    assert f"logged: {row}\n" in capsys.readouterr().out
+    everything = {V1, V1_LIVE, V2_FP32, ARGMAX, TUNED, "change_rule", "otsu"}
     assert set(got["scores"]["all"]) == set(got["scores"]["with_stats"]) == everything
     assert set(got["scores"]["gfm_judged"]) == everything | {"gfm"}
     assert len({s["pixels"] for s in got["scores"]["all"].values()}) == 1
+    raw = {m for m, s in got["scores"]["gfm_judged"].items() if s["map"] == "raw decision"}
+    assert raw == {V1, "change_rule", "otsu", "gfm"}
+    assert got["postprocess"][V1_LIVE] == evaluate_v2.V1_RULES
     # exactly the configurations of the two result files
     dry = json.loads(evaluate_v2.MADE.read_text("utf-8"))["dry_fp"]["postprocess"]
     assert got["postprocess"][V2_FP32] == got["postprocess"][ARGMAX] == dry
     assert (got["postprocess"][TUNED]["temperature"], dry.get("temperature")) == (1.5, None)
     assert got["postprocess"][TUNED]["flood_threshold"] == 0.3 and "flood_threshold" not in dry
 
-    counts = json.loads((tmp_path / "out/per_tile.json").read_text("utf-8"))
+    counts = json.loads((tmp_path / "out/per_tile.json").read_text("utf-8"))["counts"]
     flood = {m: np.array(c)[:, 2].sum() for m, c in counts[good]["all"].items()}
-    assert flood[ARGMAX] == flood[V2_FP32] == 200 * 200
+    assert flood[V1] == 200 * 200 + 25  # as published: no cluster rule
+    assert flood[V1_LIVE] == flood[ARGMAX] == flood[V2_FP32] == 200 * 200
     assert flood[TUNED] == 300 * 200  # WEAK too
     assert counts[bare]["all"][TUNED] == counts[bare]["all"][ARGMAX]  # change_rule for both
     event = good.split("-")[0]
@@ -202,35 +210,113 @@ def test_a_wrong_v1_stops_before_any_number_of_v2(mounted, tmp_path):
     assert f"read {mounted.dev[0]}" not in mounted.seen
 
 
-def test_after_a_late_crash_nothing_is_read_again_and_the_opening_is_logged(mounted, tmp_path):
+def no_bootstrap(mounted):
     for name in ("bootstrap_ci", "paired_bootstrap_ci"):  # only slow here
         mounted.set(evaluate_v2.evaluate, name, lambda *a: None)
+
+
+def test_an_error_after_the_counts_is_mended_without_another_opening(mounted, tmp_path):
+    no_bootstrap(mounted)
     real = evaluate_v2.decide
     mounted.set(evaluate_v2, "decide", lambda per_tile: 1 / 0)
     assert "ZeroDivisionError" in mounted.run("one")["error"]
+    assert not (tmp_path / "one/evaluate_v2.json").exists()
     mounted.set(evaluate_v2, "decide", real)
     mounted.seen.clear()
     assert mounted.run("two", tmp_path / "one")["finished"]
-    assert not [s for s in mounted.seen if s.startswith("read")]
-    assert openings(tmp_path / "two") == result(tmp_path / "two")["opening"] == 2
-
-    # the third is the last, whatever became of the others
-    assert mounted.run("three", tmp_path / "two")["finished"]
-    mounted.seen.clear()
-    assert "opened 3 times" in mounted.run("four", tmp_path / "three")["error"]
     assert mounted.seen == []
+    assert openings(tmp_path / "two") == result(tmp_path / "two")["opening"] == 1
+
+    # by hand from the downloaded file, the same result
+    alone = tmp_path / "alone"
+    alone.mkdir()
+    (alone / "per_tile.json").write_bytes((tmp_path / "one/per_tile.json").read_bytes())
+    evaluate_v2.report(alone)
+    assert result(alone) == result(tmp_path / "two")
 
 
-def test_a_failed_read_goes_to_one_more_session(mounted, tmp_path):
+def test_a_look_that_gave_a_result_is_the_last(mounted, tmp_path):
+    no_bootstrap(mounted)
+    assert mounted.run("one")["finished"]
+    mounted.seen.clear()
+    assert "not opened again" in mounted.run("two", tmp_path / "one")["error"]
+    evaluate_v2.RESULT.write_text("{}", "utf-8")  # committed to the repo
+    assert "not opened again" in mounted.run("three")["error"]
+    assert mounted.seen == [] and openings(tmp_path / "two") == 0
+
+
+def test_every_opening_is_logged_and_the_fourth_is_refused(mounted, tmp_path):
+    good, bare = mounted.dev
+    mounted.set(evaluate_v2, "GROUP", 1)
+    real = evaluate_v2.data_aux.read_tile
+
+    def thread_error(names, tile):
+        if tile == bare:
+            raise OSError("in a thread")  # nothing below expects it
+        return real(names, tile)
+
+    mounted.set(evaluate_v2.data_aux, "read_tile", thread_error)
+    previous = None
+    for i in (1, 2, 3):
+        assert "in a thread" in mounted.run(f"s{i}", previous)["error"]
+        previous = tmp_path / f"s{i}"
+        assert openings(previous) == i
+    # the group before the error was kept; the rehearsal is always read again
+    assert mounted.seen.count(f"read {good}") == 1
+    assert mounted.seen.count(f"read {evaluate_v2.REHEARSAL[0]}") == 3
+    mounted.seen.clear()
+    assert "opened 3 times" in mounted.run("s4", previous)["error"] and mounted.seen == []
+
+
+def test_layers_of_other_code_are_read_again(mounted, tmp_path):
+    def session():
+        return evaluate_v2.Session(tmp_path, "evaluate_v2", elapsed0=0)
+
+    evaluate_v2.build(["a"], tmp_path, session())
+    evaluate_v2.build(["a"], tmp_path, session())
+    assert mounted.seen == ["read a"]
+    listed = tmp_path / "layers.json"
+    body = json.loads(listed.read_text("utf-8"))
+    assert len(body["code"]) == 8
+    body["code"]["kaggle/src/data_aux.py"] = "other"
+    listed.write_text(json.dumps(body), "utf-8")
+    evaluate_v2.build(["b"], tmp_path, session())
+    evaluate_v2.build(["a"], tmp_path, session())
+    assert mounted.seen == ["read a", "read b", "read a"]
+
+
+def test_sources_that_fail_after_the_opening_are_read_again_in_the_same_session(mounted, tmp_path):
+    no_bootstrap(mounted)
+    real, waits = evaluate_v2.data_aux.read_tile, []
+
     def unreadable(names, tile):
-        raise sentinel.ReadFailed("read_failed: rate limited")
+        if tile in mounted.dev and len(waits) < 2:
+            raise sentinel.ReadFailed("read_failed: rate limited")
+        return real(names, tile)
 
     mounted.set(evaluate_v2.data_aux, "read_tile", unreadable)
     mounted.set(data, "WAITS", ())
+    mounted.set(evaluate_v2.time, "sleep", waits.append)
+    assert mounted.run("one")["finished"] and waits == [3600, 3600]
+    assert openings(tmp_path / "one") == 1
+
+
+def test_out_of_time_allows_one_more_session(mounted, tmp_path):
+    real = evaluate_v2.data_aux.read_tile
+
+    def unreadable(names, tile):
+        if tile in mounted.dev:
+            raise sentinel.ReadFailed("read_failed: rate limited")
+        return real(names, tile)
+
+    mounted.set(evaluate_v2.data_aux, "read_tile", unreadable)
+    mounted.set(data, "WAITS", ())
+    mounted.set(data, "LAST_READ", 3000)  # no hour is left
+    mounted.set(evaluate_v2.time, "sleep", None)
     one = mounted.run("one")
-    assert "left" in one and "error" not in one
+    assert "left" in one and "error" not in one and not (tmp_path / "one/per_tile.json").exists()
     assert "two sessions" in mounted.run("two", tmp_path / "one")["error"]
-    assert "open vn_dev" not in mounted.seen
+    assert openings(tmp_path / "two") == 2
 
 
 def test_another_kind_of_bad_tile_is_an_error_and_not_a_missing_layer(mounted):
@@ -259,9 +345,9 @@ def test_a_pixel_without_an_answer_counts_for_no_method(monkeypatch):
     [
         (4000, 5000, 5000, TUNED, TUNED),  # not the best: the first that is not blocked
         (3799, 4000, 4000, ARGMAX, ARGMAX),
-        (3799, 3799, 3799, V1, V1),
+        (3799, 3799, 3799, V1_LIVE, V1_LIVE),
         (3800, 3000, 3000, TUNED, TUNED),  # exactly 0.02 below v1 is not blocked
-        (4000, 4000, 4101, TUNED, V1),  # INT8 costs too much: not for live runs
+        (4000, 4000, 4101, TUNED, V1_LIVE),  # INT8 costs too much: not for live runs
     ],
 )
 def test_the_ladder(tuned, argmax, fp32, chosen, live):
@@ -270,10 +356,18 @@ def test_the_ladder(tuned, argmax, fp32, chosen, live):
         c[2, 2], c[2, 0] = hit, 10_000 - hit
         return c
 
-    hits = {V1: 4000, TUNED: tuned, ARGMAX: argmax, V2_FP32: fp32}
+    hits = {V1: 9000, V1_LIVE: 4000, TUNED: tuned, ARGMAX: argmax, V2_FP32: fp32}
     got = evaluate_v2.decide({"t": {"all": {m: conf(h) for m, h in hits.items()}}})
     assert (got["chosen"], got["live"]) == (chosen, live)
-    assert got["ladder"][TUNED]["blocked"] == (tuned < 3800)
+    rung = got["ladder"][TUNED]
+    assert rung["blocked"] == (tuned < 3800)
+    assert rung["minus_v1_raw_not_deciding"]["value"] == pytest.approx(tuned / 10_000 - 0.9)
+
+
+def test_the_rules_of_v1_are_those_it_was_released_with():
+    spec = json.loads(production.PRODUCTION.read_text("utf-8"))
+    if spec["sha256"] == evaluate_v2.SHA256[V1]:  # until v2 takes its place
+        assert spec["postprocess"] == evaluate_v2.V1_RULES
 
 
 def test_statistics_that_cannot_be_made_are_zeros_and_slope_keeps_its_unknowns(monkeypatch):

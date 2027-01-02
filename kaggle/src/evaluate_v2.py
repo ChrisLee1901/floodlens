@@ -1,18 +1,20 @@
 """The one scored look of v2 at `vn_dev` (CPU notebook, Tasks 2B.6 and 2B.7, ADR 0017).
 
-Four fixed configurations on the same tiles and pixels: v1 INT8 as published, v2 FP32, v2 INT8 by
-argmax, v2 INT8 as tuned; change_rule, Otsu and GFM beside them, counted as in evaluate.py. First
-everything is rehearsed on three `val` tiles against the counts of the earlier runs, then `vn_dev`
-is opened and logged, then v1 has to repeat its published score before v2 is scored. `vn_dev` may
-only reject: the ladder is tuned, argmax, v1.
+On the same tiles and pixels: v1 INT8 by its live rules, v2 FP32, v2 INT8 by argmax and as tuned,
+all four as complete live maps; beside them the raw decisions of v1 INT8 (the published score, a
+control), change_rule, Otsu and GFM, counted as in evaluate.py. First everything is rehearsed on
+three `val` tiles against the counts of the earlier runs, then `vn_dev` is opened and logged, then
+v1 has to repeat its published score, then the layers are read, and only then v2 is scored.
+`vn_dev` may only reject: the ladder is tuned, argmax, v1.
 
-The extra layers that were read are kept in the output. A later session reads only the rest, but it
-opens `vn_dev` again: logged, and MAX_OPENINGS at most. An error ends the notebook normally, which
-keeps the output.
+per_tile.json has the counts of every tile: `report` makes evaluate_v2.json from it alone, so an
+error after it, in a later session too, never opens `vn_dev` again. An error before it does: logged,
+and MAX_OPENINGS at most. An error ends the notebook normally, which keeps the output.
 """
 
 import json
 import shutil
+import time
 import traceback
 import zlib
 from datetime import date
@@ -37,7 +39,16 @@ from floodlens.pipeline import MIN_STATS, one_hot
 from floodlens.postprocess import load_config, postprocess
 from floodlens.preprocess import dequantize, make_input
 
-V1, V2_FP32, ARGMAX, TUNED = "v1_int8", "v2_fp32", "v2_int8_argmax", "v2_int8_tuned"
+V1, V1_LIVE = "v1_int8", "v1_int8_live"  # the raw decision, the live map
+V2_FP32, ARGMAX, TUNED = "v2_fp32", "v2_int8_argmax", "v2_int8_tuned"
+# `postprocess` of v1 in models/production.json, fixed here: that file will change
+V1_RULES = {
+    "flood_threshold": 0.5,
+    "max_slope_deg": 5,
+    "min_area_ha": 0.5,
+    "seasonal_from": "12-20",
+    "seasonal_to": "08-31",
+}
 SHA256 = {  # of the three model files
     V1: "4ccd00064f9fb20d0768dcf97580e5851fec4cd17d552bc3d1a19ec20361eb4a",
     V2_FP32: FP32,
@@ -46,17 +57,23 @@ SHA256 = {  # of the three model files
 PUBLISHED = Path("experiments/eval-v1/evaluation.json")  # v1 on vn_dev: the control
 VAL_V1 = Path("experiments/eval-v1/val_per_tile.json")
 MADE = Path("experiments/infer_v2-i1_full.json")  # dry_fp.postprocess is the argmax rung
+RESULT = Path("experiments/evaluate_v2-i1_full.json")  # once it is there, no further look
 TUNE = Path("experiments/tune-i1_full.json")  # postprocess is the tuned rung
 TOLERANCE = 0.001  # flood IoU of the control
 MAX_BELOW_V1 = 0.02  # flood IoU, rule 5 of Phase 2B
 REHEARSAL = ("EMSR258-2-1", "EMSR639-1-6", "EMSR772-2-14")  # `val`, much flood and water
 MAX_MOVED = 0.002  # share of pixels a rehearsal tile may differ by: other CPUs round INT8 otherwise
 PURPOSE = (
-    "Phase 2B, third look of rule 5: v1 INT8, v2 i1_full FP32, INT8 argmax and INT8 tuned scored "
-    "together (ADR 0017)"
+    "Phase 2B: v1 INT8 (raw and live rules), v2 i1_full FP32, INT8 argmax and INT8 tuned, scored "
+    "once together (ADR 0017)"
 )
 MAX_OPENINGS = 3
 SHAPE = (7, data.SIZE, data.SIZE)  # of the layers: 4 statistics, slope, permanent, cropland
+GROUP = 12  # tiles read between two writes
+AGAIN = 3600  # seconds before sources that failed after the opening are read again
+# the code the stored layers depend on: layers of other code are not taken over
+CODE = [f"kaggle/src/{m}.py" for m in ("evaluate_v2", "data_aux", "diagnose", "data")]
+CODE += [f"src/floodlens/{m}.py" for m in ("aux_layers", "context", "sentinel", "preprocess")]
 UNKNOWN = diagnose.NO_VALUE  # of slope and permanent
 
 
@@ -78,33 +95,55 @@ def read_layers(tile: str) -> np.ndarray:
     return np.concatenate([stats, rest])
 
 
-def build(tiles: list[str], work: Path, session: Session) -> dict[str, np.ndarray]:
-    """{tile: layers}, read from the sources unless `work` has them. Raises ReadFailed."""
+def build(
+    tiles: list[str], work: Path, session: Session, fresh: bool = False
+) -> dict[str, np.ndarray]:
+    """{tile: layers}, read from the sources if `fresh` or if `work` has none of this code.
+    Raises ReadFailed when some are left; those that were read are kept."""
     folder, listed = work / "layers", work / "layers.json"
     folder.mkdir(exist_ok=True)
-    # tile -> what its statistics were made from; written after the tile's file
-    used = json.loads(listed.read_text("utf-8")) if listed.exists() else {}
+    code = {path: _sha256(Path(path)) for path in CODE}
+    # "tiles": tile -> what its statistics were made from; written after the tile's file
+    stored = json.loads(listed.read_text("utf-8")) if listed.exists() else {}
+    used = stored["tiles"] if stored.get("code") == code else {}
 
     def keep(got: dict[str, np.ndarray]) -> None:
         for name, layers in got.items():
             (folder / f"{name}.z").write_bytes(zlib.compress(layers.tobytes(), 1))
             used[name] = data_aux.USED[name]
-        _write(listed, used)
+        _write(listed, {"code": code, "tiles": used})
 
-    if todo := [t for t in tiles if t not in used]:
+    if todo := [t for t in tiles if fresh or t not in used]:
         try:
             data.download(todo, layers=("label", "validity"))  # the grid of a tile
         except RuntimeError as e:
+            if "incomplete" not in str(e):  # an altered file, not the network
+                raise
             raise sentinel.ReadFailed(f"read_failed: {e}") from e
         data._catalog()  # once: the reading threads must not all write the file
-        broken: dict[str, str] = {}
-        left = data.read_split(todo, read_layers, session, set(), broken, keep)
-        if broken:
-            raise RuntimeError(f"not a missing layer: {broken}")
+        left: dict[str, str] = {}
+        for i in range(0, len(todo), GROUP):
+            broken: dict[str, str] = {}
+            group = todo[i : i + GROUP]
+            left |= data.read_split(group, read_layers, session, set(), broken, keep)
+            if broken:
+                raise RuntimeError(f"not a missing layer: {broken}")
         if left:
             raise sentinel.ReadFailed(f"{left}")
     raw = {t: zlib.decompress((folder / f"{t}.z").read_bytes()) for t in tiles}
     return {t: np.frombuffer(b, "uint8").reshape(SHAPE) for t, b in raw.items()}
+
+
+def build_dev(tiles: list[str], work: Path, session: Session) -> dict[str, np.ndarray]:
+    """`build`, trying again while the session has time: another session is another opening."""
+    while True:
+        try:
+            return build(tiles, work, session)
+        except sentinel.ReadFailed as e:
+            if session.elapsed() + AGAIN > data.LAST_READ:
+                raise
+            print(f"{e}; again in {AGAIN} s", flush=True)
+            time.sleep(AGAIN)
 
 
 # --- scoring
@@ -116,15 +155,17 @@ def stats_share(tile: np.ndarray, layers: np.ndarray) -> float:
     return float((layers[:4] > 0).all(axis=0)[valid].mean())
 
 
-def v2_maps(
+def live_maps(
     tile: np.ndarray,
     layers: np.ndarray,
+    v1: Any,
     models: dict[str, tuple[Any, dict]],
     channels: list[dict],
     thresholds: tuple[float, float],
 ) -> dict[str, np.ndarray]:
-    """{method: class map} by the live path: a tile short of statistics gets change_rule with the
-    rules of the baseline, whatever the model. models is {method: (session, postprocess)}."""
+    """{method: class map} by the live path, of V1_LIVE and of the v2 `models`, {method: (session,
+    postprocess)}. A tile short of statistics gets change_rule with the rules of the baseline from
+    every v2 model; v1 needs none."""
     linear = dequantize(tile[:4])
     pre, post, valid = linear[:2], linear[2:], (tile[:4] > 0).all(axis=0)
     slope, permanent, cropland = layers[4:]
@@ -140,11 +181,12 @@ def v2_maps(
         # the vn_dev passes are of September 2024, outside the season rule: the day does not matter
         return postprocess(prob, ctx, date(2000, 1, 1), valid, cfg, seasonal_rule=False)
 
+    out = {V1_LIVE: final(probabilities(v1, make_input(pre, post), V1_RULES), V1_RULES)}
     if stats_share(tile, layers) < MIN_STATS:
         rule = final(one_hot(change_rule(pre, post, *thresholds)), load_config())
-        return dict.fromkeys(models, rule)
+        return out | dict.fromkeys(models, rule)
     x = make_input(pre, post, aux={"stats": layers[:4]}, channels=channels)
-    return {name: final(probabilities(s, x, cfg), cfg) for name, (s, cfg) in models.items()}
+    return out | {n: final(probabilities(s, x, cfg), cfg) for n, (s, cfg) in models.items()}
 
 
 def score_v1(tile: np.ndarray, v1: Any, thresholds: tuple[float, float]) -> dict[str, dict]:
@@ -154,7 +196,7 @@ def score_v1(tile: np.ndarray, v1: Any, thresholds: tuple[float, float]) -> dict
 
 
 def score(tile: np.ndarray, maps: dict[str, np.ndarray], v1: Any, thresholds: Any) -> dict:
-    """score_v1 with the v2 `maps` added; a pixel one of them leaves 255 counts for no method."""
+    """score_v1 with the live `maps` added; a pixel one of them leaves 255 counts for no method."""
     tile = tile.copy()
     tile[4][np.any([m == data.IGNORE for m in maps.values()], axis=0)] = data.IGNORE
     out = score_v1(tile, v1, thresholds)
@@ -174,10 +216,11 @@ def decide(per_tile: dict[str, dict]) -> dict:
 
     ladder = {}
     for rung in (TUNED, ARGMAX):
-        gap = minus(rung, V1)
+        gap = minus(rung, V1_LIVE)
         blocked = gap["value"] is None or gap["value"] < -MAX_BELOW_V1 - EPS
-        ladder[rung] = {"minus_v1": gap, "blocked": blocked}
-    chosen = next((rung for rung, r in ladder.items() if not r["blocked"]), V1)
+        ladder[rung] = {"minus_v1_live": gap, "blocked": blocked}
+        ladder[rung]["minus_v1_raw_not_deciding"] = minus(rung, V1)
+    chosen = next((rung for rung, r in ladder.items() if not r["blocked"]), V1_LIVE)
     # the same rules on both files, so this is the cost of INT8 alone
     loss = minus(V2_FP32, ARGMAX)
     accepted = loss["value"] is not None and evaluate.passes(loss["value"], "vn_dev")
@@ -188,8 +231,47 @@ def decide(per_tile: dict[str, dict]) -> dict:
         "int8_loss": loss,
         "int8_limit": evaluate.MAX_LOSS,
         "int8_accepted": accepted,
-        "live": chosen if accepted else V1,
+        "live": chosen if accepted else V1_LIVE,
     }
+
+
+def report(work: Path) -> dict:
+    """evaluate_v2.json from per_tile.json alone."""
+    saved = json.loads((work / "per_tile.json").read_text("utf-8"))
+    per_tile = {
+        n: {p: {m: np.array(c) for m, c in by.items()} for p, by in t.items()}
+        for n, t in saved.pop("counts").items()
+    }
+    share = saved.pop("statistics")
+    used = saved.pop("from")
+    fell_back = [n for n in per_tile if share[n] < MIN_STATS]
+    with_stats = {n: {"with_stats": t["all"]} for n, t in per_tile.items() if n not in fell_back}
+    scores = evaluate.summarise(per_tile)
+    if fell_back and with_stats:
+        scores |= evaluate.summarise(with_stats)
+    for by in scores.values():
+        for method, row in by.items():
+            live = method in (V1_LIVE, V2_FP32, ARGMAX, TUNED)
+            row["map"] = "live, after postprocess" if live else "raw decision"
+    activations: dict[str, dict] = {}
+    for event in sorted({n.split("-")[0] for n in per_tile}):
+        own = [t["all"] for n, t in per_tile.items() if n.split("-")[0] == event]
+        iou = {m: flood_iou(np.stack([t[m] for t in own]).sum(axis=0)) for m in own[0]}
+        activations[event] = {"tiles": len(own), "flood_iou": iou}
+    saved["tiles"]["fell_back_to_change_rule"] = fell_back
+    result = saved | {
+        "decision": decide(per_tile),
+        "scores": scores,
+        "per_activation": activations,
+        "per_tile": {
+            n: {"statistics": share[n], "from": used[n]}
+            | {"flood_iou": {m: flood_iou(c) for m, c in t["all"].items()}}
+            for n, t in per_tile.items()
+        },
+    }
+    _write(work / "evaluate_v2.json", result)
+    print(json.dumps({k: v for k, v in result.items() if k != "per_tile"}, indent=1), flush=True)
+    return result
 
 
 # --- the run
@@ -228,7 +310,9 @@ def rehearse(
         if (share := stats_share(tile, layers[name])) < MIN_STATS:
             raise RuntimeError(f"rehearsal failed: {name} has statistics on {share:.1%}")
         check(f"{name} layers", float((layers[name][4:] != stored[name][2:]).mean()))
-        got = score(tile, v2_maps(tile, layers[name], models, channels, thresholds), v1, thresholds)
+        got = score(
+            tile, live_maps(tile, layers[name], v1, models, channels, thresholds), v1, thresholds
+        )
         check(f"{name} v1", moved(got["all"][V1], published[name]))
         linear = dequantize(tile[:4])
         x = make_input(linear[:2], linear[2:], aux={"stats": layers[name][:4]}, channels=channels)
@@ -238,7 +322,7 @@ def rehearse(
 
         bare = layers[name].copy()
         bare[:4] = 0  # a tile without statistics
-        fell_back = v2_maps(tile, bare, models, channels, thresholds)
+        fell_back = live_maps(tile, bare, v1, models, channels, thresholds)
         c = score(tile, fell_back, v1, thresholds)["all"]
         if not all(np.array_equal(c[m], c[TUNED]) for m in models) or not c[TUNED][:, 2].any():
             raise RuntimeError(f"rehearsal failed: {name} without statistics")
@@ -257,6 +341,9 @@ def opened(work: Path) -> int:
 def run(
     work: Path, session: Session, tiles_dir: Path, scored: Path, swept: Path, inferred: Path
 ) -> dict:
+    if (work / "per_tile.json").exists():
+        print("scored in an earlier session: nothing is opened again", flush=True)
+        return report(work)
     # --- every input, before anything slow
     paths = {V1: scored / "model-int8.onnx", V2_FP32: swept / RUN / "model-fp32.onnx"}
     paths["v2_int8"] = inferred / "model-int8-per_channel.onnx"
@@ -276,7 +363,7 @@ def run(
     control = json.loads(PUBLISHED.read_text("utf-8"))["vn_dev"]["scores"]["all"]
     control = control["int8_per_channel"]
     if (before := opened(work)) >= MAX_OPENINGS:
-        raise RuntimeError(f"vn_dev was opened {before} times for this, no more")
+        raise RuntimeError(f"vn_dev was opened {before} times for this without a result: v1 stays")
     sessions = {name: ort.InferenceSession(path) for name, path in paths.items()}
     v1 = sessions[V1]
     models = {name: (sessions["v2_int8"], cfg) for name, cfg in rules.items()}
@@ -289,12 +376,13 @@ def run(
         for tiles in (data.load_split("val", f) for f in (tiles_dir, inferred / "aux"))
     )
     counted = json.loads((inferred / "val_per_tile.json").read_text("utf-8"))["overlap_64"]
-    layers = build(list(REHEARSAL), work, session)
+    layers = build(list(REHEARSAL), work, session, fresh=True)
     rehearsed = rehearse(val, layers, stored, counted, v1, models, channels, thresholds)
     print(f"rehearsal passed after {session.elapsed():.0f} s: {rehearsed}", flush=True)
 
     # --- vn_dev
     dev = data.load_split("vn_dev", tiles_dir, purpose=PURPOSE)
+    print("logged:", data.DEV_LOG.read_text("utf-8").splitlines()[-1], flush=True)
     alone = [score_v1(tile, v1, thresholds)["all"][V1] for tile in dev.values()]
     total = np.stack(alone).sum(axis=0)
     got = flood_iou(total)
@@ -308,30 +396,23 @@ def run(
             f"{control['flood_iou']} on {control['pixels']}"
         )
     print(f"control: v1 flood IoU {got:.5f} ({session.elapsed():.0f} s)", flush=True)
-    layers = build(list(dev), work, session)
+    layers = build_dev(list(dev), work, session)
     print(f"layers of {len(dev)} tiles after {session.elapsed():.0f} s", flush=True)
 
-    share = {n: stats_share(tile, layers[n]) for n, tile in dev.items()}
-    per_tile = {}
+    counts = {}
     for n, tile in dev.items():
-        maps = v2_maps(tile, layers[n], models, channels, thresholds)
-        per_tile[n] = score(tile, maps, v1, thresholds)
-    fell_back = [n for n in dev if share[n] < MIN_STATS]
-    with_stats = {n: {"with_stats": t["all"]} for n, t in per_tile.items() if n not in fell_back}
-    scores = evaluate.summarise(per_tile)
-    if fell_back and with_stats:
-        scores |= evaluate.summarise(with_stats)
-    activations: dict[str, dict] = {}
-    for event in sorted({n.split("-")[0] for n in per_tile}):
-        own = [t["all"] for n, t in per_tile.items() if n.split("-")[0] == event]
-        iou = {m: flood_iou(np.stack([t[m] for t in own]).sum(axis=0)) for m in own[0]}
-        activations[event] = {"tiles": len(own), "flood_iou": iou}
-    used = json.loads((work / "layers.json").read_text("utf-8"))
-    result = {
+        maps = live_maps(tile, layers[n], v1, models, channels, thresholds)
+        by = score(tile, maps, v1, thresholds)
+        counts[n] = {p: {m: c.tolist() for m, c in of.items()} for p, of in by.items()}
+    used = json.loads((work / "layers.json").read_text("utf-8"))["tiles"]
+    raw = "raw decision, no slope, size or permanent water rule"
+    saved = {
         "run": RUN,
         "commit": COMMIT,
         "models": SHA256,
-        "postprocess": rules | {"v1_int8 and baselines": "raw decision, as published"},
+        "postprocess": {V1: f"{raw}, flood_threshold 0.5", V1_LIVE: V1_RULES}
+        | rules
+        | {"change_rule, otsu, gfm": raw},
         "change_rule": thresholds,
         "opening": before + 1,
         "rehearsal": rehearsed,
@@ -340,25 +421,15 @@ def run(
             "wanted": dropped["wanted"],
             "judged": len(dev),
             "dropped": dropped["broken"],
-            "fell_back_to_change_rule": fell_back,
         },
-        "decision": decide(per_tile),
-        "scores": scores,
-        "per_activation": activations,
-        "per_tile": {
-            n: {"statistics": share[n], "from": used[n]}
-            | {"flood_iou": {m: flood_iou(c) for m, c in t["all"].items()}}
-            for n, t in per_tile.items()
-        },
+        "statistics": {n: stats_share(tile, layers[n]) for n, tile in dev.items()},
+        "from": {n: used[n] for n in dev},
+        "counts": counts,
     }
-    counts = {
-        n: {p: {m: c.tolist() for m, c in by.items()} for p, by in t.items()}
-        for n, t in per_tile.items()
-    }
-    (work / "per_tile.json").write_text(json.dumps(counts) + "\n", "utf-8", newline="\n")
-    _write(work / "evaluate_v2.json", result)
-    print(json.dumps({k: v for k, v in result.items() if k != "per_tile"}, indent=1), flush=True)
-    return result
+    tmp = work / "per_tile.tmp"
+    tmp.write_text(json.dumps(saved) + "\n", "utf-8", newline="\n")
+    tmp.replace(work / "per_tile.json")
+    return report(work)
 
 
 def main(
@@ -377,10 +448,13 @@ def main(
     session = Session(work, "evaluate_v2", number=before.get("session", 0) + 1)
     session.write(finished=False)
     try:
+        if RESULT.exists() or before.get("finished"):
+            raise RuntimeError("v2 has its score on vn_dev: it is not opened again")
         if previous and previous != work:
             if (previous / "layers").is_dir():
                 shutil.copytree(previous / "layers", work / "layers", copy_function=shutil.copyfile)
-            for name in ("layers.json", "dev_uses.csv"):  # the log goes on, it is never replaced
+            # the log goes on, it is never replaced
+            for name in ("layers.json", "dev_uses.csv", "per_tile.json"):
                 if (previous / name).exists():
                     shutil.copyfile(previous / name, work / name)
         folders = (tiles_dir or need("data"), scored or need("evaluate"), swept or need("sweep"))
